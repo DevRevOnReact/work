@@ -168,10 +168,10 @@ def make_results(db: Session, search: SavedSearch, jobs: list[JobInput], *,
         if matches(job, filters, result, at=at):
             results.append({**job.model_dump(mode="json"), "score": result["score"],
                             "eligibility": result["eligibility"], "explanation": result})
-        elif not result.get("recommendable", True):
-            count_reason("qualifications")
         elif result["eligibility"] == "rejected":
             count_reason("geography")
+        elif not result.get("recommendable", True):
+            count_reason("qualifications")
         elif result["score"] < filters.min_score:
             count_reason("below_score")
     if filters.sort == "newest":

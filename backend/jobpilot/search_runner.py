@@ -207,11 +207,6 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             search.progress["selection"] = funnel
             search.progress["source_counts"] = {source.provider: sum(job.provider == source.provider for job in inputs)
                                                for source in sources}
-            from .services import audit
-            audit(db, "search_completed", {"search_id": search.id, "started_at": started.isoformat(),
-                  "completed_at": search.completed_at.isoformat(), "progress":
-                  {key: value for key, value in search.progress.items() if key != "events"},
-                  "errors": search.errors})
             from .notifications import enqueue_digest, enqueue_top_telegram, enqueue_search_report
             try:
                 with db.begin_nested():
@@ -224,6 +219,11 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                 logging.getLogger(__name__).error("Unable to queue search notifications")
                 search.progress = {**search.progress, "notification_error": True}
             enqueue_search_report(db, search, enqueue_without_credentials=enqueue_without_credentials)
+            from .services import audit
+            audit(db, "search_completed", {"search_id": search.id, "started_at": started.isoformat(),
+                  "completed_at": search.completed_at.isoformat(), "progress":
+                  {key: value for key, value in search.progress.items() if key != "events"},
+                  "errors": search.errors})
             db.commit()
     except Exception as exc:
         message = (str(exc) if isinstance(exc, ValueError) else

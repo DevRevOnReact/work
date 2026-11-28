@@ -137,6 +137,7 @@ def enqueue_search_report(db: Session, search: SavedSearch, *,
                      f"новых уведомлений: {progress.get('telegram_queued', 0)}.")
         selection = progress.get("selection", {})
         lines.append(f"Отсеяно фильтрами: {selection.get('filters', 0)}; "
+                     f"ограничения географии: {selection.get('geography', 0)}; "
                      f"не подтверждены требования: {selection.get('qualifications', 0)}; "
                      f"оценка ниже 60: {selection.get('below_score', 0)}.")
         lines.append("Расписание автопоиска — каждые 3 часа.")
