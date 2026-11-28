@@ -192,12 +192,83 @@ class ArbeitnowSource(PublicFeed):
         return output
 
 
-ADAPTERS: dict[str, type[GreenhouseSource | AshbySource | LeverSource | RemotiveSource | ArbeitnowSource]] = {
+class HimalayasSource(PublicFeed):
+    """Bounded keyword searches, shared disk cache and unchanged application links."""
+    QUERIES = ("frontend", "react", "full stack", "ai engineer", "python")
+    MAX_PAGES = 3
+    REQUEST_INTERVAL = 6.0
+
+    async def fetch(self, board: str, company: str, *, country: str = "") -> list[JobInput]:
+        import hashlib
+        from time import time
+        from .config import settings
+        self.validate(board)
+        cache = settings().data_dir / ("himalayas-" + board + "-" + hashlib.sha256(country.encode()).hexdigest()[:12] + ".json")
+        data = None
+        try:
+            saved = json.loads(cache.read_text(encoding="utf-8"))
+            if time() - saved["fetched_at"] < 3600:
+                data = saved["jobs"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if data is None:
+            jobs: dict[str, Any] = {}
+            for query in self.QUERIES if board == "remote" else (board.replace("-", " "),):
+                for page in range(1, self.MAX_PAGES + 1):
+                    if jobs or page > 1:
+                        await asyncio.sleep(self.REQUEST_INTERVAL)
+                    params: dict[str, str | int] = {"q": query, "sort": "recent", "page": page}
+                    if country:
+                        params["country"] = country
+                    payload = await self.get("https://himalayas.app/jobs/api/search?" + urlencode(params))
+                    batch = payload["jobs"]
+                    if not batch:
+                        break
+                    for job in batch:
+                        jobs[job["guid"]] = job
+            data = list(jobs.values())
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"fetched_at": time(), "jobs": data}), encoding="utf-8")
+            temporary.replace(cache)
+        return self.parse_list(data)
+
+    @staticmethod
+    def parse_list(data: list[dict[str, Any]]) -> list[JobInput]:
+        output = []
+        for job in data:
+            expiry = datetime.fromtimestamp(job["expiryDate"], timezone.utc)
+            if expiry <= datetime.now(timezone.utc):
+                continue
+            guid = job["guid"]
+            apply = job["applicationLink"]
+            if urlsplit(guid).hostname != "himalayas.app" or urlsplit(guid).scheme != "https":
+                raise ValueError("Himalayas returned an invalid source URL")
+            if urlsplit(apply).scheme != "https" or not urlsplit(apply).hostname:
+                raise ValueError("Himalayas returned an invalid application URL")
+            countries = job.get("locationRestrictions") or []
+            offsets = job.get("timezoneRestrictions") or []
+            salary = None
+            if job.get("minSalary") is not None or job.get("maxSalary") is not None:
+                salary = (f"{job.get('minSalary') or ''}–{job.get('maxSalary') or ''} " +
+                          f"{job.get('currency', '')} / {job.get('salaryPeriod') or 'annual'}")
+            output.append(JobInput(provider="himalayas", external_id=guid,
+                canonical_url=guid, application_url=apply, company=job["companyName"], title=job["title"],
+                location="Remote · " + (", ".join(countries) if countries else "Worldwide"),
+                description=plain(job.get("description") or job.get("excerpt") or ""),
+                salary=salary, published_at=datetime.fromtimestamp(job["pubDate"], timezone.utc),
+                publication_kind="updated", expires_at=expiry, remote_countries=countries,
+                remote_timezone_offsets=offsets))
+        return output
+
+
+ADAPTERS: dict[str, type[GreenhouseSource | AshbySource | LeverSource | RemotiveSource | ArbeitnowSource | HimalayasSource]] = {
     "greenhouse": GreenhouseSource,
     "ashby": AshbySource,
     "lever": LeverSource,
     "remotive": RemotiveSource,
     "arbeitnow": ArbeitnowSource,
+    "himalayas": HimalayasSource,
 }
 
 # Public employer boards, not an internet-wide search index. These are high-
@@ -259,6 +330,7 @@ _catalog = Path(__file__).with_name("starter_catalog.json")
 if _catalog.exists():
     STARTER_SOURCES = json.loads(_catalog.read_text(encoding="utf-8"))
 STARTER_SOURCES += [
+    {"provider": "himalayas", "board": "remote", "company": "Himalayas · remote jobs"},
     {"provider": "remotive", "board": "all", "company": "Remotive · международные удалённые вакансии"},
     {"provider": "arbeitnow", "board": "all", "company": "Arbeitnow · компании Европы"},
 ]

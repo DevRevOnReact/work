@@ -24,6 +24,7 @@ from .services import (
     MINIMUM_QUALIFICATION_SCORE,
     audit,
     job_input,
+    job_values,
     readiness,
     rescore,
     transition,
@@ -185,7 +186,7 @@ def add_manual_job(body: ManualJobInput, db: Session = Depends(session)) -> dict
     from rapidfuzz.fuzz import ratio
     duplicate = next((peer for peer in peers if ratio(peer.title.lower(), body.title.strip().lower()) >= 93
                       and ratio(peer.location.lower(), body.location.strip().lower()) >= 85), None)
-    job = Job(source_id=source.id, **job_data.model_dump(), score=result["score"],
+    job = Job(source_id=source.id, **job_values(job_data), score=result["score"],
               eligibility=result["eligibility"], explanation=result,
               duplicate_of=duplicate.id if duplicate else None)
     db.add(job)

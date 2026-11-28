@@ -34,6 +34,15 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
   const notification = useQuery<{telegram: boolean; telegram_counts: Record<string, number>; last_error: string | null}>({
     queryKey: ["notifications/status"], queryFn: () => api("notifications/status"), retry: false, refetchInterval: 15000});
   return <section className="panel padded">
+    <details><summary>Автопоиск каждые 3 часа · последние запуски</summary>
+      {s.searches.data?.map(search => <p key={search.id}>
+        <strong>{search.name}</strong> · {search.status}<br/>
+        Последний запуск: {search.started_at ? new Date(search.started_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"}) : "ещё не запускался"} МСК.
+        {" "}Найдено: {search.result_count}.
+        {" "}Следующий: {search.next_run_at ? new Date(search.next_run_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"}) + " МСК" : "поиск выключен"}.
+        {search.progress?.message && <small>{search.progress.message}</small>}
+      </p>)}
+    </details>
     <div className="panel-heading"><div><h2>Лучшие совпадения · от 60/100</h2>
       <p>Сортировка по оценке. Учитываются дата публикации и фильтры ваших поисков; одинаковые вакансии объединены с лучшей оценкой.</p></div>
       <button className="button primary" disabled={s.pending || refreshing || !s.searches.data?.some(search => search.enabled)}
@@ -57,14 +66,15 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
           <p>{job.company} · {job.location || "Местоположение не указано"}</p></div><div className="button-row">
           <FavoriteButton favorite={job.favorite} disabled={saving !== null} onClick={() => void saveFavorite(job.id, !job.favorite)}/>
           <span className="score">{job.score}<small>/100</small></span></div></div>
-        <small>{job.publication_label ? `LinkedIn: ${job.publication_label} (на момент проверки; время оценочное)` : <>Опубликовано {job.published_at ? new Date(job.published_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"}) : "—"} (Москва)</>} · {job.provider}</small>
+        <small>{job.publication_label ? `LinkedIn: ${job.publication_label} (на момент проверки; время оценочное)` : <>{job.publication_kind === "updated" ? "Обновлено на Himalayas" : "Опубликовано"} {job.published_at ? new Date(job.published_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"}) : "—"} (Москва)</>} · {job.provider}</small>
         <small>Оценка по резюме: {job.resume_filename} · {job.search_name}</small>
         {job.eligibility === "rejected" && <p className="notice error">Есть ограничения допуска — проверьте условия вакансии.</p>}
         {job.eligibility === "unknown" && <p className="notice">Добавлено после вашей проверки в Telegram. Доступность и право на работу остаются неподтверждёнными.</p>}
         {job.salary && <p>{job.salary}</p>}
         <VacancyReplyLink job={job}/>
         <a className="button" href={job.canonical_url} target="_blank" rel="noreferrer">Открыть вакансию ↗</a>
-        <AutoApplyButton canonicalUrl={job.canonical_url}/>
+        {job.application_url && <a className="button" href={job.application_url} target="_blank" rel="noreferrer">Открыть отклик ↗</a>}
+        {job.provider !== "himalayas" && <AutoApplyButton canonicalUrl={job.canonical_url}/>}
       </article>)}</div>
       {!data.data.items.length && <p className="empty-state">{favorites ? "В избранном пока пусто. Нажмите на сердечко у нужной вакансии." : "Пока нет вакансий с оценкой от 60 за последние 72 часа. Запустите обновление подборки или дождитесь ближайшего автопоиска."}</p>}
       {data.data.total > 20 && <div className="pagination button-row">

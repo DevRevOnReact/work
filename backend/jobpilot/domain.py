@@ -35,7 +35,7 @@ class Profile(BaseModel):
 
 
 class JobInput(BaseModel):
-    provider: Literal["greenhouse", "ashby", "lever", "remotive", "arbeitnow", "manual", "linkedin"]
+    provider: Literal["greenhouse", "ashby", "lever", "remotive", "arbeitnow", "himalayas", "manual", "linkedin"]
     external_id: str
     canonical_url: str
     company: str
@@ -44,6 +44,11 @@ class JobInput(BaseModel):
     description: str
     salary: str | None = None
     published_at: datetime | None = None
+    application_url: str = ""
+    expires_at: datetime | None = None
+    publication_kind: Literal["published", "updated"] = "published"
+    remote_countries: list[str] | None = None
+    remote_timezone_offsets: list[float] | None = None
 
 
 TRANSITIONS: dict[str, set[str]] = {
@@ -242,6 +247,11 @@ def _eligibility(job: JobInput, profile: Profile) -> tuple[str, list[str]]:
             best = min(options, key=lambda item: {"eligible": 0, "unknown": 1, "rejected": 2}[item[1][0]])
             return best[1][0], [f"Проверены варианты: {', '.join(place + ' — ' + result[0] for place, result in options)}",
                                *best[1][1]]
+    if job.provider == "himalayas":
+        from .himalayas_geography import check_geography
+        state, explanation = check_geography(job, profile)
+        if state != "eligible":
+            return state, explanation
     text = f"{job.location}\n{job.description}".lower()
     location = job.location.lower()
     reasons: list[str] = []

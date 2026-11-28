@@ -53,6 +53,8 @@ export function TelegramTop() {
       {job.salary && <p>{job.salary}</p>}
       <VacancyReplyLink job={job} telegram/>
       <a className="button" href={job.canonical_url} target="_blank" rel="noreferrer">Открыть вакансию ↗</a>
+      {job.provider === "himalayas" && <small>Источник · Himalayas · дата обновления: {job.published_at}</small>}
+      {job.application_url && <a className="button" href={job.application_url} target="_blank" rel="noreferrer">Открыть отклик ↗</a>}
     </article>)}{!data.items.length && <p>{favorites ? "В избранном пока пусто. Добавьте вакансию сердечком." : "Подходящих вакансий пока нет."}</p>}
     {data.total > 20 && <div className="button-row"><button className="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Назад</button><span>{page + 1}</span><button className="button" disabled={(page + 1) * 20 >= data.total} onClick={() => setPage(page + 1)}>Далее</button></div>}</>}
   </main>;

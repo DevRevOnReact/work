@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import session
 from .http import authenticate, serialize
-from .models import SavedSearch, SearchNotification, TopVacancy, now
+from .models import Audit, SavedSearch, SearchNotification, TopVacancy, now
 from .progress import advance
 from .schedule import next_run
 from .search_setup import ensure_resume_searches
@@ -59,6 +59,17 @@ def search_detail(search_id: str, db: Session = Depends(session)) -> dict[str, A
     if not search:
         raise HTTPException(404, "Поиск не найден")
     return serialize(search)
+
+
+@router.get("/searches/{search_id}/runs")
+def search_runs(search_id: str, db: Session = Depends(session)) -> list[dict[str, Any]]:
+    if db.get(SavedSearch, search_id) is None:
+        raise HTTPException(404, "Поиск не найден")
+    rows = db.scalars(select(Audit).where(
+        Audit.kind.in_(["search_completed", "search_failed"]),
+        Audit.detail["search_id"].as_string() == search_id,
+    ).order_by(Audit.id.desc()).limit(30))
+    return [{"status": row.kind, "recorded_at": row.created_at, **row.detail} for row in rows]
 
 
 @router.post("/searches")

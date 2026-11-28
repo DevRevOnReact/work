@@ -26,12 +26,18 @@ def context_hash(db: Session, job: dict[str, Any]) -> str:
     context = {"url": job.get("canonical_url"), "location": job.get("location"),
                "description": job.get("description"),
                "profile": {key: facts.get(key) for key in keys}}
+    if job.get("provider") == "himalayas":
+        context["remote_countries"] = job.get("remote_countries")
+        context["remote_timezone_offsets"] = job.get("remote_timezone_offsets")
     return hashlib.sha256(json.dumps(context, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
 def eligible_for_review(job: dict[str, Any]) -> bool:
     published = publication(job.get("published_at"))
     current = now()
+    expiry = publication(job.get("expires_at"))
+    if job.get("expires_at") and (expiry is None or expiry <= current):
+        return False
     return bool(job.get("eligibility") == "unknown" and job.get("score", 0) >= MIN_SCORE
                 and job.get("explanation", {}).get("recommendable", True)
                 and job.get("canonical_url", "").startswith("https://")
@@ -110,7 +116,8 @@ def _queue(db: Session, review: VacancyReview, *, enqueue_without_credentials: b
         return False
     review.notification_id = notification_key
     db.add(SearchNotification(id=notification_key, search_id=review.search_id, channel="telegram", message=text,
-                              expires_at=published + timedelta(hours=WINDOW_HOURS)))
+                              expires_at=min(published + timedelta(hours=WINDOW_HOURS),
+                                             publication(job.get("expires_at")) or published + timedelta(hours=WINDOW_HOURS))))
     return True
 
 

@@ -5,6 +5,7 @@ export type Filters = {
   min_score: number; posted_days: number; skills_mode: string; keywords_mode: string; sort: string;
 };
 export type JobResult = {
+  application_url?: string; publication_kind?: "published" | "updated"; expires_at?: string | null;
   title: string; company: string; location: string; salary: string | null; provider: string;
   canonical_url: string; published_at: string | null; score: number; eligibility: string;
   description: string; explanation: {blockers?: string[]; criteria?: {key: string; label: string; score: number; max_score?: number; reason: string}[]};
@@ -34,7 +35,7 @@ export type Company = {
   id: string; name: string; careers_url: string; sources: Source[]; contacts: Lead[];
   signals: {kind: string; url: string; note: string; location: string; country?: string; checked_at: string; confidence: string; rank?: number}[];
 };
-export type TopVacancy = Pick<JobResult, "title" | "company" | "location" | "salary" | "provider" | "canonical_url" | "published_at" | "score" | "eligibility"> & {
+export type TopVacancy = Pick<JobResult, "title" | "company" | "location" | "salary" | "provider" | "canonical_url" | "published_at" | "score" | "eligibility" | "application_url" | "publication_kind" | "expires_at"> & {
   id: string; resume_filename: string; search_name: string; publication_label?: string; favorite: boolean;
 };
 export type TopVacancies = {window_hours: number; min_score: number; total: number; items: TopVacancy[]};

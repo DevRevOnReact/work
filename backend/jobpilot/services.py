@@ -63,8 +63,18 @@ def transition(db: Session, app: Application, state: str, reason: str | None = N
     audit(db, "state_changed", {"from": before, "to": state, "reason": reason}, app)
 
 
+JOB_COLUMNS = {"provider", "external_id", "canonical_url", "company", "title", "location",
+               "description", "salary", "published_at"}
+
+
+def job_values(item: JobInput) -> dict[str, Any]:
+    return {**item.model_dump(include=JOB_COLUMNS),
+            "source_data": item.model_dump(mode="json", exclude=JOB_COLUMNS)}
+
+
 def job_input(job: Job) -> JobInput:
-    return JobInput.model_validate({field: getattr(job, field) for field in JobInput.model_fields})
+    return JobInput.model_validate({**(job.source_data or {}),
+                                   **{field: getattr(job, field) for field in JOB_COLUMNS}})
 
 
 def scoring_context(db: Session, candidate: Candidate | None = None) -> tuple[Profile, bool]:
@@ -141,7 +151,7 @@ def ingest(db: Session, source: Source, inputs: list[JobInput]) -> int:
 
     count = 0
     for item, result in scored:
-        job = Job(source_id=source.id, **item.model_dump())
+        job = Job(source_id=source.id, **job_values(item))
         duplicate = next(
             (
                 peer

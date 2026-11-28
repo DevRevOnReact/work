@@ -75,6 +75,16 @@ class Source(Base):
 
 
 class Job(Base):
+    def __init__(self, **values: Any) -> None:
+        # Existing importers pass JobInput.model_dump() directly to this model.
+        keys = ("application_url", "expires_at", "publication_kind", "remote_countries", "remote_timezone_offsets")
+        source = {key: values.pop(key) for key in keys if key in values}
+        if source:
+            values["source_data"] = {**(values.get("source_data") or {}),
+                                     **{key: value.isoformat() if isinstance(value, datetime) else value
+                                        for key, value in source.items()}}
+        super().__init__(**values)
+
     __tablename__ = "jobs"
     __table_args__ = (UniqueConstraint("provider", "external_id"),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
@@ -92,6 +102,7 @@ class Job(Base):
     score: Mapped[int] = mapped_column(Integer, default=0, index=True)
     eligibility: Mapped[str] = mapped_column(String(20), default="unknown")
     explanation: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    source_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
     duplicate_of: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"))
 
 

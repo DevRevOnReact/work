@@ -18,9 +18,10 @@ export function SearchResults({search, filename}: {search: SearchDetail; filenam
     {jobs.map(job => <details className="search-result" key={job.canonical_url}>
       <summary><div><strong>{job.title}</strong><span>{job.company} · {job.location || "Место не указано"}</span></div>
         <span className="score">{job.score}<small>/100</small></span></summary>
-      <p>{job.salary || "Зарплата не указана"} · {job.provider} · {job.published_at ? new Date(job.published_at).toLocaleDateString("ru-RU") : "Дата неизвестна"}</p>
+      <p>{job.salary || "Зарплата не указана"} · {job.provider} · {job.publication_kind === "updated" ? "Дата обновления: " : ""}{job.published_at ? new Date(job.published_at).toLocaleDateString("ru-RU") : "Дата неизвестна"}</p>
       <a href={job.canonical_url} target="_blank" rel="noreferrer">Открыть вакансию ↗</a>
-      <AutoApplyButton canonicalUrl={job.canonical_url}/>
+      {job.application_url && <a href={job.application_url} target="_blank" rel="noreferrer">Открыть отклик ↗</a>}
+      {job.provider !== "himalayas" && <AutoApplyButton canonicalUrl={job.canonical_url}/>}
       <VacancyReplyLink job={job}/>
       <h3>Как рассчитана оценка</h3><div className="criteria-list">{job.explanation.criteria?.map(c =>
         <div className="criterion" key={c.key}><strong>{c.label}{c.max_score === 0 ? " · отдельная проверка" : `: ${c.score}/${c.max_score ?? 10}`}</strong><p>{c.reason}</p></div>)}</div>

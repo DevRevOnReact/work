@@ -1,6 +1,8 @@
 from datetime import timedelta
 from pathlib import Path
 import runpy
+import json
+import httpx
 
 from pydantic import SecretStr
 import pytest
@@ -19,23 +21,49 @@ def reports(db):
     return [row for row in db.scalars(select(SearchNotification)) if "отчёт поиска" in row.message]
 
 
-def test_successful_searches_are_quiet_and_errors_reported_once_per_attempt(db, monkeypatch):
+def test_successful_empty_searches_report_counts_once_per_attempt(db, monkeypatch):
     enable(monkeypatch)
     value = search(db)
     value.status = "complete"
     value.started_at, value.completed_at = now() - timedelta(minutes=1), now()
     value.progress = {"fetched": 123, "done": 2, "total": 2, "top_matched": 0, "telegram_queued": 0}
-    assert notifications.enqueue_search_report(db, value) is None
+    first = notifications.enqueue_search_report(db, value)
+    assert "Проверено: 123" in first.message and "Топ за 72 часа: 0" in first.message
+    value.started_at += timedelta(seconds=1)
     value.errors = ["Источник недоступен"]
     first = notifications.enqueue_search_report(db, value)
     db.commit()
     assert notifications.enqueue_search_report(db, value).id == first.id
     assert "Источник недоступен" in first.message and "МСК" in first.message
-    assert "123" not in first.message
-    value.started_at = now()
+    assert "123" in first.message
+    value.started_at += timedelta(seconds=1)
     notifications.enqueue_search_report(db, value)
     db.commit()
-    assert len(reports(db)) == 2
+    assert len(reports(db)) == 3
+
+
+def test_successful_summary_survives_delivery_and_has_provider_ack(db, monkeypatch):
+    enable(monkeypatch)
+    value = search(db)
+    value.status = "complete"
+    value.started_at, value.completed_at = now() - timedelta(minutes=1), now()
+    value.progress = {"fetched": 123, "top_matched": 0}
+    summary = notifications.enqueue_search_report(db, value)
+    summary.next_attempt = now() - timedelta(seconds=1)
+    db.commit()
+    monkeypatch.setattr(notifications, "SessionLocal", sessionmaker(db.bind, expire_on_commit=False))
+    calls = []
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        assert "Проверено: 123" in body["text"]
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 777}})
+    original = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: original(transport=httpx.MockTransport(handler)))
+    notifications.deliver_pending()
+    db.refresh(summary)
+    assert summary.status == "sent" and str(summary.provider_message_id) == "777"
+    assert len(calls) == 1
 
 
 def test_error_reports_are_combined_before_delivery(db, monkeypatch):
@@ -102,8 +130,8 @@ def test_cloud_run_queues_top_without_bot_secrets_and_stays_quiet_on_repeats(db,
         db.refresh(value)
         assert value.status == "complete" and value.result_count == 0
         assert value.progress["top_matched"] == 1 and value.progress["telegram_queued"] == expected_new
-    assert reports(db) == []
-    assert len(list(db.scalars(select(SearchNotification)))) == 1
+    assert len(reports(db)) == 2
+    assert len(list(db.scalars(select(SearchNotification)))) == 3
 
 
 def test_failed_search_reports_failure_instead_of_old_result_count(db, monkeypatch):
@@ -131,7 +159,7 @@ def test_unknown_geography_is_queued_for_review_but_not_as_a_top_job(db, monkeyp
                      enqueue_without_credentials=True)
     db.refresh(value)
     assert value.progress["top_matched"] == 0 and value.progress["top_review"] == 1
-    assert value.progress["telegram_queued"] == 0 and reports(db) == []
+    assert value.progress["telegram_queued"] == 0 and len(reports(db)) == 1
     review = db.scalar(select(VacancyReview))
     assert review.status == "pending"
     assert "вакансия на проверке" in db.get(SearchNotification, review.notification_id).message

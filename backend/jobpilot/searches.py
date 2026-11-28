@@ -27,7 +27,7 @@ class SearchFilters(BaseModel):
     location: str = Field(default="", max_length=200)
     work_mode: Literal["", "remote", "hybrid", "onsite"] = ""
     salary: Literal["", "yes", "no"] = ""
-    provider: Literal["", "greenhouse", "ashby", "lever", "remotive", "arbeitnow"] = ""
+    provider: Literal["", "greenhouse", "ashby", "lever", "remotive", "arbeitnow", "himalayas"] = ""
     eligibility: Literal["", "eligible", "unknown", "rejected"] = ""
     min_score: int = Field(default=0, ge=0, le=100)
     posted_days: int = Field(default=0, ge=0, le=3650)
@@ -134,31 +134,46 @@ def published_today(job: JobInput, at: datetime | None = None) -> bool:
 
 def make_results(db: Session, search: SavedSearch, jobs: list[JobInput], *,
                  today_only: bool = False, at: datetime | None = None, since: datetime | None = None,
-                 filters_override: SearchFilters | None = None, limit: int | None = 500) -> tuple[list[dict[str, Any]], int]:
+                 filters_override: SearchFilters | None = None, limit: int | None = 500,
+                 diagnostics: dict[str, int] | None = None) -> tuple[list[dict[str, Any]], int]:
     profile = search_profile(db, search.resume_id)
     from .feedback import adjust, preferences
     feedback_rules = preferences(db)
     filters = filters_override or SearchFilters.model_validate(search.filters)
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
+    def count_reason(reason: str) -> None:
+        if diagnostics is not None:
+            diagnostics[reason] = diagnostics.get(reason, 0) + 1
     for job in jobs:
+        if job.expires_at and job.expires_at <= (at or datetime.now(UTC)):
+            count_reason("expired")
+            continue
         if since:
             if not job.published_at:
                 continue
             published = job.published_at.replace(tzinfo=UTC) if job.published_at.tzinfo is None else job.published_at
             if not since <= published <= (at or datetime.now(UTC)):
                 continue
+        count_reason("within_window")
         if today_only and not published_today(job, at):
             continue
         if job.canonical_url in seen:
             continue
         seen.add(job.canonical_url)
         if not matches(job, filters, at=at):
+            count_reason("filters")
             continue
         result = adjust(job, evaluate(job, profile), feedback_rules)
         if matches(job, filters, result, at=at):
             results.append({**job.model_dump(mode="json"), "score": result["score"],
                             "eligibility": result["eligibility"], "explanation": result})
+        elif not result.get("recommendable", True):
+            count_reason("qualifications")
+        elif result["eligibility"] == "rejected":
+            count_reason("geography")
+        elif result["score"] < filters.min_score:
+            count_reason("below_score")
     if filters.sort == "newest":
         results.sort(key=lambda item: (item["published_at"] or "", item["score"]), reverse=True)
     elif filters.sort == "company":

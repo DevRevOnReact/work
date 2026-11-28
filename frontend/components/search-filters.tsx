@@ -53,7 +53,8 @@ export function SearchFilters({value, onChange}: {value: Filters; onChange: (val
         {text("salary_text", "Текст зарплаты", "USD, EUR — одна фраза")}
         <label>Платформа<select value={value.provider} onChange={e => set("provider", e.target.value)}>
           <option value="">Все источники</option><option value="greenhouse">Greenhouse</option><option value="ashby">Ashby</option><option value="lever">Lever</option>
-          <option value="remotive">Remotive · удалённые</option><option value="arbeitnow">Arbeitnow · Европа</option></select></label>
+          <option value="remotive">Remotive · удалённые</option><option value="arbeitnow">Arbeitnow · Европа</option>
+          <option value="himalayas">Himalayas · удалённые</option></select></label>
         <label>Допуск по условиям<select value={value.eligibility} onChange={e => set("eligibility", e.target.value)}>
           <option value="">Любой, включая неизвестный</option><option value="eligible">Подходит</option><option value="unknown">Нужно уточнить</option><option value="rejected">Не подходит</option></select></label>
         <label>Свой период в днях<input type="number" min={0} max={3650} value={value.posted_days}

@@ -3,6 +3,7 @@ import asyncio
 from collections import OrderedDict
 from datetime import timedelta
 from time import monotonic
+from urllib.parse import urlsplit
 from typing import Any
 
 import httpx
@@ -13,9 +14,50 @@ from .models import SavedSearch, Source, now
 from .progress import advance
 from .searches import SearchFilters, make_results, phrases, published_today
 from .sources import ADAPTERS
+from .sources import HimalayasSource
 from .top_vacancies import publication
 
 _cache: OrderedDict[tuple[str, str, str], tuple[float, list[Any]]] = OrderedDict()
+_himalayas_details: OrderedDict[str, tuple[float, list[Any]]] = OrderedDict()
+
+
+def verify_himalayas(jobs: list[dict[str, Any]]) -> tuple[list[Any], list[str]]:
+    """Refresh shortlisted listings before putting them into the durable top/outbox."""
+    selected = [job for job in jobs if job.get("provider") == "himalayas"]
+    if not selected:
+        return [], []
+    output, errors = [], []
+    last_request = 0.0
+    with httpx.Client(timeout=20, follow_redirects=False) as client:
+        for job in selected:
+            url = job["canonical_url"]
+            cached = _himalayas_details.get(url)
+            if cached and monotonic() - cached[0] < 900:
+                output.extend(cached[1])
+                continue
+            try:
+                parsed = urlsplit(url)
+                if parsed.scheme != "https" or parsed.hostname != "himalayas.app" or not parsed.path.startswith("/companies/"):
+                    raise ValueError("invalid listing URL")
+                from time import sleep
+                sleep(max(0, 6 - (monotonic() - last_request)))
+                response = client.get("https://himalayas.app/jobs/api" + parsed.path)
+                last_request = monotonic()
+                if response.status_code in {404, 410}:
+                    fresh = []
+                else:
+                    response.raise_for_status()
+                    raw = response.json()["job"]
+                    if raw["guid"] != url:
+                        raise ValueError("listing identity mismatch")
+                    fresh = HimalayasSource.parse_list([raw])
+                _himalayas_details[url] = monotonic(), fresh
+                while len(_himalayas_details) > 200:
+                    _himalayas_details.popitem(last=False)
+                output.extend(fresh)
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                errors.append("Himalayas: не удалось подтвердить, что вакансия ещё открыта")
+    return output, errors
 
 
 def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
@@ -53,11 +95,20 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             filters = SearchFilters.model_validate(search.filters)
             sources = [source for source in db.scalars(select(Source).where(Source.enabled.is_(True)))
                        if (not filters.provider or source.provider == filters.provider)
-                       and (source.provider in {"remotive", "arbeitnow"} or not phrases(filters.company) or
+                       and (source.provider in {"remotive", "arbeitnow", "himalayas"} or not phrases(filters.company) or
                             any(term in source.company.casefold() for term in phrases(filters.company)))]
             db.commit()
         if not sources:
             raise ValueError("Нет включённых источников, соответствующих компании и платформе")
+        country = ""
+        if any(source.provider == "himalayas" for source in sources):
+            from .domain import _countries
+            from .searches import search_profile
+            with session_factory() as db:
+                profile = search_profile(db, search.resume_id)
+                places = profile.search_locations or [profile.location]
+                countries = {name for place in places for name in _countries(place)}
+                country = next(iter(countries)) if len(countries) == 1 else ""
         report("fetching", f"Загружаем источники: {len(sources)}", total=len(sources), done=0)
 
         async def fetch_all() -> None:
@@ -67,7 +118,7 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                 async def fetch_one(source: Source) -> None:
                     nonlocal done
                     async with semaphore:
-                        key = source.provider, source.board, source.company
+                        key = source.provider, source.board + (":" + country if source.provider == "himalayas" else ""), source.company
                         cached = _cache.get(key) if use_cache else None
                         try:
                             adapter = adapters.get(source.provider)
@@ -78,7 +129,11 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                                 jobs = cached[1]
                                 _cache.move_to_end(key)
                             else:
-                                jobs = await adapter(client).fetch(source.board, source.company)
+                                instance = adapter(client)
+                                if isinstance(instance, HimalayasSource):
+                                    jobs = await instance.fetch(source.board, source.company, country=country)
+                                else:
+                                    jobs = await instance.fetch(source.board, source.company)
                                 if use_cache:
                                     _cache[key] = monotonic(), jobs
                                     while len(_cache) > 256 or sum(len(v[1]) for v in _cache.values()) > 30000:
@@ -118,8 +173,21 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             report("scoring", "Формируем топ за последние 72 часа · оценка от 60")
             top_filters = SearchFilters.model_validate(search.filters).model_copy(
                 update={"posted_days": 0, "min_score": 60, "sort": "score"})
+            funnel: dict[str, int] = {}
             top_results, _ = make_results(db, search, inputs, at=checked_at,
-                                         since=checked_at - timedelta(days=3), filters_override=top_filters, limit=None)
+                                         since=checked_at - timedelta(days=3), filters_override=top_filters, limit=None,
+                                         diagnostics=funnel)
+            candidate_urls = {job["canonical_url"] for job in top_results if job["provider"] == "himalayas"}
+            if candidate_urls:
+                verified, verification_errors = verify_himalayas(top_results)
+                errors.extend(verification_errors)
+                refreshed_top, _ = make_results(db, search, verified, at=now(), since=now() - timedelta(days=3),
+                                               filters_override=top_filters, limit=None)
+                top_results = [job for job in top_results if job["canonical_url"] not in candidate_urls] + refreshed_top
+                refreshed_results, _ = make_results(db, search, verified, at=now())
+                previous_count = len(results)
+                results = [job for job in results if job["canonical_url"] not in candidate_urls] + refreshed_results
+                count += len(results) - previous_count
             from .top_vacancies import qualifies, save_top_vacancies
             from .vacancy_review import apply_decisions, prepare_reviews
             top_results = prepare_reviews(db, search, top_results,
@@ -136,6 +204,14 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             search.progress = advance(progress, "complete", f"Готово: {count} подходящих вакансий по выбранным фильтрам. "
                                       f"Топ за 72 часа: {len(top_results)}; на проверку географии: {review_count}",
                                       matched=count, top_matched=len(top_results), top_review=review_count)
+            search.progress["selection"] = funnel
+            search.progress["source_counts"] = {source.provider: sum(job.provider == source.provider for job in inputs)
+                                               for source in sources}
+            from .services import audit
+            audit(db, "search_completed", {"search_id": search.id, "started_at": started.isoformat(),
+                  "completed_at": search.completed_at.isoformat(), "progress":
+                  {key: value for key, value in search.progress.items() if key != "events"},
+                  "errors": search.errors})
             from .notifications import enqueue_digest, enqueue_top_telegram, enqueue_search_report
             try:
                 with db.begin_nested():
@@ -159,6 +235,9 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                 progress=advance(progress, "failed", message, "error")))
             search = db.get(SavedSearch, search_id, populate_existing=True)
             if search and publication(search.started_at) == publication(started):
+                from .services import audit
+                audit(db, "search_failed", {"search_id": search.id, "started_at": started.isoformat(),
+                      "completed_at": search.completed_at.isoformat(), "errors": search.errors})
                 from .notifications import enqueue_search_report
                 enqueue_search_report(db, search, enqueue_without_credentials=enqueue_without_credentials)
             db.commit()

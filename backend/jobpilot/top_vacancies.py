@@ -30,6 +30,9 @@ def publication(value: Any) -> datetime | None:
 def qualifies(job: dict[str, Any], at: datetime | None = None) -> bool:
     current = at or now()
     published = publication(job.get("published_at"))
+    expiry = publication(job.get("expires_at"))
+    if job.get("expires_at") and (expiry is None or expiry <= now()):
+        return False
     return bool(published and current - timedelta(hours=WINDOW_HOURS) <= published <= current
                 and job.get("score", 0) >= MIN_SCORE
                 and (job.get("eligibility") == "eligible" or
@@ -76,7 +79,7 @@ def vacancy_identity(job: dict[str, Any]) -> tuple[str, ...]:
 def top_rows(db: Session, provider: str = "", *, favorites: bool = False, summary: bool = False) -> list[TopVacancy]:
     current = now()
     fields = ("company", "title", "location", "salary", "provider", "canonical_url", "published_at",
-              "publication_label", "eligibility", "review_status", "score")
+              "publication_label", "publication_kind", "application_url", "expires_at", "eligibility", "review_status", "score")
     metadata = [column for column in TopVacancy.__table__.columns if column.name != "data"]
     query: Select[Any] = select(TopVacancy)
     if summary:
@@ -131,11 +134,12 @@ def top_rows(db: Session, provider: str = "", *, favorites: bool = False, summar
 
 @router.get("/top-vacancies")
 def top_vacancies(offset: int = Query(default=0, ge=0), limit: int = Query(default=20, ge=1, le=100),
-                  provider: Literal["", "linkedin"] = "",
+                  provider: Literal["", "linkedin", "himalayas"] = "",
                   favorites: bool = False,
                   db: Session = Depends(session)) -> dict[str, Any]:
     rows = top_rows(db, provider, favorites=favorites, summary=True)
-    fields = ("company", "title", "location", "salary", "provider", "canonical_url", "published_at", "publication_label", "eligibility", "review_status")
+    fields = ("company", "title", "location", "salary", "provider", "canonical_url", "published_at", "publication_label",
+              "publication_kind", "application_url", "expires_at", "eligibility", "review_status")
     return {"window_hours": WINDOW_HOURS, "min_score": MIN_SCORE, "total": len(rows),
             "items": [{**{key: row.data.get(key) for key in fields}, "id": row.id, "score": row.score,
                        "resume_filename": row.resume_filename, "search_name": row.search_name,
