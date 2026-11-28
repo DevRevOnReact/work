@@ -79,7 +79,8 @@ def vacancy_identity(job: dict[str, Any]) -> tuple[str, ...]:
 def top_rows(db: Session, provider: str = "", *, favorites: bool = False, summary: bool = False) -> list[TopVacancy]:
     current = now()
     fields = ("company", "title", "location", "salary", "provider", "canonical_url", "published_at",
-              "publication_label", "publication_kind", "application_url", "expires_at", "eligibility", "review_status", "score")
+              "publication_label", "publication_kind", "application_url", "expires_at", "remote_countries",
+              "remote_timezone_offsets", "eligibility", "review_status", "score")
     metadata = [column for column in TopVacancy.__table__.columns if column.name != "data"]
     query: Select[Any] = select(TopVacancy)
     if summary:
