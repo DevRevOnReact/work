@@ -51,13 +51,15 @@ def test_pg_migrations_audit_and_concurrent_claim(monkeypatch):
             p.facts = resume_profile(
                 full_name="Test Candidate", email="test@example.invalid",
                 active_resume_id=resume.id, resume_filename=resume.filename,
+                resume_text="Senior Frontend Engineer\nBuilt payment flows with React Next.js TypeScript JavaScript Python.\n"
+                            "SaaS fintech payments analytics. 5 years of software engineering experience.",
             ).model_dump()
             db.get(Control, 1).auto_apply = True
             db.get(Control, 1).min_score = 0
             source = Source(provider="ashby", board="test", company="Example")
             db.add(source)
             db.flush()
-            ingest(db, source, [vacancy()])
+            ingest(db, source, [vacancy(description=vacancy().description + " Build payment flows.")])
             db.commit()
             ids = queue_ready(db)
             db.commit()
