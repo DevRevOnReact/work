@@ -112,12 +112,20 @@ def main():
             page.reload()
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
             assert len(posts) == 1, "reload must restore history without generating again"
+            page.get_by_role("button", name="Обновить ответы", exact=True).click()
+            expect(page.get_by_text("Ответы готовятся заново", exact=False)).to_be_visible()
+            expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
+            assert len(posts) == 2 and posts[-1]["id"] != posts[0]["id"], "explicit retry must create one fresh preparation"
+            assert not posts[-1]["notify"] and posts[-1]["question"] == posts[0]["question"]
+            page.reload()
+            expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
+            assert len(posts) == 2, "reloading a retried packet must not duplicate generation"
             checks.append(name)
             context.close()
         browser.close()
     assert not errors, errors
     print(json.dumps({"regions": True, "one_click": True, "per_question_copy": True, "copy_all": True, "manual_unknowns": True,
-        "reload_without_regeneration": True, "layouts": checks, "external_actions": 0, "browser_errors": errors}))
+        "reload_without_regeneration": True, "explicit_regeneration": True, "layouts": checks, "external_actions": 0, "browser_errors": errors}))
 
 
 if __name__ == "__main__":

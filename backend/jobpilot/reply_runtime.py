@@ -109,7 +109,7 @@ def reuse_key(request: DraftInput, context: dict) -> str:
     # Context includes the selected resume, verified facts and declaration policy.
     inputs = [request.model_dump(mode="json", exclude={"id", "notify"}), context]
     encoded = json.dumps(inputs, ensure_ascii=False, sort_keys=True).encode()
-    return hashlib.sha256(b"grounded-english-v3\0" + encoded).hexdigest()
+    return hashlib.sha256(b"grounded-english-v4\0" + encoded).hexdigest()
 
 
 def process_one() -> bool:

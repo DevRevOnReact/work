@@ -80,6 +80,8 @@ The “Prepare message” link passes a saved vacancy reference and selected-res
 
 The UI shows separate editable question cards, evidence, copy-one/copy-all actions, the actual source description, explicit missing-answer states and a selected-resume download. Reload restores a pending/finished request instead of automatically creating a new generation. Compact history transfers the full selected packet and projected summaries of the others, rather than repeatedly polling all resume evidence and long questionnaires. Legacy clients retain their existing full-history response by default. User edits are local drafts; they do not silently become permanent profile declarations.
 
+Application generation first publishes copyable English source drafts for supported professional questions, while the local model improves their wording. A model timeout, malformed packet, unknown reference or unsupported claim retains the cited source draft instead of replacing it with an empty card. Unrelated facts never substitute for missing evidence, and legal/compensation declarations retain their explicit-input policy. The model uses four-question batches, short local question/fact aliases and an inline JSON schema repeated in the prompt, following [Ollama's structured-output guidance](https://docs.ollama.com/capabilities/structured-outputs). References are mapped back to server-owned IDs and validated; model failure logs contain categories, not private prompts. The UI provides an explicit retry for completed/failed preparations, preserving the previous history. A packet with no confirmed employer questions is labelled as a vacancy reply rather than suggesting a questionnaire was found.
+
 ## Modules
 
 - `api.py`: application assembly, lifespan and health checks.

@@ -156,6 +156,15 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
     setFeedback("Запрос принят. Ответ появится в истории, даже если закрыть страницу.");
   }
 
+  async function regenerate(draft: Draft) {
+    const body = {id: crypto.randomUUID(), mode: "application", question: draft.question || applicationQuestion,
+      instruction: draft.instruction || "", language: "en", vacancy: "", resume_id: draft.resume_id || null,
+      vacancy_id: draft.vacancy_id || null, vacancy_url: draft.vacancy_url || "", notify: false};
+    const result = await request("", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    setActive(result.id); setRevision(n => n + 1);
+    setFeedback("Ответы готовятся заново по актуальному резюме и вакансии. Предыдущая подготовка сохранена в истории.");
+  }
+
   function loadDraft(draft: Draft) {
     setMode(draft.mode || "reply"); setSource({vacancy_id: draft.vacancy_id, vacancy_url: draft.vacancy_url,
       title: draft.result.vacancy?.title, company: draft.result.vacancy?.company, location: draft.result.vacancy?.location});
@@ -212,6 +221,8 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
       {selected.result.vacancy && <details><summary>Описание вакансии, использованное для ответов</summary><p className="description">{selected.result.vacancy.description}</p>
         <a href={selected.result.vacancy.canonical_url} target="_blank" rel="noreferrer">Первоисточник ↗</a></details>}
       {selected.result.error && <p role="alert">{selected.result.error}</p>}
+      {selected.mode === "application" && (selected.status === "ready" || selected.status === "failed") &&
+        <button type="button" className="button" disabled={busy} onClick={() => void act(() => regenerate(selected))}>Обновить ответы</button>}
       {selected.result.answers && <ApplicationAnswerCards draftId={selected.id} answers={selected.result.answers} facts={selected.result.facts || {}} busy={busy}
         onCopy={value => void act(async () => {if (!navigator.clipboard) throw new Error("Выделите текст и скопируйте через меню телефона.");
           await navigator.clipboard.writeText(value); setFeedback("Ответ скопирован.");})}/>}

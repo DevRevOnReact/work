@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from jobpilot.api import app
-from jobpilot.application_assistant import DEFAULT_QUESTION, generate_application, prepare_application, resolve_listing, static_answer
+from jobpilot.application_assistant import DEFAULT_QUESTION, evidence_text, generate_application, prepare_application, resolve_listing, static_answer
 from jobpilot.config import settings
 from jobpilot.db import session
 from jobpilot.domain import Profile
@@ -37,7 +37,7 @@ def setup(db):
 def model_reply(url, **kwargs):
     payload = json.loads(kwargs["json"]["messages"][1]["content"])
     facts = payload["verified_resume_facts"]
-    key = next((k for k, text in facts.items() if k.startswith("source.") and "Built React" in text), None)
+    key = next((k for k, text in facts.items() if "Built React" in text), None)
     answers = [{"id": q["id"], "answer": "I built React components, forms and API integrations with TypeScript.", "fact_ids": [key] if key else []}
                for q in payload["questions"]]
     return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": answers})}})
@@ -76,7 +76,8 @@ def test_unverified_tenure_and_unknown_question_ids_cannot_be_copied_as_facts(db
         return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": rows})}})
     monkeypatch.setattr(httpx, "post", hallucinate)
     result = generate_application(request, context)
-    assert result["answers"][1]["status"] == "needs_input" and not result["answers"][1]["answer"]
+    assert result["answers"][1]["status"] == "ready" and result["answers"][1]["generation"] == "source_excerpt"
+    assert result["answers"][1]["evidence_ids"]
     assert "20 years" not in result["variants"]["professional"]
 
 
@@ -166,8 +167,53 @@ def test_model_cannot_attach_answers_to_different_or_duplicate_question_ids(db, 
             {"id": "wrong", "answer": "My answer", "fact_ids": []}]})}})
     monkeypatch.setattr(httpx, "post", wrong_ids)
     result = generate_application(request, prepare_application(db, request, info))
-    assert result["answers"][1]["status"] == "needs_input" and not result["answers"][1]["answer"]
+    assert result["answers"][1]["status"] == "ready" and result["answers"][1]["generation"] == "source_excerpt"
     assert "My answer" not in str(result)
+
+
+def test_model_timeout_preserves_copyable_source_drafts_and_publishes_them_before_call(db, monkeypatch):
+    request, info = setup(db)
+    snapshots = []
+    def unavailable(url, **kwargs):
+        assert snapshots and snapshots[0]["answers"][0]["answer"]
+        assert snapshots[0]["answers"][1]["answer"]
+        raise httpx.ReadTimeout("Model unavailable")
+    monkeypatch.setattr(httpx, "post", unavailable)
+    result = generate_application(request, prepare_application(db, request, info), snapshots.append)
+    opening, professional, salary, legal = result["answers"]
+    assert opening["status"] == professional["status"] == "ready"
+    assert professional["generation"] == "source_excerpt" and professional["generation_issue"] == "model_unavailable"
+    assert professional["evidence_ids"] and "built react" in professional["answer"].lower()
+    assert salary["status"] == legal["status"] == "needs_input" and not salary["answer"] and not legal["answer"]
+    assert result["progress"]["done"] == result["progress"]["total"]
+
+
+def test_inline_fact_ids_and_broken_json_fragments_never_replace_available_source_draft(db, monkeypatch):
+    request, info = setup(db)
+    def corrupt(url, **kwargs):
+        payload = json.loads(kwargs["json"]["messages"][1]["content"])
+        rows = [{"id": q["id"], "answer": 'An invented claim [source.5] “}, {', "fact_ids": []} for q in payload["questions"]]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": rows})}})
+    monkeypatch.setattr(httpx, "post", corrupt)
+    result = generate_application(request, prepare_application(db, request, info))
+    assert "invented claim" not in str(result) and "“}, {" not in str(result)
+    assert result["answers"][1]["answer"] and result["answers"][1]["evidence_ids"]
+
+
+def test_unrelated_resume_facts_do_not_become_an_answer_to_a_different_profession(db, monkeypatch):
+    request, info = setup(db)
+    request = request.model_copy(update={"question": "Describe your experience performing cardiac surgery?"})
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (_ for _ in ()).throw(httpx.ReadTimeout("Offline")))
+    result = generate_application(request, prepare_application(db, request, info))
+    surgery = next(c for c in result["answers"] if "cardiac" in c["question"])
+    assert surgery["status"] == "needs_input" and surgery["answer"] == "" and not surgery["evidence_ids"]
+
+
+def test_pdf_line_wraps_preserve_complete_project_examples_without_joining_bullets():
+    text = "PROJECTS\n• Built a React editor for turning a personal message into a song,\nchoosing a musical style, and reviewing generated content.\n• Added API validation.\n\nSKILLS\nReact, TypeScript"
+    restored = evidence_text(text)
+    assert 'song, choosing a musical style, and reviewing generated content.' in restored
+    assert '\nAdded API validation.' in restored and '\nSKILLS\n' in restored
 
 
 def test_untrusted_url_is_not_fetched_and_unknown_vacancy_is_rejected(db, monkeypatch):
@@ -239,7 +285,7 @@ def test_long_questionnaire_saves_progress_between_bounded_batches(db, monkeypat
     monkeypatch.setattr(httpx, "post", reply)
     row = runtime.enqueue(db, request, "app"); db.commit()
     assert runtime.process_one(); db.refresh(row)
-    assert row.status == "ready" and len(progress) == 3 and progress == sorted(progress)
+    assert row.status == "ready" and len(progress) == 7 and progress == sorted(progress)
     assert len(row.result["answers"]) == 27 and row.result["progress"]["done"] == 27
 
 

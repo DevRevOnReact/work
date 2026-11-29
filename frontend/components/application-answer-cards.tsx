@@ -10,9 +10,10 @@ export function ApplicationAnswerCards({draftId, answers, facts, busy, onCopy}: 
   const [edits, setEdits] = useState<Record<string, string>>({});
   const text = (card: ApplicationAnswer) => edits[`${draftId}:${card.id}`] ?? card.answer;
   const copyable = answers.filter(card => text(card).trim());
+  const questionCount = answers.filter(card => card.source !== "draft").length;
   return <div className="application-answers">
-    <div className="panel-heading"><div><h3>Ответы по вопросам</h3>
-      <p>{answers.filter(card => card.source !== "draft").length} вопросов · {answers.filter(c => c.status === "queued").length} готовятся · {answers.filter(c => c.status === "needs_input").length} требуют вашего ответа</p></div>
+    <div className="panel-heading"><div><h3>{questionCount ? "Ответы по вопросам" : "Отклик по вакансии"}</h3>
+      <p>{questionCount ? `${questionCount} вопросов · ` : ""}{answers.filter(c => c.status === "queued").length} готовятся · {answers.filter(c => c.status === "needs_input").length} требуют вашего ответа</p></div>
       <button type="button" className="button" disabled={busy || !copyable.length}
         onClick={() => onCopy(copyable.map(card => `${card.question}\n${text(card)}`).join("\n\n"))}><Copy size={15}/> Скопировать все ответы</button>
     </div>
