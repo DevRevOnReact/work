@@ -18,8 +18,8 @@ def prepare(record: dict) -> str:
     item = LinkedInJob.model_validate(record)
     current = now()
     assert item.published_at is not None
-    if not current - timedelta(hours=72) <= item.published_at <= item.verified_at <= current:
-        raise ValueError("Publication is not verified within the current 72-hour window")
+    if not current - timedelta(days=30) <= item.published_at <= item.verified_at <= current:
+        raise ValueError("Publication is not verified within the current 30-day window")
     if item.verified_at < current - timedelta(hours=24):
         raise ValueError("Verification is stale")
     payload = base64.b64encode(json.dumps(item.model_dump(mode="json"), ensure_ascii=False).encode()).decode()

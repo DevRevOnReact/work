@@ -25,7 +25,7 @@ def test_submit_boundary_survives_failures(db, active_candidate, monkeypatch, tm
     source = Source(provider="ashby", board="test", company="Example")
     db.add(source)
     db.flush()
-    ingest(db, source, [vacancy()])
+    ingest(db, source, [vacancy(description=vacancy().description + " Build payment flows.")])
     db.commit()
     ids = queue_ready(db)
     db.commit()

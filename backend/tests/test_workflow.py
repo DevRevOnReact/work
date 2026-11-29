@@ -12,7 +12,7 @@ def populate(db):
     source = Source(provider="ashby", board="acme", company="Acme")
     db.add(source)
     db.flush()
-    ingest(db, source, [vacancy()])
+    ingest(db, source, [vacancy(description=vacancy().description + " Build payment flows.")])
     db.commit()
     return source, db.scalar(select(Application))
 
@@ -24,7 +24,7 @@ def test_ingest_idempotency(db):
     assert app.state == "MATCHED"
 
 
-def test_fuzzy_duplicates_are_held(db):
+def test_distinct_ats_requisitions_survive_same_title_and_description(db):
     source, app = populate(db)
     ingest(
         db,
@@ -33,7 +33,7 @@ def test_fuzzy_duplicates_are_held(db):
     )
     db.commit()
     jobs = db.scalars(select(Job)).all()
-    assert jobs[1].duplicate_of == jobs[0].id
+    assert jobs[1].duplicate_of is None
 
 
 def test_no_name_no_email_no_fake_cv(db):

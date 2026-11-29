@@ -96,6 +96,8 @@ app.include_router(source_router)
 app.include_router(job_router)
 app.include_router(history_router)
 app.include_router(search_router)
+from .assessment_api import router as assessment_router
+app.include_router(assessment_router)
 app.include_router(linkedin_router)
 app.include_router(linkedin_jobs_router)
 app.include_router(company_router)
@@ -110,5 +112,6 @@ app.include_router(automation_router)
 def release() -> dict[str, str | int]:
     import os
     from .matching import SCORING_VERSION
-    return {"commit": os.environ.get("RENDER_GIT_COMMIT", "local"), "top_window_hours": 72,
-            "top_min_score": 60, "scoring_version": SCORING_VERSION}
+    from .top_vacancies import WINDOW_HOURS, MIN_SCORE
+    return {"commit": os.environ.get("RENDER_GIT_COMMIT", "local"), "top_window_hours": WINDOW_HOURS,
+            "top_min_score": MIN_SCORE, "scoring_version": SCORING_VERSION}

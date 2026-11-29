@@ -11,6 +11,7 @@ from .models import Candidate, SavedSearch, SearchNotification, TopVacancy, Vaca
 from .services import audit
 from .top_vacancies import MIN_SCORE, WINDOW_HOURS, publication, save_top_vacancies
 from .vacancy_identity import canonical_url, claim_delivery, identity, same_vacancy
+from .score_rules import ranking_key
 
 
 def url_hash(url: str) -> str:
@@ -20,7 +21,7 @@ def url_hash(url: str) -> str:
 def context_hash(db: Session, job: dict[str, Any]) -> str:
     # This check runs for many cards and notifications. Fetch only eligibility
     # preferences, never all cached CV text in Candidate.facts.
-    keys = ("location", "search_locations", "work_authorization")
+    keys = ("location", "search_locations", "work_authorization", "preferred_work_mode", "preferred_engagement", "salary_expectation")
     facts: dict[str, Any] = dict(db.execute(select(*(Candidate.facts[key].label(key) for key in keys))
                        .where(Candidate.id == 1)).mappings().first() or {})
     context = {"url": job.get("canonical_url"), "location": job.get("location"),
@@ -38,7 +39,7 @@ def eligible_for_review(job: dict[str, Any]) -> bool:
     expiry = publication(job.get("expires_at"))
     if job.get("expires_at") and (expiry is None or expiry <= current):
         return False
-    return bool(job.get("eligibility") == "unknown" and job.get("score", 0) >= MIN_SCORE
+    return bool(job.get("eligibility") == "unknown" and job.get("score_max", job.get("score", 0)) >= MIN_SCORE
                 and job.get("explanation", {}).get("recommendable", True)
                 and job.get("canonical_url", "").startswith("https://")
                 and published and current - timedelta(hours=WINDOW_HOURS) <= published <= current)
@@ -64,14 +65,18 @@ def matching_reviews(db: Session, job: dict[str, Any]) -> list[VacancyReview]:
     rows = db.scalars(select(VacancyReview).where(
         (VacancyReview.identity_key == identity(job)) |
         (VacancyReview.url_hash == url_hash(job.get("canonical_url", ""))) |
-        (VacancyReview.identity_key == "")))
+        (VacancyReview.identity_key == "") |
+        ((VacancyReview.data["company"].as_string() == job.get("company")) &
+         (VacancyReview.data["title"].as_string() == job.get("title")))))
     return [row for row in rows if same_vacancy(row.data, job)]
 
 
 def is_rejected(db: Session, job: dict[str, Any]) -> bool:
-    rows = db.execute(select(*(VacancyReview.data[key].label(key) for key in ("canonical_url", "company", "title")))
+    rows = db.execute(select(*(VacancyReview.data[key].label(key) for key in ("canonical_url", "company", "title", "location", "description", "provider", "external_id", "application_url")))
         .where(VacancyReview.status == "rejected", (VacancyReview.identity_key == identity(job)) |
-               (VacancyReview.url_hash == url_hash(job.get("canonical_url", ""))) | (VacancyReview.identity_key == "")))
+               (VacancyReview.url_hash == url_hash(job.get("canonical_url", ""))) | (VacancyReview.identity_key == "") |
+               ((VacancyReview.data["company"].as_string() == job.get("company")) &
+                (VacancyReview.data["title"].as_string() == job.get("title")))))
     return any(same_vacancy(dict(row), job) for row in rows.mappings())
 
 
@@ -122,7 +127,7 @@ def _queue(db: Session, review: VacancyReview, *, enqueue_without_credentials: b
 
 
 def prepare_reviews(db: Session, search: SavedSearch, jobs: list[dict[str, Any]], *,
-                    enqueue_without_credentials: bool = False) -> list[dict[str, Any]]:
+                    enqueue_without_credentials: bool = False, queue: bool = True) -> list[dict[str, Any]]:
     """Register and deduplicate candidates, then apply existing decisions."""
     from sqlalchemy.dialects.postgresql import insert as pg_insert
     from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -152,12 +157,13 @@ def prepare_reviews(db: Session, search: SavedSearch, jobs: list[dict[str, Any]]
             # Invalidate old buttons without sending the same vacancy again.
             review.context_hash, review.status = context, "stale" if review.notification_id else "pending"
             review.data, review.search_id, review.updated_at = job, search.id, now()
-        elif job["score"] > review.data.get("score", 0) or not previous_search or not previous_search.enabled:
+        elif ranking_key(job) < ranking_key(review.data) or not previous_search or not previous_search.enabled:
             review.data, review.search_id, review.updated_at = job, search.id, now()
             notification = db.get(SearchNotification, review.notification_id) if review.notification_id else None
             if notification and notification.status == "pending":
                 notification.search_id = search.id
-        _queue(db, review, enqueue_without_credentials=enqueue_without_credentials)
+        if queue:
+            _queue(db, review, enqueue_without_credentials=enqueue_without_credentials)
     return apply_decisions(db, jobs)
 
 
@@ -184,6 +190,8 @@ def apply_decisions(db: Session, jobs: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def enqueue_pending_reviews(db: Session) -> None:
+    if db.scalar(select(SavedSearch.id).where(SavedSearch.status.in_(["queued", "running"])).limit(1)):
+        return
     for review in db.scalars(select(VacancyReview).where(VacancyReview.status == "pending",
                                                         VacancyReview.notification_id.is_(None))
                              .order_by(VacancyReview.updated_at, VacancyReview.id).limit(200)):

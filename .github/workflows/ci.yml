@@ -47,10 +47,15 @@ jobs:
       - name: Evaluate resume extraction and vacancy ranking
         working-directory: .
         run: python scripts/evaluate_quality.py --output /tmp/quality-evaluation.json
+      - name: Compare v2 and v3 on the same vacancy fixtures
+        working-directory: .
+        run: python scripts/evaluate_matching_v3.py --output /tmp/matching-v3-comparison.json
       - uses: actions/upload-artifact@v4
         with:
           name: quality-evaluation
-          path: /tmp/quality-evaluation.json
+          path: |
+            /tmp/quality-evaluation.json
+            /tmp/matching-v3-comparison.json
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -78,3 +83,4 @@ jobs:
             sleep 1
           done
           python scripts/ui-automation-smoke.py http://127.0.0.1:3000
+          python scripts/ui-scoring-smoke.py http://127.0.0.1:3000

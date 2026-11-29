@@ -64,7 +64,8 @@ def test_search_does_not_credit_explicitly_denied_skill():
                    description="Requirements: React and Python.")
     result = evaluate(job, profile)
     assert "Python" in result["missing_skills"]
-    assert not result["recommendable"]
+    assert result["recommendable"]
+    assert next(c for c in result["criteria"] if c["key"] == "stack")["score_max"] < 10
 
 
 @pytest.mark.parametrize("model_reply", [

@@ -21,10 +21,10 @@ def test_top_window_threshold_order_and_best_resume_dedup(db, monkeypatch):
     at = datetime(2026, 10, 31, 10, tzinfo=UTC)
     monkeypatch.setattr(top_vacancies, "now", lambda: at)
     value = search(db)
-    valid = [dict(job("https://example.com/60"), score=60, published_at=(at-timedelta(hours=71)).isoformat()),
+    valid = [dict(job("https://example.com/60"), score=65, published_at=(at-timedelta(hours=71)).isoformat()),
              dict(job("https://example.com/90"), title="Backend Engineer", score=90, published_at=(at-timedelta(hours=24)).isoformat())]
-    invalid = [dict(job("https://example.com/low"), score=59, published_at=at.isoformat()),
-               dict(job("https://example.com/old"), published_at=(at-timedelta(hours=72, seconds=1)).isoformat()),
+    invalid = [dict(job("https://example.com/low"), score=64, published_at=at.isoformat()),
+               dict(job("https://example.com/old"), published_at=(at-timedelta(hours=720, seconds=1)).isoformat()),
                dict(job("https://example.com/unknown"), published_at=None),
                dict(job("https://example.com/future"), published_at=(at+timedelta(seconds=1)).isoformat())]
     top_vacancies.save_top_vacancies(db, value, valid + invalid)
@@ -37,7 +37,7 @@ def test_top_window_threshold_order_and_best_resume_dedup(db, monkeypatch):
         response = TestClient(app).get("/top-vacancies?limit=1")
         assert response.status_code == 200
         data = response.json()
-        assert data["total"] == 2 and data["window_hours"] == 72 and data["min_score"] == 60
+        assert data["total"] == 2 and data["window_hours"] == 720 and data["min_score"] == 65
         assert len(data["items"]) == 1 and data["items"][0]["score"] == 95
         assert "description" not in data["items"][0]
         second = TestClient(app).get("/top-vacancies?offset=1&limit=1").json()
@@ -92,10 +92,10 @@ def test_each_qualifying_job_is_queued_once_globally_without_truncating_urls(db,
     first, second = search(db), search(db)
     jobs = [dict(job(f"https://example.com/{index}"), title=f"Frontend Engineer {index}") for index in range(510)]
     long_url = "https://example.com/" + "x" * 1200
-    jobs.append(dict(job(long_url), score=60, title="Backend Engineer"))
+    jobs.append(dict(job(long_url), score=65, title="Backend Engineer"))
     jobs.append(dict(job("https://example.com/rejected"), score=95, eligibility="rejected"))
-    jobs.extend([dict(job("https://example.com/low"), score=59), dict(job("https://example.com/old"),
-                 published_at=(now()-timedelta(days=4)).isoformat()), dict(job("https://example.com/undated"), published_at=None)])
+    jobs.extend([dict(job("https://example.com/low"), score=64), dict(job("https://example.com/old"),
+                 published_at=(now()-timedelta(days=31)).isoformat()), dict(job("https://example.com/undated"), published_at=None)])
     assert notifications.enqueue_top_telegram(db, first.id, jobs) == 511
     db.commit()
     assert notifications.enqueue_top_telegram(db, second.id, jobs) == 0
@@ -106,7 +106,7 @@ def test_each_qualifying_job_is_queued_once_globally_without_truncating_urls(db,
     assert all(item.message.count("https://") == 1 for item in queued)
 
 
-def test_search_stores_three_day_top_while_daily_results_stay_today(db, monkeypatch):
+def test_top_respects_explicit_user_score_threshold(db, monkeypatch):
     first, _ = setup_resumes(db)
     value = SavedSearch(name="Test", resume_id=first.id, filters={"posted_days": 1, "min_score": 95})
     db.add_all([value, Source(provider="ashby", board="acme", company="Acme")]); db.commit()
@@ -120,7 +120,7 @@ def test_search_stores_three_day_top_while_daily_results_stay_today(db, monkeypa
     run_saved_search(value.id, sessionmaker(db.bind, expire_on_commit=False), {"ashby": Adapter}, False)
     db.refresh(value)
     assert value.status == "complete" and value.result_count == 0
-    assert len(list(db.scalars(select(TopVacancy)))) == 2
+    assert len(list(db.scalars(select(TopVacancy)))) == 0
 
 
 def test_deploy_test_records_telegram_receipt_and_does_not_send_twice(db, monkeypatch):
@@ -235,7 +235,7 @@ def test_top_collapses_cross_source_duplicates_and_keeps_best_score(db):
     first, second = search(db), search(db)
     original = job("https://example.com/first")
     duplicate = dict(original, canonical_url="https://elsewhere.example/second", score=95,
-                     company="EXAMPLE", title="Frontend engineer")
+                     company="EXAMPLE", title="Frontend engineer", application_url=original["canonical_url"])
     top_vacancies.save_top_vacancies(db, first, [original])
     top_vacancies.save_top_vacancies(db, second, [duplicate])
     db.commit()
@@ -281,7 +281,7 @@ def test_notification_identity_uses_role_company_and_url_across_sources(db, monk
     enable(monkeypatch)
     first, second = search(db), search(db)
     original = job()
-    duplicate = dict(original, company="  EXAMPLE ", title="Frontend  Engineer!", location="Anywhere",
+    duplicate = dict(original, company="  EXAMPLE ", title="Frontend  Engineer!", location="Anywhere", application_url=original["canonical_url"],
                      canonical_url="https://other.example/123")
     assert notifications.enqueue_top_telegram(db, first.id, [original, duplicate]) == 1
     db.commit()
@@ -289,7 +289,7 @@ def test_notification_identity_uses_role_company_and_url_across_sources(db, monk
     assert notifications.enqueue_top_telegram(db, second.id, [dict(original, title="Different title",
         canonical_url=original["canonical_url"] + "?utm_source=other#apply")]) == 0
     assert notifications.enqueue_top_telegram(db, second.id, [dict(duplicate, company="Different Employer",
-        canonical_url="https://different-employer.example/role")]) == 1
+        canonical_url="https://different-employer.example/role", application_url="")]) == 1
     assert notifications.enqueue_top_telegram(db, second.id, [dict(original, title="Backend Engineer",
         canonical_url="https://other.example/backend")]) == 1
 
@@ -304,12 +304,12 @@ def test_notification_remembers_new_aliases_of_previously_seen_vacancy(db, monke
     assert notifications.enqueue_top_telegram(db, value.id, [changed_title]) == 0
     db.commit()
     assert notifications.enqueue_top_telegram(db, value.id, [dict(changed_title,
-        canonical_url="https://another.example/role")]) == 0
+        canonical_url="https://another.example/role", application_url=original["canonical_url"])]) == 0
 
 
 def test_technology_punctuation_does_not_merge_different_roles():
     from jobpilot.vacancy_identity import identity
-    assert identity(dict(job(), title="C++ Developer")) != identity(dict(job(), title="C# Developer"))
+    assert identity(dict(job("https://example.com/cpp"), title="C++ Developer")) != identity(dict(job("https://example.com/csharp"), title="C# Developer"))
 
 
 def test_favorite_survives_expiry_cleanup_and_can_be_removed(db, monkeypatch):
@@ -323,7 +323,7 @@ def test_favorite_survives_expiry_cleanup_and_can_be_removed(db, monkeypatch):
         client = TestClient(app)
         assert client.put(f"/top-vacancies/{row.id}/favorite", json={"favorite": True}).status_code == 200
         assert client.put(f"/top-vacancies/{row.id}/favorite", json={"favorite": True}).json()["favorite"]
-        monkeypatch.setattr(top_vacancies, "now", lambda: now() + timedelta(days=4))
+        monkeypatch.setattr(top_vacancies, "now", lambda: now() + timedelta(days=31))
         top_vacancies.save_top_vacancies(db, value, [])
         db.commit()
         result = client.get("/top-vacancies?favorites=true").json()
@@ -345,7 +345,7 @@ def test_favorite_follows_better_representative_and_filters_before_pagination(db
     db.flush()
     row = db.scalar(select(TopVacancy))
     top_vacancies.set_favorite(db, row.id, True)
-    duplicate = dict(original, score=99, canonical_url="https://elsewhere.example/same-role")
+    duplicate = dict(original, score=99, canonical_url="https://elsewhere.example/same-role", application_url=original["canonical_url"])
     top_vacancies.save_top_vacancies(db, second, [duplicate, dict(job("https://example.com/other"), title="Backend Engineer")])
     db.commit()
     rows = top_vacancies.top_rows(db, favorites=True)

@@ -2,7 +2,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from jobpilot.domain import JobInput, Profile, evaluate, resume_variant, transition_allowed
+from jobpilot.domain import JobInput, Profile, resume_variant, transition_allowed
+# Frozen v2 reference cases for old/new comparisons. Public v3 behavior is tested in test_matching_v3.
+from jobpilot.matching_legacy import evaluate_match as evaluate
 
 
 def vacancy(**overrides):
@@ -13,8 +15,12 @@ def vacancy(**overrides):
         "company": "Example",
         "title": "Senior Frontend Engineer",
         "location": "Remote · Worldwide",
-        "description": "React Next.js TypeScript JavaScript Python. SaaS fintech payments analytics. 5 years experience.",
+        "description": "React Next.js TypeScript JavaScript Python. SaaS fintech payments analytics. 5 years experience. "
+                       "The employer has provided the complete description of the position. The hiring team will discuss "
+                       "practical details during interviews. Interested candidates can contact the hiring team for "
+                       "further information about this opportunity. Long-term B2B contracts are supported.",
         "published_at": datetime.now(UTC),
+        "description_complete": True,
     }
     fields.update(overrides)
     return JobInput(**fields)
@@ -25,7 +31,9 @@ def resume_profile(**overrides):
         "active_resume_id": "resume-1", "resume_filename": "cv.pdf", "location": "Georgia",
         "years_experience": 5,
         "resume_text": "Senior Frontend Engineer. React Next.js TypeScript JavaScript Python. "
-                    "SaaS fintech payments analytics. 5 years experience.",
+                    "SaaS fintech payments analytics. 5 years experience. The employer has provided the complete description "
+                    "of the position. The hiring team will discuss practical details during interviews. Interested candidates "
+                    "can contact the hiring team for further information about this opportunity. Long-term B2B contracts are supported.",
         "skills": ["React", "Next.js", "TypeScript", "JavaScript", "Python"],
         "domains": ["SaaS", "fintech", "payments", "analytics"],
     }

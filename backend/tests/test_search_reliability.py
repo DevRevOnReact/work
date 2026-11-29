@@ -61,7 +61,7 @@ async def test_source_failure_retries_are_bounded(monkeypatch, status, expected_
 def test_remote_filter_uses_role_evidence(location, description, title, mode):
     job = vacancy().model_copy(update={"location": location, "description": description, "title": title})
     assert work_mode(job) == mode
-    assert matches(job, SearchFilters(work_mode="remote")) == (mode == "remote")
+    assert matches(job, SearchFilters(work_mode="remote")) == (mode in {"remote", ""})
 
 
 def test_selected_period_is_reproducible_and_excludes_unknown_future_dates():
@@ -90,9 +90,9 @@ def test_real_resume_wording_preserves_experience_skills_and_role(headline, vari
     assert "Go" not in facts["skills"]
     assert {"TanStack Query", "Pydantic", "pgvector", "RAG", "CatBoost", "OCR"} <= set(facts["skills"])
     filters = resume_filters(Resume(variant=variant), {"text": text, "facts": facts})
-    assert filters.work_mode == "remote" and filters.posted_days == 7
+    assert filters.work_mode == "remote" and filters.posted_days == 30
     if variant == "react-python-ai":
-        assert "AI" in filters.title and "LLM" in filters.title
+        assert filters.direction == "applied_ai" and not filters.title
         profile = Profile(active_resume_id="test", resume_text=text, **facts)
         for title in ("Applied AI Engineer", "LLM Engineer", "Backend Engineer", "Full Stack Engineer"):
             job = vacancy().model_copy(update={"title": title, "location": "Remote EMEA",
@@ -105,7 +105,8 @@ def test_go_language_is_recognized_without_confusing_english_verbs():
     assert "Go" in extract_facts("Backend Engineer\nPython, Go, SQL")[0]["skills"]
     profile = Profile(active_resume_id="test", resume_text="Backend Engineer\nPython APIs. Records go to a dispatcher.")
     result = evaluate(vacancy().model_copy(update={"title": "Go Backend Engineer", "description": "Go required."}), profile)
-    assert not result["recommendable"] and "Go" in result["missing_skills"]
+    assert result["recommendable"] and "Go" in result["missing_skills"]
+    assert result["major_gaps"]
 
 
 def test_short_ai_title_filters_match_whole_words():
@@ -126,7 +127,7 @@ def test_short_ai_title_filters_match_whole_words():
     ("Location: Remote About us: A global company. Python APIs. Work from anywhere.", "eligible"),
 ])
 def test_description_geography_cannot_be_lost_by_an_aggregator(description, expected):
-    profile = Profile(active_resume_id="test", resume_text="Backend Engineer\nPython APIs.", location="Georgia")
+    profile = Profile(active_resume_id="test", resume_text="Backend Engineer\nPython APIs.", location="Georgia", preferred_engagement="")
     job = vacancy().model_copy(update={"location": "Remote", "description": description})
     result = evaluate(job, profile)
     assert result["eligibility"] == expected

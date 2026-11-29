@@ -1,0 +1,113 @@
+"""Evidence, archive, settings and outcomes in isolated desktop/mobile browser fixtures."""
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def main():
+    base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3000"
+    stamp = datetime.now(UTC).isoformat()
+    keys = ["availability", "role", "stack", "responsibilities", "experience", "domain", "ownership", "production", "communication", "other"]
+    explanation = {"score_min": 78, "score_max": 88, "category": "clarify", "category_reason": "Не подтверждено оформление из Грузии",
+        "scoring_version": "matching-v3.0", "direction": "frontend", "active_resume_id": "resume", "resume_filename": "Frontend.pdf",
+        "evaluated_criteria": 9, "description_quality": {"level": "full"}, "uncertainties": ["Возможность B2B из Грузии"],
+        "top_matches": [{"match": "React", "resume": {"quote": "Built React forms.", "source": "Frontend.pdf", "line": 12}}],
+        "criteria": [{"key": key, "label": key, "score_min": 0 if i == 0 else 8 if i < 4 else 9,
+            "score_max": 10 if i == 0 else 8 if i < 4 else 9, "reason": "Evidence retained", "max_score": 10} for i, key in enumerate(keys)],
+        "constraints": [{"category": "engagement", "status": "unknown", "quote": "Remote Europe", "reason": "Country list not provided"}]}
+    job = {"provider": "ashby", "external_id": "example:1", "canonical_url": "https://jobs.ashbyhq.com/example/1", "title": "Frontend Engineer",
+        "company": "Fixture Company", "description": "React forms and API integration.", "location": "Remote Europe", "published_at": stamp,
+        "discovered_at": stamp, "verified_at": stamp, "verification_status": "source_feed_confirmed", "score": 78, "score_min": 78,
+        "score_max": 88, "category": "clarify", "pool": "active", "eligibility": "unknown", "explanation": explanation,
+        "vacancy_id": "vacancy", "search_id": "search", "resume_id": "resume"}
+    search = {"id": "search", "name": "Frontend search", "resume_id": "resume", "enabled": True, "status": "complete", "completed_at": stamp,
+        "filters": {"direction": "frontend"}, "results": [job], "errors": [], "result_count": 1,
+        "progress": {"stage": "complete", "message": "Поиск завершён частично", "complete": False, "scoring_version": "matching-v3.0",
+            "unique_vacancies": 1, "duplicates": 0, "selection": {"clarify": 1, "unknown_conditions": 1},
+            "source_diagnostics": {"source": {"provider": "ashby", "company": "Fixture Company", "complete": False, "pages": 2,
+                "stops": [{"reason": "page_budget"}]}}}}
+    policy = {"initial_days": 30, "repeat_days": 7, "source_page_budget": 30, "per_query_pages": 5, "source_request_budget": 36,
+        "adjacent_backend_enabled": False, "geography": ["", "georgia"], "queries": {"frontend": ["frontend", "React TypeScript"],
+            "fullstack": ["full stack"], "applied_ai": ["LLM engineer"], "backend": ["Python backend"]}}
+    actions, errors = [], []
+
+    def route_api(route):
+        path = urlsplit(route.request.url).path.split("/api/backend/", 1)[1]
+        method = route.request.method
+        body = route.request.post_data_json if route.request.post_data else None
+        if path == "searches":
+            value = [search]
+        elif path == "resumes":
+            value = [{"id": "resume", "filename": "Frontend.pdf", "variant": "frontend"}]
+        elif path == "searches/search":
+            value = search
+        elif path == "search-policy":
+            if method == "PUT":
+                actions.append(("policy", body))
+                policy.update(body)
+            value = policy
+        elif path == "searches/search/assessments":
+            query = parse_qs(urlsplit(route.request.url).query)
+            value = {"total": 1, "items": [{**job, "category": query.get("category", ["clarify"])[0], "pool": "unknown_date", "published_at": None}]}
+        elif path == "searches/search/reevaluate":
+            actions.append(("reevaluate", body)); value = {"evaluated": 1}
+        elif path == "recruitment-outcomes":
+            actions.append(("outcome", body)); value = {"id": "outcome"}
+        elif path == "vacancy-records/vacancy/history":
+            value = [{"id": 1, "created_at": stamp, "detail": {"changes": {"salary": {"before": None, "after": "USD 100000/year"}}}}]
+        elif path == "automation/settings":
+            value = {"enabled": False, "mode": "manual", "auto_apply": False, "browser_available": False, "authorized_domains": []}
+        elif path == "automation/applications":
+            value = []
+        else:
+            errors.append("Unexpected API: " + method + " " + path)
+            route.fulfill(status=500, json={"detail": "Unexpected fixture request"}); return
+        route.fulfill(json=value)
+
+    output = Path(__file__).resolve().parents[2] / "data" / "ui-check"
+    output.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for name, width in (("desktop", 1440), ("mobile", 390)):
+            page = browser.new_page(viewport={"width": width, "height": 900})
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.route("**/api/backend/**", route_api)
+            page.goto(base + "/")
+            expect(page.get_by_role("heading", name="Frontend search")).to_be_visible()
+            page.locator(".search-result > summary").first.click()
+            expect(page.get_by_text("78–88", exact=False)).to_be_visible()
+            page.get_by_text("Разбор оценки ·", exact=False).click()
+            expect(page.locator(".criteria-list .criterion")).to_have_count(10)
+            page.get_by_text("Условия допуска и исходные цитаты").click()
+            expect(page.get_by_text("Country list not provided")).to_be_visible()
+            page.get_by_text("Зафиксировать результат отклика").click()
+            page.get_by_label("Результат", exact=True).select_option("interview")
+            page.get_by_role("button", name="Сохранить результат").click()
+            expect(page.get_by_text("Результат сохранён с резюме и версией оценки")).to_be_visible()
+            page.get_by_role("button", name="Все сохранённые, резервные и исключённые").click()
+            page.get_by_label("Категория", exact=True).select_option("excluded")
+            page.locator(".search-result > summary").first.click()
+            expect(page.get_by_text("Дата публикации неизвестна", exact=True).last).to_be_visible()
+            page.get_by_role("button", name="Переоценить сохранённые").click()
+            expect(page.get_by_text("Сохранённые вакансии переоценены по текущему профилю")).to_be_visible()
+            page.get_by_text("Направления, матрица запросов и бюджет поиска", exact=True).click()
+            page.get_by_label("Бюджет страниц источника", exact=True).fill("40")
+            page.get_by_role("button", name="Сохранить матрицу поиска").click()
+            expect(page.get_by_text("Матрица сохранена для следующих запусков")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name + " horizontal overflow"
+            page.screenshot(path=str(output / f"scoring-{name}.png"), full_page=True)
+            page.close()
+        browser.close()
+    assert not errors, errors
+    assert sum(action == "outcome" for action, _ in actions) == 2
+    assert all(body["status"] == "interview" for action, body in actions if action == "outcome")
+    print(json.dumps({"criteria": 10, "range": True, "archive": True, "reevaluate": True, "policy": True,
+        "outcomes": True, "desktop_and_mobile": True, "external_actions": 0, "errors": errors}))
+
+
+if __name__ == "__main__":
+    main()

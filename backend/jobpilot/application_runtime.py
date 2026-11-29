@@ -286,6 +286,8 @@ class ApplicationRuntime:
                     if (match["score"] < control.min_score or not confirmed
                             or not match.get("recommendable", True)):
                         continue
+                    if control.mode == "autonomous" and match.get("scoring_version", "").startswith("matching-v3") and match.get("category") != "priority":
+                        continue
                     flow.request_application(db, job, control.mode)
                     queued += 1
                     if queued >= min(remaining, 10):
@@ -438,6 +440,7 @@ class ApplicationRuntime:
             assert job and candidate
             flow.set_step(db, app, "PREPARING", "Выбираем подходящее загруженное резюме", retry_at=None, blocked_host=None)
             db.commit()
+            flow.refresh_pending_job(db, app, job)
             resume, profile = select_resume(db, job, Profile.model_validate(candidate.facts))
             flow.policy_check(db, app, job, profile)
             app.resume_id = resume.id

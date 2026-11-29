@@ -43,7 +43,7 @@ def list_searches(db: Session = Depends(session)) -> list[dict[str, Any]]:
     schedule_offset = 17 if settings().hosted_mode and not settings().automatic_search_schedule else 0
     return [{**dict(row), "next_run_at": next_run(row["started_at"], schedule_offset) if row["enabled"] else None,
              "schedule_timezone": settings().search_timezone}
-            for row in db.execute(select(*columns).order_by(SavedSearch.name)).mappings()]
+            for row in db.execute(select(*columns).where(SavedSearch.status != "archived").order_by(SavedSearch.name)).mappings()]
 
 
 @router.post("/searches/setup")
@@ -87,7 +87,7 @@ def update_search(search_id: str, body: SearchInput, db: Session = Depends(sessi
     s = db.get(SavedSearch, search_id)
     if not s:
         raise HTTPException(404, "Поиск не найден")
-    if s.status in {"queued", "running"}:
+    if s.status in {"queued", "running", "archived"}:
         raise HTTPException(409, "Дождитесь завершения поиска")
     validate(db, body)
     changed = s.resume_id != body.resume_id or s.filters != body.filters.model_dump()
@@ -107,10 +107,13 @@ def delete_search(search_id: str, db: Session = Depends(session)) -> dict[str, b
         raise HTTPException(404, "Поиск не найден")
     if s.status in {"queued", "running"}:
         raise HTTPException(409, "Дождитесь завершения поиска")
-    db.execute(delete(SearchNotification).where(SearchNotification.search_id == search_id))
-    db.delete(s)
+    # Preserve assessment/outcome foreign keys and delivery history after removing a search from the UI.
+    s.enabled, s.status = False, "archived"
+    db.execute(update(SearchNotification).where(SearchNotification.search_id == search_id,
+        SearchNotification.status == "pending").values(status="superseded"))
+    db.execute(delete(TopVacancy).where(TopVacancy.search_id == search_id, TopVacancy.favorite.is_(False)))
     db.commit()
-    return {"deleted": True}
+    return {"deleted": True, "archived": True}
 
 
 @router.post("/searches/{search_id}/run")
@@ -118,7 +121,7 @@ def run_search(search_id: str, request: Request, db: Session = Depends(session))
     s = db.get(SavedSearch, search_id)
     if not s:
         raise HTTPException(404, "Поиск не найден")
-    if s.status in {"queued", "running"}:
+    if s.status in {"queued", "running", "archived"}:
         raise HTTPException(409, "Поиск уже выполняется")
     if settings().embedded_searches:
         runtime = getattr(request.app.state, "search_runtime", None)

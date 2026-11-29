@@ -31,13 +31,14 @@ async def test_himalayas_short_pages_continue_dedupe_expiry_cache_and_attributio
         return httpx.Response(200, json={"jobs": jobs})
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         adapter = HimalayasSource(client)
+        adapter.search_plan = [{"direction": "frontend", "query": "react", "country": ""}]
         jobs = await adapter.fetch("remote", "Himalayas")
         assert len(jobs) == 1 and seen == [1, 2, 3]
         job = jobs[0]
         assert job.application_url.endswith("?utm_source=api")
         assert job.canonical_url == listing()["guid"]
         assert job.publication_kind == "updated"
-        assert job.published_at == datetime.fromtimestamp(STAMP, UTC)
+        assert job.published_at is None and job.updated_at == datetime.fromtimestamp(STAMP, UTC)
         assert job.description == "Build React components."
         assert len(await adapter.fetch("remote", "Himalayas")) == 1 and seen == [1, 2, 3]
 
@@ -53,7 +54,7 @@ def test_country_and_standard_offset_are_mandatory(countries, offsets, state):
                    company="Fixture", location="Remote · " + (", ".join(countries) if countries else "Worldwide"),
                    description="React components", remote_countries=countries, remote_timezone_offsets=offsets)
     profile = Profile(active_resume_id="fixture", resume_text="Frontend Engineer\nReact components", skills=["React"],
-                      location="Georgia")
+                      location="Georgia", preferred_engagement="")
     assert evaluate(job, profile)["eligibility"] == state
 
 
@@ -93,10 +94,11 @@ def test_detail_check_drops_closed_jobs_and_refreshes_country_restrictions(monke
             return httpx.Response(410)
         return httpx.Response(200, json={"job": listing(locationRestrictions=["United States"])})
     monkeypatch.setattr(httpx, "Client", lambda **kwargs: original(transport=httpx.MockTransport(handler)))
-    selected = [{"provider": "himalayas", "canonical_url": listing()["guid"]},
-                {"provider": "himalayas", "canonical_url": "https://himalayas.app/companies/fixture/jobs/closed"}]
+    selected = [HimalayasSource.parse_list([listing()])[0].model_dump(mode="json"),
+                HimalayasSource.parse_list([listing(guid="https://himalayas.app/companies/fixture/jobs/closed")])[0].model_dump(mode="json")]
     fresh, errors = search_runner.verify_himalayas(selected)
-    assert not errors and len(fresh) == 1 and len(calls) == 2
+    assert not errors and len(fresh) == 2 and len(calls) == 2
+    assert fresh[1].verification_status == "closed" and fresh[1].expires_at <= datetime.now(UTC)
     profile = Profile(active_resume_id="fixture", resume_text="Frontend Engineer React", skills=["React"], location="Georgia")
     assert evaluate(fresh[0], profile)["eligibility"] == "rejected"
-    assert len(search_runner.verify_himalayas(selected)[0]) == 1 and len(calls) == 2
+    assert len(search_runner.verify_himalayas(selected)[0]) == 2 and len(calls) == 2

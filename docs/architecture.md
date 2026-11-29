@@ -4,9 +4,69 @@
 
 Next.js provides the UI and same-origin backend proxy. FastAPI owns PostgreSQL (Docker) or SQLite (native local development). One API process starts `SearchRuntime`, which holds a single search executor thread and checks due three-hour searches every 30 seconds. No Redis, Celery or browser imports are required by the default search runtime.
 
-Searches are claimed with a conditional database UPDATE before entering the queue, so duplicate manual/scheduled requests cannot queue the same search twice. Queue/running state and results live in `saved_searches`; process restart marks interrupted local work as failed while preserving the last results. A running search fetches feeds with concurrency three and an eight-minute I/O bound. A five-minute in-process cache is bounded to 64 feeds or 15,000 jobs and shares successful feeds across resume searches. It is only an optimization, not the source of truth.
+Searches are claimed with a conditional database UPDATE before entering the queue, so duplicate manual/scheduled requests cannot queue the same search twice. Queue/running state and results live in `saved_searches`; process restart marks interrupted local work as failed while preserving the last results. A running search fetches feeds with concurrency three and an eight-minute I/O bound. A five-minute in-process cache is bounded to 256 feeds or 30,000 jobs and shares successful feeds across resume searches. It is only an optimization, not the source of truth.
 
-`schedule.py` supplies the same three-hour UTC slots to the embedded scheduler, GitHub Actions runner and optional Celery scheduler. A failed run does not loop within its slot. Freshness uses publication time and the Moscow calendar day; unknown dates and timestamps after evaluation time are excluded before scoring. Network I/O holds no database transaction. Progress commits independently from feed loading and results, so polling stays available in SQLite. Each snapshot retains at most 150 events, stage, timestamp and counters; starting a new run clears old errors and completion time. Failed runs retain previous results with an explicit UI label. Multiple Uvicorn processes must not own the embedded runtime; use one API process as configured. SQLite remains a local development database, not a migration of the user's Docker data.
+`schedule.py` supplies the same three-hour UTC slots to the embedded scheduler, GitHub Actions runner and optional Celery scheduler. A failed run does not loop within its slot. Initial discovery uses 30 days and subsequent successful searches use an overlapping seven-day window. Unknown publication dates and older open listings have separate archive pools. Updated/discovered/verified timestamps never substitute for publication. Progress commits independently from feed loading and results. Failed runs retain previous results with an explicit UI label. Multiple Uvicorn processes must not own the embedded runtime; use one API process as configured. SQLite remains a local development database.
+
+## Evidence and scoring v3
+
+The active matcher performs zero LLM calls. `matching_legacy.py` and `legacy_rules.py` freeze v2.4 for paired evaluation only. Recruiter reply generation remains a separate existing assistant integration.
+
+```mermaid
+flowchart TD
+    matrix[Editable direction / title-skill query / geography matrix] --> feeds[Public ATS feeds and bounded Himalayas queries]
+    feeds --> records[Normalized vacancy records: separate publication, update, discovery and verification dates]
+    resume[Verified original resume bytes] --> evidence[Quoted skill/task evidence and union of dated employment intervals]
+    records --> requirements[Quoted structured requirements: required / preferred / unclear]
+    requirements --> constraints[Compatible / incompatible / unknown constraints]
+    evidence --> score[Ten criteria: each 0-10, including uncertainty bounds]
+    constraints --> score
+    score --> selection[Whole-resume assessment, category and deterministic ranking]
+    selection --> storage[PostgreSQL assessments, immutable change audit and outcomes]
+    storage --> web[Web / Telegram mini app / review archive]
+    storage --> outbox[Deduplicated existing notification outbox]
+```
+
+`score_rules.py` defines ten equal maxima, evidence strengths (performed task 1.0, Skills 0.8, mention 0.6), a two-point per-year experience deficit, priority lower bound 80, promising lower bound 65, and a minimum description length of 40 words. Unknown criteria retain explicit lower/upper bounds, never an automatic midpoint. Absent skill evidence contributes zero confirmed skill match. Each structured requirement has one assigned criterion ID. Role alignment is scored within its own ten points; there are no ranking bonuses or feedback deductions outside the criteria.
+
+The ten parameters, in tie-break priority, are availability, role direction, core stack, main tasks, grade/experience, product/domain, responsibility, production practices, English/communication, and other mandatory conditions. Lower bounds determine ranking. Upper bounds never promote sparse advertisements. Missing core work remains a visible major gap. Short/incomplete descriptions cannot assert absence of other requirements. An explicit full description with no other mandatory conditions receives 10 for criterion ten, with the reason preserved.
+
+Only an explicit mandatory working condition, confirmed contradictory candidate evidence, and a retained source quotation can produce an automatic incompatibility. Missing skills, years, optional technologies and uncertain English do not exclude a vacancy. Remote Europe and unqualified country labels retain uncertainty; structured country restrictions and explicit residency prohibitions are evaluated separately. Unspecified B2B support remains a critical unknown when the candidate prefers B2B. Salary is compared only when the owner supplies an expectation; missing or incomparable salary passes with a note.
+
+`candidate_evidence.py` records file/hash/line/quote, task versus Skills evidence, employer/project context and date precision. It unions overlapping employment periods. Technology tenure is sourced only from explicit technology-duration evidence. Directional tenure is a lower bound from attributable roles, never a copy of total software tenure. Conflicting explicit tenure and listed dates retain both values. Current employment uses runtime time. Facts about citizenship and work authorization are never derived from a resume address.
+
+`vacancy_records` retains the normalized source snapshot and first discovery. `search_assessments` retains per-search, whole-resume decisions, including exclusions, unknown dates and reserves. `/searches/{id}/assessments` pages the archive and `/searches/{id}/reevaluate` replays it without source requests or messages. Meaningful source changes enter immutable `audit` history. Listings missing from a complete primary ATS feed are retained as no longer listed; incomplete feeds cannot establish closure. Original resumes, application attempts and existing audit records remain intact.
+
+Deduplication prefers authoritative ATS identity and canonical/application links. Distinct authoritative IDs survive identical company/title text and generic shared apply forms. Cross-provider mirrors require a shared specific target or matching company/title/location with strong content similarity. A winning card retains one complete resume assessment. Notification URL history is preserved by migration 0017; meaningful updates have their own idempotency key.
+
+### Reproducible scoring table
+
+| Criterion (maximum 10 each) | Rule |
+| --- | --- |
+| Availability | 10 if stated conditions are compatible; 0 for evidenced incompatibility. Unresolved conditions retain a range; compatible conditions determine its lower bound. |
+| Role | 10 for the matching primary direction, 7 for an adjacent supported direction, 0 for unsupported main work. An unclear role retains 0–10. Content and explicit management/non-software roles are considered. |
+| Mandatory stack | Rounded mean over required/unclear technology groups: task evidence 1.0, Skills 0.8, mention 0.6, absent 0. OR groups need one alternative. Preferred skills can add one point only when core is at least 8 and no core group is missing; cap remains 10. |
+| Main tasks | Rounded mean of evidence strengths for extracted task groups. Production and ownership groups are assigned to their own criteria. |
+| Seniority/tenure | Each attributable duration starts at 10 and loses 2 per missing year, bounded at 0. The most restrictive applicable requirement determines the criterion. Unknown technology/directional years retain an interval; general software years are not substituted. |
+| Product/domain | Rounded proportion of extracted product/domain signals present in the resume. |
+| Ownership | Rounded evidence-strength coverage of explicit ownership, review and mentoring tasks. |
+| Production | Rounded evidence-strength coverage of explicit operational tasks and production tools. |
+| English/communication | Explicit CEFR minimum starts at 10 and loses 3 per level of confirmed deficit. Descriptive fluency without a precise mapping remains unknown. |
+| Other | Additional mandatory conditions only. A degree needs evidence or a stated accepted equivalent. Unresolved conditions retain ranges. No additional mandatory condition in a full description gives 10 with an explanation. |
+
+An absent requirement in a partial description remains unknown. Stack and main responsibilities need affirmative information even in an otherwise full description. Final totals sum the ten lower and upper bounds. Category comes first, then lower total, then the ten criteria in their stated order; no score adjustment occurs outside the criteria. `score_rules.py`, `matching_v3.py` and `requirements.py` are the change points for future corrections.
+
+## Search controls and verification
+
+Scoring commits batches of 200 observations and retains a maximum of 500 full cards in each search snapshot; all assessments remain available through archive pagination. Resume and repeated requirement extraction are cached with bounded caches. Archive replays over 500 observations return HTTP 202 and use the existing search executor, with pollable progress and notifications disabled. Source I/O is not performed by replay. Pending application preparation refreshes the latest retained source; its revision is bound into the approval fingerprint and checked again before submission. Autonomous submission requires a priority assessment.
+
+`/search-policy` stores the editable matrix and defaults in candidate settings. Frontend, full-stack and Applied AI are primary directions. An automatically created Python backend direction is initially disabled and can be enabled or edited. Defaults are 30 source pages, five pages per query and 36 HTTP attempts per source. Himalayas requests are spaced six seconds apart. Empty/repeated pages terminate pagination; a reached budget explicitly marks incomplete coverage. All queries receive a first pass before deeper pages. Existing explicit user filters remain effective; known generated title/skill filters are upgraded to content-based selection.
+
+Authoritative ATS feed presence supplies a timestamped source check. Himalayas detail checks have a separate eight-request/60-second bound and preserve failed/budget/closed statuses. Unknown publication dates remain separate, including Himalayas `pubDate`, which represents an update. Top includes current categorized matches with affirmative role/core evidence and may include uncertainties. Its maximum publication window is 30 days, while repeat searches place older entries into reserve. Favorites retain their history and never authorize automatic submission.
+
+`recruitment_outcomes` links an owner-recorded application/recruiter reply/interview/rejection/offer to the vacancy, search direction through its assessment, exact resume, optional existing application and immutable scoring snapshot. It is outcome recording, not a conversion prediction.
+
+CI runs migrations, backend behavior and types, existing application/browser safety tests, frontend production build and browser fixtures. `evaluate_matching_v3.py` performs paired replay on identical data. Actual PDF comparisons and small labelled synthetic fixtures are reported separately. No interview uplift is asserted without real recorded outcomes. LinkedIn remains a verified-import queue; automatic LinkedIn discovery needs a separate supported integration and is identified in diagnostics.
 
 Company discovery returns HTTP 202 from `/companies/discover/start` and runs a bounded background task. `company_discoveries` stores the region, progress and result; `/companies/discoveries` restores the visible state after navigation/reload and marks jobs older than five minutes as interrupted. The worldwide mode connects curated IT boards; country mode inspects public GitHub profiles, with at most three concurrent profile requests and a three-minute deadline. Existing synchronous `/companies/discover` clients remain compatible. Official referral evidence, catalog membership and self-reported profiles have separate signal kinds.
 

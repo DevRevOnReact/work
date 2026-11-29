@@ -122,7 +122,9 @@ Built a payments service
     facts = parsed.facts
     assert facts["email"] == "jane@example.invalid"
     assert facts["location"] == "Berlin, Germany"
-    assert facts["years_experience"] == 7.5
+    assert facts["years_experience"] == 5.0
+    assert facts["evidence"]["experience"]["stated_years"] == 7.5
+    assert facts["evidence"]["experience"]["statement_exceeds_listed"]
     assert facts["phone"] == "+49 123 456 7890"
     assert facts["github"] == "https://github.com/jane"
     assert facts["linkedin"] == "https://linkedin.com/in/jane"

@@ -26,7 +26,7 @@ def test_setup_keeps_all_existing_parameters_and_is_idempotent(db):
     assert original.filters == filters and not original.enabled and original.name == "My custom search"
     assert db.get(Candidate, 1).facts == before
     created = db.scalar(select(SavedSearch).where(SavedSearch.resume_id == second.id))
-    assert created.filters["skills"] == "React" and created.filters["skills_mode"] == "any"
+    assert created.filters["skills"] == "" and created.filters["direction"] == "frontend"
 
 
 def test_retained_historical_resume_does_not_recreate_search(db):
@@ -49,7 +49,7 @@ def test_any_all_alternatives_and_work_modes():
     assert not matches(hybrid, SearchFilters(work_mode="remote"))
     assert matches(hybrid, SearchFilters(work_mode="hybrid"))
     unknown = job.model_copy(update={"location": "Berlin"})
-    assert not matches(unknown, SearchFilters(work_mode="onsite"))
+    assert matches(unknown, SearchFilters(work_mode="onsite"))  # Unknown format remains available for clarification.
     assert matches(unknown.model_copy(update={"description": "This role is remote"}), SearchFilters(work_mode="remote"))
 
 

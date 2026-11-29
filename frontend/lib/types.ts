@@ -1,14 +1,29 @@
 export type Filters = {
+  direction?: string;
   title: string; keywords: string; exclude: string; skills: string; company: string;
   location: string; salary_text: string; employment_type: string; seniority: string;
   work_mode: string; salary: string; provider: string; eligibility: string;
   min_score: number; posted_days: number; skills_mode: string; keywords_mode: string; sort: string;
 };
 export type JobResult = {
+  vacancy_id?: string; search_id?: string; resume_id?: string; category?: string; pool?: string;
+  score_min?: number; score_max?: number; discovered_at?: string; verified_at?: string | null;
+  updated_at?: string | null; verification_status?: string;
   application_url?: string; publication_kind?: "published" | "updated"; expires_at?: string | null;
   title: string; company: string; location: string; salary: string | null; provider: string;
   canonical_url: string; published_at: string | null; score: number; eligibility: string;
-  description: string; explanation: {blockers?: string[]; criteria?: {key: string; label: string; score: number; max_score?: number; reason: string}[]};
+  description: string; explanation: MatchExplanation;
+};
+export type MatchExplanation = {
+  source_update?: string;
+  scoring_status?: string;
+  active_resume_id?: string; resume_filename?: string; direction?: string; scoring_version?: string;
+  category?: string; category_reason?: string; score_min?: number; score_max?: number; evaluated_criteria?: number;
+  description_quality?: {level: string; complete: boolean}; major_gaps?: string[]; uncertainties?: string[];
+  top_matches?: {criterion: string; match: string; resume: {quote: string; source?: string; line?: number}}[];
+  blockers?: string[]; criteria?: {key: string; label: string; score: number; score_min?: number; score_max?: number;
+    max_score?: number; reason: string; needs?: string[]; evidence?: {quote?: string; resume?: {quote: string; line?: number}}[]}[];
+  constraints?: {category: string; status: string; quote: string; reason: string; candidate_evidence: string}[];
 };
 export type SavedSearch = {
   id: string; name: string; resume_id: string; enabled: boolean; status: string;
@@ -17,6 +32,11 @@ export type SavedSearch = {
   progress?: SearchProgress; next_run_at?: string | null; schedule_timezone?: string;
 };
 export type SearchProgress = {
+  complete?: boolean; search_window_days?: number; unique_vacancies?: number; unknown_dates?: number; duplicates?: number;
+  selection?: Record<string, number>;
+  source_diagnostics?: Record<string, {provider: string; company: string; complete: boolean; pages?: number;
+    requests?: number; cached?: boolean; error?: string; stops?: {query?: string; reason: string; page?: number}[]}>;
+  integrations?: Record<string, {mode: string; automatic_discovery: boolean; reason: string}>;
   stage?: string; message?: string; updated_at?: string; done?: number; total?: number;
   fetched?: number; fresh?: number; failures?: number;
   events?: {at: string; message: string; level: string}[];
@@ -35,7 +55,7 @@ export type Company = {
   id: string; name: string; careers_url: string; sources: Source[]; contacts: Lead[];
   signals: {kind: string; url: string; note: string; location: string; country?: string; checked_at: string; confidence: string; rank?: number}[];
 };
-export type TopVacancy = Pick<JobResult, "title" | "company" | "location" | "salary" | "provider" | "canonical_url" | "published_at" | "score" | "eligibility" | "application_url" | "publication_kind" | "expires_at"> & {
+export type TopVacancy = Omit<JobResult, "description" | "explanation"> & {explanation?: MatchExplanation;
   id: string; resume_filename: string; search_name: string; publication_label?: string; favorite: boolean;
 };
 export type TopVacancies = {window_hours: number; min_score: number; total: number; items: TopVacancy[]};

@@ -127,7 +127,10 @@ async def test_arbeitnow_uses_fixed_host_and_bounded_pages():
             "remote": True, "description": "<p>React</p>", "created_at": 1793354400,
         }], "links": {"next": "https://untrusted.example/next"}})
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        jobs = await ArbeitnowSource(client).fetch("all", "Arbeitnow")
+        source = ArbeitnowSource(client)
+        source.page_budget = 5
+        jobs = await source.fetch("all", "Arbeitnow")
+        assert not source.diagnostics["complete"] and source.diagnostics["stops"][-1]["reason"] == "page_budget"
     assert len(calls) == len(jobs) == 5
     assert all(req.url.host == "www.arbeitnow.com" for req in calls)
     assert jobs[0].location == "Remote · Berlin"

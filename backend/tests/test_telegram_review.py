@@ -141,7 +141,7 @@ def test_rejection_is_permanent_across_changed_details_and_urls(db, monkeypatch,
 def test_top_rejection_and_reply_save_feedback(db, monkeypatch, review_setup):
     search, _, job, initial_review = review_setup
     db.get(SearchNotification, initial_review.notification_id).status = "superseded"
-    job = {**job, "canonical_url": "https://example.com/other", "title": "Another role", "eligibility": "eligible"}
+    job = {**job, "external_id": "other", "canonical_url": "https://example.com/other", "title": "Another role", "eligibility": "eligible"}
     assert notifications.enqueue_top_telegram(db, search.id, [job]) == 1
     db.commit()
     review = db.scalar(select(VacancyReview).where(VacancyReview.status == "top_pending"))
@@ -159,7 +159,7 @@ def test_top_rejection_and_reply_save_feedback(db, monkeypatch, review_setup):
 def test_rejection_feedback_without_reply_target_is_not_sent_to_assistant(db, monkeypatch, review_setup):
     search, _, job, initial_review = review_setup
     db.get(SearchNotification, initial_review.notification_id).status = "superseded"
-    job = {**job, "canonical_url": "https://example.com/other", "title": "Another role", "eligibility": "eligible"}
+    job = {**job, "external_id": "other", "canonical_url": "https://example.com/other", "title": "Another role", "eligibility": "eligible"}
     assert notifications.enqueue_top_telegram(db, search.id, [job]) == 1
     db.commit()
     review = db.scalar(select(VacancyReview).where(VacancyReview.status == "top_pending"))
@@ -186,7 +186,7 @@ def test_stale_profile_and_expired_or_changed_search_cannot_be_approved(db, monk
     poll(monkeypatch, [callback(review, update_id=2)])
     assert review.status == "pending"
     search.filters = {}
-    review.data = {**review.data, "published_at": (now() - timedelta(days=4)).isoformat()}
+    review.data = {**review.data, "published_at": (now() - timedelta(days=31)).isoformat()}
     db.commit()
     poll(monkeypatch, [callback(review, update_id=3)])
     assert review.status == "pending"
@@ -240,7 +240,7 @@ def test_unqueued_reviews_continue_past_the_first_batch(db, monkeypatch):
     db.add(search); db.flush()
     job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown", "explanation": {}}
     for index in range(201):
-        data = {**job, "canonical_url": f"https://jobs.example/{index}", "title": f"Engineer {index}"}
+        data = {**job, "external_id": str(index), "canonical_url": f"https://jobs.example/{index}", "title": f"Engineer {index}"}
         db.add(VacancyReview(url_hash=vacancy_review.url_hash(data["canonical_url"]),
                              context_hash=vacancy_review.context_hash(db, data), search_id=search.id, data=data))
     db.commit()

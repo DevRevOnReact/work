@@ -1,26 +1,32 @@
-"""Re-evaluate stored snapshots once after a matching/parser upgrade."""
+"""Idempotent v3 upgrade that retains source data and custom preferences."""
 import hashlib
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
 from .domain import JobInput, evaluate
 from .matching import SCORING_VERSION
 from .models import Candidate, Resume, SavedSearch, SearchNotification, TopVacancy
 from .resumes import extract_facts
 from .search_setup import resume_filters
-from .searches import SearchFilters, matches, search_profile
-from .top_vacancies import qualifies
+from .searches import make_results, search_profile
+from .search_policy import policy_for
+from .top_vacancies import save_top_vacancies
+
+LEGACY_TITLES = {
+    "Frontend, Front-end, Front end", "Full Stack, Fullstack, Full-stack",
+    "Full Stack, Fullstack, Full-stack, Software Engineer, Product Engineer, Backend, Back-end, Back end",
+    "Full Stack, Fullstack, Full-stack, Software Engineer, Product Engineer",
+    "Frontend, Front-end, Front end, UI Engineer, Web Engineer, Web Developer, Product Engineer, Software Engineer",
+    "AI, ML, Machine Learning, LLM, Applied, Software Engineer, Product Engineer, Backend, Full Stack, Full-stack, Fullstack",
+}
 
 
 def refresh_search_scoring(db: Session, candidate: Candidate) -> None:
     if candidate.facts.get("search_scoring_version") == SCORING_VERSION:
         return
     records = dict(candidate.facts.get("resumes", {}))
-    previous_skills = {key: ", ".join(record.get("facts", {}).get("skills", []))[:300]
-                       for key, record in records.items()}
+    previous_skills = {key: ", ".join(record.get("facts", {}).get("skills", []))[:300] for key, record in records.items()}
     updates = {}
-    for resume_id, record in records.items():
+    for resume_id, record in list(records.items()):
         if not record.get("text"):
             continue
         facts, warnings = extract_facts(record["text"])
@@ -34,57 +40,46 @@ def refresh_search_scoring(db: Session, candidate: Candidate) -> None:
     searches = {search.id: search for search in db.scalars(select(SavedSearch))}
     for search in searches.values():
         resume = db.get(Resume, search.resume_id)
-        if resume and search.name.endswith("· основной поиск") and search.filters.get("title") in {
-                "Frontend, Front-end, Front end", "Full Stack, Fullstack, Full-stack",
-                "Full Stack, Fullstack, Full-stack, Software Engineer, Product Engineer, Backend, Back-end, Back end",
-                "Frontend, Front-end, Front end, UI Engineer, Web Engineer, Web Developer, Product Engineer, Software Engineer"}:
+        if resume and search.name.endswith("· основной поиск") and search.filters.get("title") in LEGACY_TITLES:
             defaults = resume_filters(resume, records.get(resume.id, {}))
-            changed = {"title": defaults.title}
+            changed = {"title": "", "direction": defaults.direction}
             if search.filters.get("skills") == previous_skills.get(resume.id) and search.filters.get("skills_mode") == "any":
-                changed["skills"] = defaults.skills
+                changed["skills"] = ""
             search.filters = {**search.filters, **changed}
         try:
-            profile = search_profile(db, search.resume_id)
+            search_profile(db, search.resume_id)
+            jobs = [JobInput.model_validate(item) for item in search.results]
+            refreshed, count = make_results(db, search, jobs, persist=True, window_days=policy_for(candidate.facts).initial_days)
+            search.results, search.result_count = refreshed, count
+            save_top_vacancies(db, search, refreshed)
         except ValueError:
             continue
-        refreshed = []
-        for item in search.results:
-            try:
-                job = JobInput.model_validate(item)
-                result = evaluate(job, profile)
-                if matches(job, SearchFilters.model_validate(search.filters), result):
-                    refreshed.append({**item, "score": result["score"], "eligibility": result["eligibility"], "explanation": result})
-            except ValueError:
-                continue
-        if search.filters.get("sort") == "newest":
-            refreshed.sort(key=lambda item: (item.get("published_at") or "", item["score"]), reverse=True)
-        elif search.filters.get("sort") == "company":
-            refreshed.sort(key=lambda item: (item["company"].casefold(), -item["score"]))
-        else:
-            refreshed.sort(key=lambda item: -item["score"])
-        search.results = refreshed
-        search.result_count = len(refreshed)
-    for row in db.scalars(select(TopVacancy)):
+    from .assessment_store import save_assessments
+    for row in list(db.scalars(select(TopVacancy))):
         top_search = searches.get(row.search_id)
+        if top_search is None:
+            continue
+        if row.resume_id != top_search.resume_id:
+            continue  # A saved historical card must retain its original whole-resume assessment.
         try:
-            if top_search is None:
-                raise ValueError("Search missing")
-            job = JobInput.model_validate(row.data)
+            from .assessment_store import record_id
+            from .models import VacancyRecord
+            source = db.get(VacancyRecord, record_id(row.data))
+            job = JobInput.model_validate(source.data if source else row.data)
             result = evaluate(job, search_profile(db, top_search.resume_id))
-            data = {**row.data, "score": result["score"], "eligibility": result["eligibility"], "explanation": result}
-            data.pop("review_status", None)
-            from .vacancy_review import apply_decisions
-            reviewed = apply_decisions(db, [data])
-            if not reviewed:
-                raise ValueError("Vacancy rejected by user")
-            data = reviewed[0]
-            filters = SearchFilters.model_validate(top_search.filters).model_copy(update={"posted_days": 0, "min_score": 60})
-            if not qualifies(data) or not matches(job, filters, result):
-                raise ValueError("No longer qualified")
-            row.data, row.score = data, result["score"]
+            row.data = {**row.data, "score": result["score"], "score_min": result["score_min"], "score_max": result["score_max"],
+                        "category": result["category"], "eligibility": result["eligibility"], "explanation": result}
+            row.score = result["score"]
+            save_assessments(db, top_search, [(job, result, "active" if job.published_at else "unknown_date")])
+            from .assessment_store import record_id
+            from .score_rules import shared_context_hash
+            selected_resume = db.get(Resume, row.resume_id)
+            result.update(shared_context_hash=shared_context_hash(candidate.facts),
+                          resume_sha256=selected_resume.sha256 if selected_resume else None)
+            row.data = {**row.data, "vacancy_id": record_id(job), "explanation": result}
+            key = hashlib.sha256(f"telegram-top-v1:{job.canonical_url}".encode()).hexdigest()
+            pending = db.get(SearchNotification, key)
+            if pending and pending.status == "pending":
+                pending.status = "superseded"
         except ValueError:
-            key = hashlib.sha256(f"telegram-top-v1:{row.data.get('canonical_url', '')}".encode()).hexdigest()
-            notification = db.get(SearchNotification, key)
-            if notification and notification.status == "pending":
-                notification.status = "superseded"
-            db.delete(row)
+            continue

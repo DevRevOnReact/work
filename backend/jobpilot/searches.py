@@ -13,6 +13,7 @@ from .workplace import classify
 
 
 class SearchFilters(BaseModel):
+    direction: Literal["", "frontend", "fullstack", "applied_ai", "backend"] = ""
     title: str = Field(default="", max_length=200)
     keywords: str = Field(default="", max_length=300)
     exclude: str = Field(default="", max_length=300)
@@ -59,6 +60,8 @@ def search_profile(db: Session, resume_id: str) -> Profile:
              "resume_text": parsed.text, "resume_filename": resume.filename,
              "resume_parse_warnings": parsed.warnings,
              "search_locations": candidate.facts.get("search_locations", [])}
+    from .candidate_evidence import extract_evidence
+    facts["evidence"] = extract_evidence(parsed.text, resume.filename)
     return Profile.model_validate(facts)
 
 
@@ -106,7 +109,7 @@ def matches(job: JobInput, filters: SearchFilters, result: dict[str, Any] | None
     if filters.salary and bool(job.salary and job.salary.strip()) != (filters.salary == "yes"):
         return False
     if filters.work_mode:
-        if work_mode(job) != filters.work_mode:
+        if work_mode(job) and work_mode(job) != filters.work_mode:
             return False
     if job.published_at:
         current = at or datetime.now(UTC)
@@ -118,7 +121,7 @@ def matches(job: JobInput, filters: SearchFilters, result: dict[str, Any] | None
         return False
     return result is None or ((filters.eligibility == "rejected" or
                               (result.get("recommendable", True) and result["eligibility"] != "rejected")) and
-                             result["score"] >= filters.min_score and
+                             result.get("score_max", result["score"]) >= filters.min_score and
                              (not filters.eligibility or result["eligibility"] == filters.eligibility))
 
 
@@ -135,18 +138,64 @@ def published_today(job: JobInput, at: datetime | None = None) -> bool:
 def make_results(db: Session, search: SavedSearch, jobs: list[JobInput], *,
                  today_only: bool = False, at: datetime | None = None, since: datetime | None = None,
                  filters_override: SearchFilters | None = None, limit: int | None = 500,
-                 diagnostics: dict[str, int] | None = None) -> tuple[list[dict[str, Any]], int]:
+                 diagnostics: dict[str, int] | None = None, persist: bool = False,
+                 window_days: int | None = None, store: bool = True,
+                 observations_out: list[tuple[JobInput, dict[str, Any], str]] | None = None) -> tuple[list[dict[str, Any]], int]:
     profile = search_profile(db, search.resume_id)
+    from .score_rules import shared_context_hash
+    candidate = db.get(Candidate, 1)
+    resume = db.get(Resume, search.resume_id)
+    shared_hash = shared_context_hash(candidate.facts if candidate else {})
     from .feedback import adjust, preferences
     feedback_rules = preferences(db)
     filters = filters_override or SearchFilters.model_validate(search.filters)
+    if filters.direction:
+        profile = profile.model_copy(update={"search_direction": filters.direction})
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
+    observations: list[tuple[JobInput, dict[str, Any], str]] = []
+    discovered: dict[str, Any] = {}
+    if persist:
+        from .models import VacancyRecord
+        from .assessment_store import record_id
+        from sqlalchemy import select
+        ids = [record_id(job) for job in jobs]
+        for start in range(0, len(ids), 300):
+            discovered.update(dict(db.execute(select(VacancyRecord.id, VacancyRecord.first_seen).where(
+                VacancyRecord.id.in_(ids[start:start + 300]))).all()))
     def count_reason(reason: str) -> None:
         if diagnostics is not None:
             diagnostics[reason] = diagnostics.get(reason, 0) + 1
     for job in jobs:
+        if persist:
+            job = job.model_copy(update={"discovered_at": discovered.get(record_id(job), job.discovered_at or at or datetime.now(UTC))})
+        pool = "active"
+        current = at or datetime.now(UTC)
+        published = job.published_at
+        if published and published.tzinfo is None:
+            published = published.replace(tzinfo=UTC)
+        if not published:
+            pool = "unknown_date"
+        elif window_days and published < current - timedelta(days=window_days):
+            pool = "reserve"
+        if job.verification_status in {"closed", "not_listed_in_primary_feed"}:
+            if persist:
+                observations.append((job, {"category": "excluded", "category_reason": "Источник больше не публикует эту вакансию.",
+                    "exclusion_kind": "source_closed", "quote": job.canonical_url, "verification_status": job.verification_status,
+                    "verified_at": job.verified_at.isoformat() if job.verified_at else None}, pool))
+            count_reason("closed")
+            continue
+        if persist:
+            # Preserve every exclusion and its source for later profile re-evaluation.
+            relaxed = filters.model_copy(update={"posted_days": 0})
+            if not matches(job, relaxed, at=at):
+                observations.append((job, {"category": "excluded", "category_reason": "User search filters",
+                    "exclusion_kind": "user_filter", "filters": filters.model_dump(), "score_min": 0, "score_max": 0}, pool))
+                count_reason("filters")
+                continue
         if job.expires_at and job.expires_at <= (at or datetime.now(UTC)):
+            if persist:
+                observations.append((job, {"category": "excluded", "category_reason": "Source expiry date elapsed", "exclusion_kind": "expired"}, pool))
             count_reason("expired")
             continue
         if since:
@@ -159,14 +208,27 @@ def make_results(db: Session, search: SavedSearch, jobs: list[JobInput], *,
         if today_only and not published_today(job, at):
             continue
         if job.canonical_url in seen:
+            count_reason("duplicates")
             continue
         seen.add(job.canonical_url)
-        if not matches(job, filters, at=at):
+        if not matches(job, filters.model_copy(update={"posted_days": 0}) if persist else filters, at=at):
             count_reason("filters")
             continue
         result = adjust(job, evaluate(job, profile), feedback_rules)
-        if matches(job, filters, result, at=at):
-            results.append({**job.model_dump(mode="json"), "score": result["score"],
+        result = {**result, "shared_context_hash": shared_hash, "resume_sha256": resume.sha256 if resume else None}
+        if filters.direction:
+            result = {**result, "direction": filters.direction}
+        if persist:
+            observations.append((job, result, pool))
+            count_reason(result.get("category", "promising"))
+            if result.get("uncertainties"):
+                count_reason("unknown_conditions")
+        if matches(job, filters.model_copy(update={"posted_days": 0}) if persist else filters, result, at=at):
+            from .assessment_store import record_id
+            results.append({**job.model_dump(mode="json"), "vacancy_id": record_id(job),
+                            "search_id": search.id, "resume_id": search.resume_id, "score": result["score"],
+                            "score_min": result.get("score_min", result["score"]), "score_max": result.get("score_max", result["score"]),
+                            "category": result.get("category"), "pool": pool,
                             "eligibility": result["eligibility"], "explanation": result})
         elif result["eligibility"] == "rejected":
             count_reason("geography")
@@ -174,6 +236,15 @@ def make_results(db: Session, search: SavedSearch, jobs: list[JobInput], *,
             count_reason("qualifications")
         elif result["score"] < filters.min_score:
             count_reason("below_score")
+    if observations_out is not None:
+        observations_out.extend(observations)
+    if persist and store:
+        from .assessment_store import save_assessments
+        save_assessments(db, search, observations, at)
+    from .vacancy_identity import deduplicate_results
+    results, duplicate_count = deduplicate_results(results)
+    if diagnostics is not None:
+        diagnostics["duplicates"] = diagnostics.get("duplicates", 0) + duplicate_count
     if filters.sort == "newest":
         results.sort(key=lambda item: (item["published_at"] or "", item["score"]), reverse=True)
     elif filters.sort == "company":

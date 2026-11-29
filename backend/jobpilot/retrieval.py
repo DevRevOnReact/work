@@ -17,6 +17,10 @@ def role(text: str) -> str:
 
 
 def rank_candidates(results: list[dict[str, Any]], profile: Profile) -> None:
+    if any(item.get("explanation", {}).get("scoring_version", "").startswith("matching-v3") for item in results):
+        from .score_rules import ranking_key
+        results.sort(key=ranking_key)
+        return
     header = "\n".join(profile.resume_text.splitlines()[:3])
     preferred = role(header)
     def adjusted(item: dict[str, Any]) -> float:

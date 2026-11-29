@@ -28,7 +28,7 @@ def workspace(db, tmp_path, monkeypatch):
     monkeypatch.setattr(settings(), "data_dir", tmp_path)
     monkeypatch.setattr(settings(), "application_browser_headless", True)
     text = ("Jane Doe\nSenior Frontend Engineer\nReact Next.js TypeScript JavaScript Python.\n"
-            "SaaS fintech payments analytics. 5 years experience.")
+            "SaaS fintech payments analytics. 5 years of software engineering experience.\nBuilt payment flows. English B2.")
     directory = tmp_path / "resumes"
     directory.mkdir()
     (directory / "cv.txt").write_bytes(text.encode())
@@ -43,7 +43,8 @@ def workspace(db, tmp_path, monkeypatch):
     control = db.get(Control, 1)
     control.authorized_domains = ["jobs.ashbyhq.com"]
     control.min_score = 0
-    job = Job(source_id=source.id, **vacancy().model_dump())
+    job = Job(source_id=source.id, **vacancy(description=vacancy().description + " Build payment flows.",
+        verification_status="source_feed_confirmed", verified_at=now()).model_dump())
     db.add(job)
     db.commit()
     runtime = ApplicationRuntime(sessionmaker(db.bind, expire_on_commit=False))
@@ -103,11 +104,11 @@ def test_tracking_variants_resolve_same_job_and_prevent_duplicate_attempt(db, wo
         flow.request_application(db, flow.resolve_job(db, url + "?utm_campaign=test"))
 
 
-def test_peer_duplicate_company_role_and_location_block_after_intent(db, workspace):
+def test_attested_mirror_blocks_after_intent(db, workspace):
     app = flow.request_application(db, workspace.job)
     app.submit_intent_at = now()
-    other = Job(source_id=workspace.job.source_id, **vacancy(external_id="different",
-                canonical_url="https://jobs.ashbyhq.com/test/different").model_dump())
+    other = Job(source_id=workspace.job.source_id, **vacancy(provider="manual", external_id="different",
+                canonical_url="https://jobs.ashbyhq.com/test/different", application_url=workspace.job.canonical_url).model_dump())
     db.add(other)
     db.commit()
     with pytest.raises(ValueError, match="уже отправлен"):
@@ -663,7 +664,7 @@ def test_expired_favorite_does_not_enter_automatic_application_queue(db, workspa
     workspace.control.min_score = 0
     db.commit()
     old = {**flow.job_input(workspace.job).model_dump(mode="json"), "score": 99, "eligibility": "eligible",
-           "published_at": (now() - timedelta(days=4)).isoformat()}
+           "published_at": (now() - timedelta(days=31)).isoformat()}
     monkeypatch.setattr(top_vacancies, "top_rows", lambda db: [SimpleNamespace(data=old, favorite=True)])
     workspace.runtime.select_eligible()
     db.expire_all()
@@ -1011,12 +1012,12 @@ def test_blocked_application_telegram_includes_answers_questions_and_all_parts(d
 
 
 @pytest.mark.parametrize("state", ["REJECTED", "REJECTED_BY_EMPLOYER", "CANCELLED", "QUEUED"])
-def test_application_identity_blocks_changed_url_and_location(db, workspace, state):
+def test_same_application_target_blocks_changed_url_and_location(db, workspace, state):
     app = flow.request_application(db, workspace.job)
     app.state = state
-    other = Job(source_id=workspace.job.source_id, **vacancy(external_id="duplicate",
+    other = Job(source_id=workspace.job.source_id, **vacancy(provider="manual", external_id="duplicate",
                 company="  EXAMPLE ", title="Senior Frontend Engineer!", location="Different location",
-                canonical_url="https://jobs.ashbyhq.com/test/duplicate").model_dump())
+                canonical_url="https://jobs.ashbyhq.com/test/duplicate", application_url=workspace.job.canonical_url).model_dump())
     db.add(other); db.commit()
     with pytest.raises(ValueError, match="отклонена|уже отправлен"):
         flow.request_application(db, other)

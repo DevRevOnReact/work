@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { TopVacancies } from "@/lib/types";
 import { FavoriteButton, VacancyTabs } from "./vacancy-favorites";
 import { VacancyReplyLink } from "./vacancy-reply-link";
+import { MatchExplanation, ScoreRange } from "./match-explanation";
 
 declare global { interface Window { Telegram?: { WebApp?: { initData: string; ready: () => void; expand: () => void } } } }
 export function TelegramTop() {
@@ -39,9 +40,9 @@ export function TelegramTop() {
     finally {setSaving(false);}
   }
   return <main className="panel padded" style={{maxWidth: 720, margin: "0 auto"}}>
-    <h1>Топ вакансий</h1><p>{favorites ? "Избранное без ограничения срока" : "За последние 72 часа и избранное"} · оценка от 60</p>
+    <h1>Топ вакансий</h1><p>{favorites ? "Избранное без ограничения срока" : "Приоритетные, перспективные и требующие уточнения"} · 10 критериев</p>
     <VacancyTabs favorites={favorites} onChange={value => {setFavorites(value); setPage(0); setData(null);}}/>
-    <p className="hint">Вакансии с сердечком сохраняются после трёх дней.</p>
+    <p className="hint">Избранные вакансии сохраняются после окна поиска.</p>
     {favoriteError && <p className="notice error" role="alert">{favoriteError}</p>}
     {error && <p className="notice error" role="alert">{error}</p>}
     {!data && !error && <p>Загружаем вакансии…</p>}
@@ -49,11 +50,12 @@ export function TelegramTop() {
       <div className="panel-heading"><h3><a href={job.canonical_url} target="_blank" rel="noreferrer">{job.title} ↗</a></h3>
         <FavoriteButton favorite={job.favorite} disabled={saving} onClick={() => void saveFavorite(job.id, !job.favorite)}/></div>
       <p>{job.company} · {job.location || "Местоположение не указано"}</p>
-      <p>{job.score}/100 · {job.resume_filename}</p>
+      <ScoreRange score={job.score} min={job.score_min} max={job.score_max}/><small>{job.resume_filename}</small>
+      <MatchExplanation value={job.explanation}/>
       {job.salary && <p>{job.salary}</p>}
       <VacancyReplyLink job={job} telegram/>
       <a className="button" href={job.canonical_url} target="_blank" rel="noreferrer">Открыть вакансию ↗</a>
-      {job.provider === "himalayas" && <small>Источник · Himalayas · дата обновления: {job.published_at}</small>}
+      {job.provider === "himalayas" && <small>Источник · Himalayas · дата обновления: {job.updated_at || "неизвестна"}</small>}
       {job.application_url && <a className="button" href={job.application_url} target="_blank" rel="noreferrer">Открыть отклик ↗</a>}
     </article>)}{!data.items.length && <p>{favorites ? "В избранном пока пусто. Добавьте вакансию сердечком." : "Подходящих вакансий пока нет."}</p>}
     {data.total > 20 && <div className="button-row"><button className="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Назад</button><span>{page + 1}</span><button className="button" disabled={(page + 1) * 20 >= data.total} onClick={() => setPage(page + 1)}>Далее</button></div>}</>}

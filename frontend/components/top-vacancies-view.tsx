@@ -8,6 +8,7 @@ import type { WorkspaceState } from "@/hooks/use-workspace";
 import { AutoApplyButton } from "./application-panel";
 import { FavoriteButton, VacancyTabs } from "./vacancy-favorites";
 import { VacancyReplyLink } from "./vacancy-reply-link";
+import { MatchExplanation, OutcomeForm, ScoreRange, VacancyHistory } from "./match-explanation";
 
 export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
   const [page, setPage] = useState(0);
@@ -43,16 +44,16 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
         {search.progress?.message && <small>{search.progress.message}</small>}
       </p>)}
     </details>
-    <div className="panel-heading"><div><h2>Лучшие совпадения · от 60/100</h2>
-      <p>Сортировка по оценке. Учитываются дата публикации и фильтры ваших поисков; одинаковые вакансии объединены с лучшей оценкой.</p></div>
+    <div className="panel-heading"><div><h2>Подборка по десяти критериям</h2>
+      <p>Приоритетные, перспективные и требующие уточнения. Каждая оценка относится к одному выбранному резюме.</p></div>
       <button className="button primary" disabled={s.pending || refreshing || !s.searches.data?.some(search => search.enabled)}
         onClick={() => void s.action(() => api("discover", "POST"), "Обновление подборки запущено")}>{refreshing ? "Подборка обновляется…" : "Обновить подборку"}</button></div>
     <p className="hint">Новые подходящие вакансии отправляются в Telegram отдельными сообщениями с полной ссылкой. Одна вакансия не дублируется между поисками.</p>
     <VacancyTabs favorites={favorites} onChange={value => {setFavorites(value); setPage(0);}}/>
-    <p className="hint">Вакансии с сердечком сохраняются в избранном и после трёх дней.</p>
+    <p className="hint">Избранные вакансии сохраняются после окна поиска. Неизвестные даты и резерв доступны в поисках.</p>
     {favoriteError && <p className="notice error" role="alert">{favoriteError}</p>}
     <label>Источник вакансий<select value={provider} onChange={event => {setProvider(event.target.value); setPage(0);}}>
-      <option value="">Все источники</option><option value="linkedin">LinkedIn</option></select></label>
+      <option value="">Все источники</option><option value="linkedin">LinkedIn</option><option value="himalayas">Himalayas</option></select></label>
     {provider === "linkedin" && <p className="hint">Публичная выдача LinkedIn может быть неполной. В топ попадают только вакансии с проверенной свежестью публикации и оценкой по вашему резюме от 60. В Telegram добавляется краткое описание.</p>}
     {notification.data && <p role="status">Telegram: {notification.data.telegram ? `подключён · отправлено ${notification.data.telegram_counts?.sent || 0} · в очереди ${notification.data.telegram_counts?.pending || 0}` : "не настроен"}</p>}
     {notification.error && <p className="notice error">Не удалось проверить состояние Telegram: {notification.error.message}</p>}
@@ -65,18 +66,21 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
         <div className="panel-heading"><div><h3><a href={job.canonical_url} target="_blank" rel="noreferrer">{job.title} ↗</a></h3>
           <p>{job.company} · {job.location || "Местоположение не указано"}</p></div><div className="button-row">
           <FavoriteButton favorite={job.favorite} disabled={saving !== null} onClick={() => void saveFavorite(job.id, !job.favorite)}/>
-          <span className="score">{job.score}<small>/100</small></span></div></div>
+          <ScoreRange score={job.score} min={job.score_min} max={job.score_max}/></div></div>
         <small>{job.publication_label ? `LinkedIn: ${job.publication_label} (на момент проверки; время оценочное)` : <>{job.publication_kind === "updated" ? "Обновлено на Himalayas" : "Опубликовано"} {job.published_at ? new Date(job.published_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"}) : "—"} (Москва)</>} · {job.provider}</small>
         <small>Оценка по резюме: {job.resume_filename} · {job.search_name}</small>
         {job.eligibility === "rejected" && <p className="notice error">Есть ограничения допуска — проверьте условия вакансии.</p>}
-        {job.eligibility === "unknown" && <p className="notice">Добавлено после вашей проверки в Telegram. Доступность и право на работу остаются неподтверждёнными.</p>}
+        {job.eligibility === "unknown" && <p className="notice">Есть условия, которые нужно уточнить. Доступность и право на работу остаются неподтверждёнными.</p>}
         {job.salary && <p>{job.salary}</p>}
+        <small>Обнаружено: {job.discovered_at || "—"} · Проверено: {job.verified_at || "—"} · {job.verification_status || "не проверено"}</small>
+        <MatchExplanation value={job.explanation}/><OutcomeForm vacancyId={job.vacancy_id} searchId={job.search_id}/>
+        <VacancyHistory vacancyId={job.vacancy_id}/>
         <VacancyReplyLink job={job}/>
         <a className="button" href={job.canonical_url} target="_blank" rel="noreferrer">Открыть вакансию ↗</a>
         {job.application_url && <a className="button" href={job.application_url} target="_blank" rel="noreferrer">Открыть отклик ↗</a>}
         {job.provider !== "himalayas" && <AutoApplyButton canonicalUrl={job.canonical_url}/>}
       </article>)}</div>
-      {!data.data.items.length && <p className="empty-state">{favorites ? "В избранном пока пусто. Нажмите на сердечко у нужной вакансии." : "Пока нет вакансий с оценкой от 60 за последние 72 часа. Запустите обновление подборки или дождитесь ближайшего автопоиска."}</p>}
+      {!data.data.items.length && <p className="empty-state">{favorites ? "В избранном пока пусто. Нажмите на сердечко у нужной вакансии." : "В подборке пока нет вакансий. Проверьте результаты поиска, неизвестные даты и резерв либо запустите обновление."}</p>}
       {data.data.total > 20 && <div className="pagination button-row">
         <button className="button" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Назад</button>
         <span>{page * 20 + 1}–{Math.min((page + 1) * 20, data.data.total)} из {data.data.total}</span>

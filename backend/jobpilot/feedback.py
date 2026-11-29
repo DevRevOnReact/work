@@ -26,6 +26,9 @@ def preferences(db: Session) -> set[tuple[str, str]]:
 
 
 def adjust(job: Any, result: dict[str, Any], rules: set[tuple[str, str]]) -> dict[str, Any]:
+    if result.get("scoring_version", "").startswith("matching-v3"):
+        # Preferences never introduce hidden arithmetic outside the ten criteria.
+        return result
     matched = [field for field, value in rules if str(getattr(job, field, "")).strip().casefold() == value]
     if not matched:
         return result

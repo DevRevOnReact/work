@@ -9,7 +9,19 @@ export function SearchProgress({progress, status, errors = []}: {progress?: Prog
     {Boolean(progress?.total) && <div className="progress-count"><progress max={progress!.total} value={progress?.done || 0}
       aria-label="Прогресс поиска"/> <span>{progress?.done || 0} / {progress!.total}</span></div>}
     {progress?.updated_at && <small>Последняя активность: {new Date(progress.updated_at).toLocaleString("ru-RU")}</small>}
+    {progress?.complete === false && <p className="notice">Поиск неполный. Достигнут бюджет, использован неполный кеш или есть ошибка источника.</p>}
+    {progress?.selection && <p>Уникальных: {progress.unique_vacancies ?? "—"} · повторов: {progress.duplicates ?? progress.selection.duplicates ?? 0} ·
+      неизвестных условий: {progress.selection.unknown_conditions || 0} · неизвестных дат: {progress.unknown_dates || 0} ·
+      исключено: {progress.selection.excluded || 0} · фильтры: {progress.selection.filters || 0}.</p>}
+    {progress?.source_diagnostics && <details><summary>Охват источников и причины остановки</summary>
+      {Object.entries(progress.source_diagnostics).map(([key, source]) => <div className="criterion" key={key}>
+        <strong>{source.company} · {source.provider} · {source.complete ? "завершён" : "неполный"}</strong>
+        <p>Страниц: {source.pages ?? "—"} · запросов: {source.requests ?? "—"}{source.cached ? " · кеш" : ""}</p>
+        {source.error && <p>{source.error}</p>}{source.stops?.map((stop, i) => <small key={i}>{stop.query} · {stop.reason} · страница {stop.page ?? "—"}</small>)}
+      </div>)}</details>}
     {errors.map((error, i) => <p className="notice error" key={i}>{error}</p>)}
+    {progress?.integrations && <details><summary>Режимы интеграций</summary>
+      {Object.entries(progress.integrations).map(([key, value]) => <p key={key}>{key} · {value.mode} · {value.reason}</p>)}</details>}
     {events.length > 0 && <details open={busy(status)}><summary>Журнал поиска · {events.length} событий</summary>
       <ol className="search-log">{events.map((event, i) => <li key={`${event.at}/${i}`} className={event.level === "error" ? "log-error" : ""}>
         <time dateTime={event.at}>{new Date(event.at).toLocaleTimeString("ru-RU")}</time> {event.message}

@@ -122,7 +122,7 @@ def test_preparation_emits_only_encoded_data_and_rejects_old_dates():
     sql = module.prepare(record(company="Example'); DROP TABLE candidates; --"))
     assert 'DROP TABLE' not in sql and sql.count(';') == 1
     assert 'ON CONFLICT (id) DO NOTHING' in sql
-    with pytest.raises(ValueError): module.prepare(record(published_at=(now()-timedelta(days=5)).isoformat()))
+    with pytest.raises(ValueError): module.prepare(record(published_at=(now()-timedelta(days=31)).isoformat()))
 
 
 def test_research_status_is_private(db, monkeypatch):
@@ -141,7 +141,7 @@ def test_live_relative_labels_use_conservative_bound(label, delta):
     assert item.model_dump(mode="json")["publication_label"] == label
 
 
-@pytest.mark.parametrize("label", ["2 days ago", "3 days ago", "1 week ago", "yesterday", "9999 hours ago"])
+@pytest.mark.parametrize("label", ["30 days ago", "31 days ago", "1 week ago", "yesterday", "9999 hours ago"])
 def test_ambiguous_or_old_relative_labels_are_excluded(label):
     with pytest.raises(ValueError):
         LinkedInJob.model_validate(record(published_at=None, publication_label=label))

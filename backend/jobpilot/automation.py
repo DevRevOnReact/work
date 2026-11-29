@@ -145,7 +145,8 @@ def resolve_job(db: Session, url: str) -> Job:
         db.add(source)
         db.flush()
     # Feed external IDs are not globally unique; the URL is the application key.
-    data = data.model_copy(update={"external_id": "apply:" + hashlib.sha256(key.encode()).hexdigest(), "canonical_url": key})
+    data = data.model_copy(update={"original_external_id": data.original_external_id or data.external_id,
+        "external_id": "apply:" + hashlib.sha256(key.encode()).hexdigest(), "canonical_url": key})
     job = Job(source_id=source.id, **data.model_dump(), score=0, eligibility="unknown", explanation={})
     db.add(job)
     db.flush()
@@ -205,11 +206,38 @@ def submission_budget(db: Session, control: Control) -> tuple[int, datetime]:
     return max(0, control.daily_limit - count), (local_start + timedelta(days=1)).astimezone(UTC)
 
 
+def refresh_pending_job(db: Session, app: Application, job: Job) -> None:
+    """Refresh only an unattempted preparation; submitted snapshots remain immutable."""
+    if app.submit_intent_at or app.submitted_at:
+        return
+    from .assessment_store import record_id
+    from .models import VacancyRecord
+    from .services import job_values
+    latest = db.get(VacancyRecord, record_id(job_input(job)))
+    if latest:
+        item = JobInput.model_validate(latest.data)
+        item = item.model_copy(update={"external_id": job.external_id,
+            "original_external_id": item.original_external_id or item.external_id})
+        for key, value in job_values(item).items():
+            setattr(job, key, value)
+
+
 def policy_check(db: Session, app: Application, job: Job, profile: Profile, *, submitting: bool = False) -> None:
     from .answers import NeedsAttention
     control = db.get(Control, 1, populate_existing=True)
     if not control or not control.enabled:
         raise NeedsAttention("Автоматизация на паузе; включите её в настройках")
+    from .assessment_store import record_id
+    from .models import VacancyRecord
+    latest = db.get(VacancyRecord, record_id(job_input(job)))
+    if latest:
+        if latest.data.get("verification_status") in {"closed", "not_listed_in_primary_feed"}:
+            raise NeedsAttention("Вакансия больше не подтверждена первоисточником")
+        if submitting and app.progress.get("vacancy_revision") != latest.content_hash:
+            raise NeedsAttention("Условия вакансии изменились; подготовьте отклик заново")
+        if not submitting:
+            refresh_pending_job(db, app, job)
+            app.progress = {**app.progress, "vacancy_revision": latest.content_hash}
     verified_application_url(job.canonical_url, control.authorized_domains)
     if job.company.strip().casefold() in {c.strip().casefold() for c in control.excluded_companies}:
         raise NeedsAttention("Компания исключена в настройках откликов")
@@ -225,6 +253,8 @@ def policy_check(db: Session, app: Application, job: Job, profile: Profile, *, s
         raise NeedsAttention("Подтвердите место проживания и право на работу в профиле; допуск к вакансии не установлен")
     if not result.get("recommendable", True):
         raise NeedsAttention("Не подтверждены обязательные требования: " + "; ".join(result.get("blockers", [])))
+    if app.mode == "autonomous" and result.get("scoring_version", "").startswith("matching-v3") and result.get("category") != "priority":
+        raise NeedsAttention("Автоматическая отправка доступна только для приоритетной вакансии без критичных неизвестных")
     if app.mode != "manual" and result["score"] < control.min_score:
         raise NeedsAttention("Оценка ниже порога автоматического отбора")
     if not profile.full_name or not profile.email:
@@ -253,7 +283,7 @@ def approval_categories(answers: list[dict[str, Any]]) -> set[str]:
 def fingerprint(app: Application, profile_version: int, resume_hash: str, url: str) -> str:
     return hashlib.sha256(json.dumps({"answers": app.answers, "profile_version": profile_version,
         "resume": resume_hash, "url": url, "attempt_id": app.attempt_id,
-        "form": app.progress.get("form_fingerprint")}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        "form": app.progress.get("form_fingerprint"), "vacancy_revision": app.progress.get("vacancy_revision")}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def answer_fields(app: Application, facts: dict[str, Any]) -> list[dict[str, Any]]:

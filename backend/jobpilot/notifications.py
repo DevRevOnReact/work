@@ -16,7 +16,7 @@ from .config import settings
 from .db import SessionLocal, session
 from .http import authenticate
 from .models import SavedSearch, SearchNotification, VacancyReview, now, uid
-from .top_vacancies import publication, qualifies, top_rows
+from .top_vacancies import WINDOW_HOURS, publication, qualifies, top_rows
 from .vacancy_identity import claim_delivery
 
 router = APIRouter(dependencies=[Depends(authenticate)])
@@ -74,14 +74,15 @@ def enqueue_top_telegram(db: Session, search_id: str, jobs: list[dict[str, Any]]
     for job in jobs:
         if not qualifies(job, current):
             continue
-        if job.get("review_status") == "approved" or matching_reviews(db, job):
+        revision = job.get("explanation", {}).get("source_update")
+        if not revision and (job.get("review_status") == "approved" or matching_reviews(db, job)):
             # A known URL may acquire a new title, then a new URL. Reserve new
             # aliases even when a review already suppresses this notification.
             claim_delivery(db, job)
             continue
         published = publication(job["published_at"])
         assert published is not None
-        key = hashlib.sha256(f"telegram-top-v1:{job['canonical_url']}".encode()).hexdigest()
+        key = hashlib.sha256(f"telegram-top-v1:{job['canonical_url']}:{revision}".encode()).hexdigest() if revision else hashlib.sha256(f"telegram-top-v1:{job['canonical_url']}".encode()).hexdigest()
         if not claim_delivery(db, job):
             continue
         message = (f"JobPilot · топ за 3 дня · {job['score']}/100\n\n"
@@ -93,19 +94,38 @@ def enqueue_top_telegram(db: Session, search_id: str, jobs: list[dict[str, Any]]
                       if job.get("provider") == "linkedin" else "") + job['canonical_url'])
         if job.get("application_url"):
             message += "\n\nApply: " + job["application_url"]
-        if len(message) > 4096:
+        explanation = job.get("explanation", {})
+        if explanation.get("scoring_version", "").startswith("matching-v3"):
+            label = {"priority": "Приоритетная", "promising": "Перспективная", "clarify": "Нужно уточнить"}.get(explanation.get("category", ""), "Подборка")
+            message = (f"JobPilot · {'обновление вакансии' if revision else label} · "
+                f"{explanation['score_min']}–{explanation['score_max']}/100\n\n"
+                f"{job['company'][:120]} · {job['title'][:240]}\n{job.get('location', '')[:200]}\n"
+                f"{explanation.get('direction', '')} · {explanation.get('resume_filename', '')}\n"
+                f"{explanation.get('category_reason', '')}\n"
+                + "\n".join(explanation.get("major_gaps", [])[:2]) + "\n"
+                + "\n".join(explanation.get("uncertainties", [])[:2]) + "\n"
+                f"Проверка: {job.get('verification_status', 'unverified')} · {job.get('verified_at') or '—'}\n"
+                + job["canonical_url"])
+            if job.get("application_url"):
+                message += "\nApply: " + job["application_url"]
+        if len(message.encode("utf-16-le")) // 2 > 4096:
             # Preserve the complete URL; truncate only descriptive text.
-            message = f"JobPilot · {job['score']}/100\n{job['canonical_url']}"
+            score_label = f"{explanation['score_min']}–{explanation['score_max']}" if explanation.get("score_min") is not None else str(job["score"])
+            message = f"JobPilot · {score_label}/100\n{job['canonical_url']}"
             if job.get("application_url"):
                 message += "\nApply: " + job["application_url"]
         db.add(SearchNotification(id=key, search_id=search_id, channel="telegram", message=message,
-                                  status="pending" if len(message) <= 4096 else "failed",
-                                  expires_at=min(published + timedelta(hours=72),
-                                                 publication(job.get("expires_at")) or published + timedelta(hours=72)),
-                                  error=None if len(message) <= 4096 else "Ссылка превышает лимит сообщения Telegram"))
-        db.add(VacancyReview(id=uid(), url_hash=url_hash(job['canonical_url']), identity_key=identity(job),
-                             context_hash=context_hash(db, job), search_id=search_id, data=job,
-                             status='top_pending', notification_id=key))
+                                  status="pending" if len(message.encode("utf-16-le")) // 2 <= 4096 else "failed",
+                                  expires_at=min(published + timedelta(hours=WINDOW_HOURS),
+                                                 publication(job.get("expires_at")) or published + timedelta(hours=WINDOW_HOURS)),
+                                  error=None if len(message.encode("utf-16-le")) // 2 <= 4096 else "Ссылка превышает лимит сообщения Telegram"))
+        review = db.scalar(select(VacancyReview).where(VacancyReview.url_hash == url_hash(job['canonical_url'])))
+        if review is None:
+            db.add(VacancyReview(id=uid(), url_hash=url_hash(job['canonical_url']), identity_key=identity(job),
+                                 context_hash=context_hash(db, job), search_id=search_id, data=job,
+                                 status='top_pending', notification_id=key))
+        elif revision:
+            review.data, review.notification_id, review.context_hash = job, key, context_hash(db, job)
         queued += 1
     return queued
 
@@ -136,10 +156,17 @@ def enqueue_search_report(db: Session, search: SavedSearch, *,
                      f"на проверке географии: {progress.get('top_review', 0)}; "
                      f"новых уведомлений: {progress.get('telegram_queued', 0)}.")
         selection = progress.get("selection", {})
-        lines.append(f"Отсеяно фильтрами: {selection.get('filters', 0)}; "
-                     f"ограничения географии: {selection.get('geography', 0)}; "
-                     f"не подтверждены требования: {selection.get('qualifications', 0)}; "
-                     f"оценка ниже 60: {selection.get('below_score', 0)}.")
+        if progress.get("scoring_version", "").startswith("matching-v3"):
+            lines[0] = "JobPilot · отчёт поиска · оценка по 10 критериям"
+            lines = lines[:4] + [
+                f"Проверено: {progress.get('fetched', 0)}; уникальных ссылок: {progress.get('unique_vacancies', 0)}.",
+                f"Подборка: {progress.get('top_matched', 0)}; новых уведомлений: {progress.get('telegram_queued', 0)}.",
+                f"Категории: приоритетных {selection.get('priority', 0)}, перспективных {selection.get('promising', 0)}, "
+                f"уточнить {selection.get('clarify', 0)}, низкий приоритет {selection.get('low', 0)}, исключено {selection.get('excluded', 0)}.",
+                f"Даты публикации неизвестны: {progress.get('unknown_dates', 0)}. Окно поиска: {progress.get('search_window_days', 30)} дней.",
+                "Охват: " + ("полный для подключённых источников" if progress.get('complete') else "неполный; подробности в диагностике"),
+            ]
+        lines.append(f"Отсеяно фильтрами: {selection.get('filters', 0)}; дубли: {selection.get('duplicates', 0)}.")
         lines.append("Расписание автопоиска — каждые 3 часа.")
         if search.errors:
             lines.append("Поиск завершён с ошибками отдельных источников.")
@@ -164,13 +191,30 @@ def enqueue_search_report(db: Session, search: SavedSearch, *,
     return item
 
 
+def release_selection_notifications(db: Session, *, enqueue_without_credentials: bool = False) -> int:
+    """Wait for the whole queued cycle, then send one winning whole-resume assessment."""
+    if db.scalar(select(SavedSearch.id).where(SavedSearch.status.in_(["queued", "running"])).limit(1)):
+        return 0
+    if not enqueue_without_credentials and "telegram" not in channels():
+        return 0
+    from .vacancy_review import prepare_reviews
+    queued = 0
+    for row in top_rows(db):
+        search = db.get(SavedSearch, row.search_id)
+        if search is None or not search.enabled or search.status == "archived" or row.data.get("notification_eligible") is False:
+            continue
+        reviewed = prepare_reviews(db, search, [row.data], enqueue_without_credentials=enqueue_without_credentials)
+        queued += enqueue_top_telegram(db, search.id, reviewed, enqueue_without_credentials=enqueue_without_credentials)
+    return queued
+
+
 def combine_search_reports(db: Session) -> None:
     """Collapse finished searches from one run into a single Telegram message."""
     if db.scalar(select(SavedSearch.id).where(SavedSearch.status.in_(["queued", "running"])).limit(1)):
         return
     reports = list(db.scalars(select(SearchNotification).where(
         SearchNotification.channel == "telegram", SearchNotification.status == "pending",
-        SearchNotification.message.like("JobPilot · отчёт поиска · топ за 3 дня%"),
+        SearchNotification.message.like("JobPilot · отчёт поиска ·%"),
     ).order_by(SearchNotification.created_at, SearchNotification.id)))
     if len(reports) < 2:
         return
@@ -192,7 +236,7 @@ def combine_search_reports(db: Session) -> None:
                       "ошибка уведомлений" if any("не удалось поставить уведомления" in part for part in parts) else
                       "ошибки источников" if any("с ошибками" in part.casefold() for part in parts) else "готово")
             entry = "\n".join([f"• {name}: {status}", *[part for part in parts if part.startswith(
-                ("• ", "Проверено:", "Топ за", "Отсеяно"))]])
+                ("• ", "Проверено:", "Топ за", "Отсеяно", "Подборка:", "Категории:", "Даты публикации", "Охват:"))]])
             size = sum(len(item[1].encode("utf-16-le")) // 2 + 1 for item in buckets[-1]) if buckets else 0
             if not buckets or size + len(entry.encode("utf-16-le")) // 2 + len(suffix) + 100 > 3800:
                 buckets.append([])
@@ -200,7 +244,8 @@ def combine_search_reports(db: Session) -> None:
         for bucket in buckets:
             if len(bucket) < 2:
                 continue
-            lines = ["JobPilot · общий отчёт поиска · топ за 3 дня"]
+            lines = ["JobPilot · общий отчёт поиска · оценка по 10 критериям" if any("10 критериям" in report.message for report, _ in bucket)
+                     else "JobPilot · общий отчёт поиска · топ за 3 дня"]
             lines.extend(entry for _, entry in bucket)
             if suffix:
                 lines.append(suffix)
@@ -393,7 +438,7 @@ def queue_deployment_test(db: Session, commit: str) -> SearchNotification:
         item = SearchNotification(id=identity, search_id=search_id, channel="telegram",
                                   message=f"JobPilot · новый деплой {commit[:12]}\n\n"
                                           "Тест Telegram: подключение работает.\n"
-                                          "Топ вакансий за последние 3 дня: оценка от 60/100.\n"
+                                          "Подборка по десяти критериям: приоритетные, перспективные и требующие уточнения.\n"
                                           f"{settings().public_app_url.rstrip('/')}/top")
         db.add(item)
         db.flush()

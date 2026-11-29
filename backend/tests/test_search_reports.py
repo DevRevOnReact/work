@@ -117,9 +117,10 @@ def test_cloud_run_queues_top_without_bot_secrets_and_stays_quiet_on_repeats(db,
     first, _ = setup_resumes(db)
     value = SavedSearch(name="Frontend", resume_id=first.id, filters={})
     db.add(value); db.commit()
-    value.filters = {"min_score": 95}
+    value.filters = {"min_score": 0}
     db.add(Source(provider="ashby", company="Acme", board="acme")); db.commit()
-    monkeypatch.setattr(searches, "evaluate", lambda *args: {"score": 80, "eligibility": "eligible"})
+    monkeypatch.setattr(searches, "evaluate", lambda *args: {"score": 80, "score_min": 80, "score_max": 80,
+        "category": "promising", "scoring_version": "matching-v3.0", "eligibility": "eligible"})
     class Adapter:
         def __init__(self, client): pass
         async def fetch(self, *args):
@@ -128,7 +129,7 @@ def test_cloud_run_queues_top_without_bot_secrets_and_stays_quiet_on_repeats(db,
     for expected_new in (1, 0):
         run_saved_search(value.id, factory, {"ashby": Adapter}, False, enqueue_without_credentials=True)
         db.refresh(value)
-        assert value.status == "complete" and value.result_count == 0
+        assert value.status == "complete" and value.result_count == 1
         assert value.progress["top_matched"] == 1 and value.progress["telegram_queued"] == expected_new
     assert len(reports(db)) == 2
     assert len(list(db.scalars(select(SearchNotification)))) == 3
@@ -147,18 +148,19 @@ def test_failed_search_reports_failure_instead_of_old_result_count(db, monkeypat
     assert "99" not in message and "Нет включённых источников" in message
 
 
-def test_unknown_geography_is_queued_for_review_but_not_as_a_top_job(db, monkeypatch):
+def test_unknown_geography_remains_visible_and_review_notification_is_not_duplicated(db, monkeypatch):
     first, _ = setup_resumes(db)
     value = SavedSearch(name="Frontend", resume_id=first.id, filters={})
     db.add_all([value, Source(provider="ashby", company="Acme", board="acme")]); db.commit()
-    monkeypatch.setattr(searches, "evaluate", lambda *args: {"score": 90, "eligibility": "unknown"})
+    monkeypatch.setattr(searches, "evaluate", lambda *args: {"score": 80, "score_min": 80, "score_max": 90,
+        "category": "clarify", "scoring_version": "matching-v3.0", "eligibility": "unknown"})
     class Adapter:
         def __init__(self, client): pass
         async def fetch(self, *args): return [vacancy()]
     run_saved_search(value.id, sessionmaker(db.bind, expire_on_commit=False), {"ashby": Adapter}, False,
                      enqueue_without_credentials=True)
     db.refresh(value)
-    assert value.progress["top_matched"] == 0 and value.progress["top_review"] == 1
+    assert value.progress["top_matched"] == 1 and value.progress["top_review"] == 1
     assert value.progress["telegram_queued"] == 0 and len(reports(db)) == 1
     review = db.scalar(select(VacancyReview))
     assert review.status == "pending"

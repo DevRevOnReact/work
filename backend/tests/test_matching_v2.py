@@ -3,7 +3,8 @@ import runpy
 from pathlib import Path
 from sqlalchemy import select
 
-from jobpilot.domain import evaluate
+# Keep the previous algorithm executable as a regression/comparison baseline.
+from jobpilot.matching_legacy import evaluate_match as evaluate
 from jobpilot.models import Candidate, SavedSearch, TopVacancy
 from jobpilot.resumes import parse_resume
 from jobpilot.searches import SearchFilters, matches
@@ -157,8 +158,9 @@ def test_refresh_invalidates_incompatible_top_without_sending_messages(db):
     save_top_vacancies(db, value, [old]); db.commit()
     candidate.facts = {k: v for k, v in candidate.facts.items() if k != "search_scoring_version"}
     bootstrap(db)
-    assert db.scalar(select(TopVacancy)) is None
-    assert "UI Engineer" in value.filters["title"]
+    retained = db.scalar(select(TopVacancy))
+    assert retained is not None and retained.data["explanation"]["major_gaps"]
+    assert value.filters["title"] == "" and value.filters["direction"] == "frontend"
     before = dict(candidate.facts)
     bootstrap(db)
     assert candidate.facts == before

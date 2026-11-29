@@ -18,14 +18,14 @@ from .services import audit, rescore, scoring_context
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_TEXT_CHARS = 1_000_000
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 MEDIA_TYPES = {
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".txt": "text/plain",
 }
 PROVENANCE_FIELDS = {
-    "resumes", "active_resume_id", "resume_text", "resume_filename", "resume_parse_warnings"
+    "resumes", "active_resume_id", "resume_text", "resume_filename", "resume_parse_warnings", "evidence"
 }
 
 # These are recognition terms, never default candidate skills.
@@ -40,6 +40,7 @@ SKILLS = (
     "TensorFlow", "OpenAI", "LangChain", "LLM", "Figma", "Jest", "Playwright", "Cypress",
     "PixiJS", "WebGL", "GSAP", "RxJS", "NgRx", "Pydantic", "pgvector",
     "Elasticsearch", "BM25", "RAG", "CatBoost", "OCR", "Strapi", "Sentry", "GrowthBook",
+    "SSR", "SSG", "LLM API", "Structured outputs",
 )
 DOMAINS = (
     "SaaS", "fintech", "payments", "subscriptions", "CRM", "dashboards", "analytics",
@@ -250,10 +251,17 @@ def extract_facts(text: str) -> tuple[dict[str, Any], list[str]]:
     warnings = ["Проверьте извлечённые факты: разрешение на работу и юридические ответы не определяются автоматически."]
     if not facts["full_name"]:
         warnings.append("Не удалось достоверно определить полное имя.")
-    if not years:
-        warnings.append("Стаж не указан явно: 0 означает неизвестный стаж. Даты работы не пересчитывались.")
     if any(facts[field] for field in ("employment", "projects", "education")):
         warnings.append("Опыт работы, проекты и образование сохранены исходным текстом для проверки.")
+    from .candidate_evidence import extract_evidence
+    facts["evidence"] = extract_evidence(text)
+    dated_years = facts["evidence"]["experience"]
+    if dated_years["method"] == "union_of_employment_intervals":
+        facts["years_experience"] = dated_years["total_years"]
+        if dated_years["statement_exceeds_listed"]:
+            warnings.append("Заявленный стаж превышает объединение перечисленных периодов: сохранены обе величины и исходные свидетельства.")
+    elif not years:
+        warnings.append("Стаж не удалось подтвердить заявлением или датами коммерческой работы; 0 означает неизвестный стаж.")
     return facts, warnings
 
 
@@ -327,6 +335,8 @@ def parse_resume(content: bytes, filename: str) -> ParsedResume:
     if not text or not any(c.isalnum() for c in text):
         raise ValueError("Читаемый текст не найден. Распознайте сканированный PDF (OCR) перед загрузкой")
     facts, warnings = extract_facts(text)
+    from .candidate_evidence import extract_evidence
+    facts["evidence"] = extract_evidence(text, filename)
     return ParsedResume(text, facts, warnings)
 
 

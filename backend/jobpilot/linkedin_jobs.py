@@ -71,8 +71,8 @@ class LinkedInJob(BaseModel):
                     raise ValueError("Use the live English publication label or an absolute date")
                 amount, unit = int(match.group(1)), match.group(2)
                 age = timedelta(**{unit + "s": amount + 1}) + timedelta(minutes=5)
-            if age >= timedelta(hours=72):
-                raise ValueError("The relative age does not establish freshness within 72 hours")
+            if age >= timedelta(days=30):
+                raise ValueError("The relative age does not establish freshness within 30 days")
             derived = self.verified_at - age
             if self.published_at is not None and self.published_at != derived:
                 raise ValueError("A relative label must use its conservative publication bound")
@@ -103,22 +103,24 @@ def process_candidates(session_factory: Any = SessionLocal) -> None:
                 assert item.published_at is not None
                 if not (current - timedelta(hours=WINDOW_HOURS) <= item.published_at <= item.verified_at <= current
                         and item.verified_at >= current - timedelta(hours=24)):
-                    row.status, row.result = "excluded", {"reason": "Публикация старше 72 часов, дата будущая или проверка устарела"}
+                    row.status, row.result = "excluded", {"reason": "Публикация старше 30 дней, дата будущая или проверка устарела"}
                 else:
                     job = JobInput(**item.model_dump(exclude={"verified_at", "date_evidence", "publication_label"}), provider="linkedin",
-                                   external_id=item.canonical_url.rsplit("/", 1)[-1])
+                                   external_id=item.canonical_url.rsplit("/", 1)[-1],
+                                   verified_at=item.verified_at, verification_status="public_page_checked")
                     best: dict[str, Any] | None = None
                     best_search: SavedSearch | None = None
                     for search in db.scalars(select(SavedSearch).where(SavedSearch.enabled.is_(True))):
                         filters = SearchFilters.model_validate(search.filters).model_copy(update={
                             "provider": "", "posted_days": 0, "min_score": 0})
                         try:
-                            results, _ = make_results(db, search, [job], filters_override=filters)
+                            results, _ = make_results(db, search, [job], filters_override=filters, persist=True)
                         except ValueError:
                             continue
                         if results:
                             results[0]["publication_label"] = item.publication_label
-                        if results and (best is None or results[0]["score"] > best["score"]):
+                        from .score_rules import ranking_key
+                        if results and (best is None or ranking_key(results[0]) < ranking_key(best)):
                             best, best_search = results[0], search
                     if best is not None and best_search is not None:
                         from .vacancy_review import prepare_reviews

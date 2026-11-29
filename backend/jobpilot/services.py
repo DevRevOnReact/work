@@ -1,11 +1,11 @@
 from datetime import timedelta
 from typing import Any
 
-from rapidfuzz.fuzz import ratio
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from .domain import JobInput, Profile, evaluate, profile_fingerprint, transition_allowed
+from .vacancy_identity import same_vacancy
 from .models import (
     Application,
     Audit,
@@ -133,6 +133,8 @@ def ingest(db: Session, source: Source, inputs: list[JobInput]) -> int:
 
     scored: list[tuple[JobInput, dict[str, Any]]] = []
     for item in inputs:
+        if source.provider in {"ashby", "greenhouse", "lever"} and item.provider == source.provider:
+            item = item.model_copy(update={"verified_at": now(), "verification_status": "source_feed_confirmed"})
         identity = (item.provider, item.external_id)
         if identity in known_external or item.canonical_url in known_urls:
             continue
@@ -156,8 +158,8 @@ def ingest(db: Session, source: Source, inputs: list[JobInput]) -> int:
             (
                 peer
                 for peer in peers_by_company.get(item.company.lower(), [])
-                if ratio(peer.title.lower(), item.title.lower()) >= 93
-                and ratio(peer.location.lower(), item.location.lower()) >= 85
+                if same_vacancy(
+                    job_input(peer).model_dump(mode="json"), item.model_dump(mode="json"))
             ),
             None,
         )
@@ -221,6 +223,8 @@ def readiness(
         return f"Vacancy score is below the {MINIMUM_QUALIFICATION_SCORE}-point qualification threshold"
     if not job.explanation.get("recommendable", True):
         return "Required qualifications not confirmed: " + "; ".join(job.explanation.get("blockers", []))
+    if job.explanation.get("scoring_version", "").startswith("matching-v3") and job.explanation.get("category") != "priority":
+        return "Automatic application requires a priority assessment without critical unknowns or core gaps"
     if job.eligibility != "eligible":
         return "Work eligibility needs confirmation for your profile"
     if job.duplicate_of:

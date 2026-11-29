@@ -69,7 +69,7 @@ export function SearchFilters({value, onChange}: {value: Filters; onChange: (val
       <div className="button-row"><strong>Активные фильтры: {active.length}</strong>
         <button className="text-button" type="button" onClick={() => onChange({...emptyFilters})}>Сбросить фильтры</button></div>
       <div className="tags">{active.map(item => <button className="filter-chip" type="button" key={item.key}
-        aria-label={`Убрать ${item.label}`} onClick={() => set(item.key, emptyFilters[item.key])}>{item.label} ×</button>)}</div>
+        aria-label={`Убрать ${item.label}`} onClick={() => set(item.key, emptyFilters[item.key] ?? "")}>{item.label} ×</button>)}</div>
     </div>
   </>;
 }

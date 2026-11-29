@@ -77,15 +77,16 @@ def test_progress_is_pollable_during_io_and_uses_selected_publication_period(tmp
                 observed.append(active.progress["stage"])
                 assert active.status == "running" and active.errors == []
             current = vacancy()
-            return [current, current.model_copy(update={"canonical_url": "https://example.com/old", "published_at": datetime.now(UTC)-timedelta(days=1)}),
-                    current.model_copy(update={"canonical_url": "https://example.com/unknown", "published_at": None})]
+            return [current, current.model_copy(update={"external_id": "2", "canonical_url": "https://example.com/old", "published_at": datetime.now(UTC)-timedelta(days=1)}),
+                    current.model_copy(update={"external_id": "3", "canonical_url": "https://example.com/unknown", "published_at": None})]
     try:
         run_saved_search(search_id, factory, {"ashby": Adapter}, use_cache=False)
         with factory() as db:
             value = db.get(SavedSearch, search_id)
             assert observed == ["fetching"]
-            assert value.status == "complete" and value.result_count == 2
-            assert value.progress["done"] == value.progress["total"] == 1
+            assert value.status == "complete" and value.result_count == 3
+            assert any(item["pool"] == "unknown_date" for item in value.results)
+            assert value.progress["done"] == value.progress["total"] == 3
             assert value.progress["unknown_dates"] == 1
             assert value.progress["events"][-1]["message"].startswith("Готово:")
     finally:

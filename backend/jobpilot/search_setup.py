@@ -15,20 +15,11 @@ def resume_filters(resume: Resume, record: dict[str, Any]) -> SearchFilters:
     text = record.get("text", "")
     headline = " ".join(text.splitlines()[:12]).casefold()
     variant = resume.variant
-    title = ""
-    if re.search(r"\b(?:ai[/ -]ml|applied ai|ai engineer|ml engineer|llm|machine learning)\b", headline):
-        title = "AI, ML, Machine Learning, LLM, Applied, Software Engineer, Product Engineer, Backend, Full Stack, Full-stack, Fullstack"
-    elif variant in {"full-stack", "react-python-ai"} or re.search(r"full[ -]?stack", headline):
-        title = "Full Stack, Fullstack, Full-stack, Software Engineer, Product Engineer"
-        if "Python" in record.get("facts", {}).get("skills", []):
-            title += ", Backend, Back-end, Back end"
-    elif variant == "frontend" or re.search(r"front[ -]?end", headline):
-        title = "Frontend, Front-end, Front end, UI Engineer, Web Engineer, Web Developer, Product Engineer, Software Engineer"
-    elif re.search(r"back[ -]?end", headline):
-        title = "Backend, Back-end, Back end"
-    # Skills are alternatives: requiring every skill in a CV hides good roles.
-    skills = ", ".join(record.get("facts", {}).get("skills", []))[:300]
-    return SearchFilters(title=title, skills=skills, skills_mode="any", work_mode="remote", posted_days=7)
+    direction = "applied_ai" if re.search(r"\b(?:ai[/ -]ml|applied ai|ai engineer|ml engineer|llm|machine learning)\b", headline) else (
+        "fullstack" if variant in {"full-stack", "react-python-ai"} or re.search(r"full[ -]?stack", headline) else
+        "frontend" if variant == "frontend" or re.search(r"front[ -]?end", headline) else "backend")
+    # Titles discover candidates. Content-based scoring determines their relevance.
+    return SearchFilters.model_validate({"direction": direction, "skills_mode": "any", "work_mode": "remote", "posted_days": 30})
 
 
 def ensure_resume_searches(db: Session) -> int:
@@ -64,4 +55,14 @@ def ensure_resume_searches(db: Session) -> int:
         created += 1
     candidate.facts = {**candidate.facts, "resumes": records}
     db.flush()
+    from .search_policy import policy_for
+    policy = policy_for(candidate.facts)
+    if not any(s.filters.get("direction") == "backend" for s in db.scalars(select(SavedSearch))):
+        preferred = next((r for r in db.scalars(select(Resume)) if r.variant in {"full-stack", "react-python-ai"}
+                          and not records.get(r.id, {}).get("search_retired")), None)
+        if preferred:
+            db.add(SavedSearch(name="Python backend · смежное направление", resume_id=preferred.id,
+                filters=SearchFilters(direction="backend", work_mode="remote", posted_days=30).model_dump(),
+                enabled=policy.adjacent_backend_enabled))
+            created += 1
     return created

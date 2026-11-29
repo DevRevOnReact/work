@@ -52,7 +52,8 @@ def test_email_deduplicates_role_across_searches_and_changed_urls(db, monkeypatc
     first, second = search(db), search(db)
     notifications.enqueue_digest(db, first, [job()])
     db.commit()
-    notifications.enqueue_digest(db, second, [dict(job("https://other.example/role"), title="FRONTEND  ENGINEER!", location="Anywhere")])
+    notifications.enqueue_digest(db, second, [dict(job("https://other.example/role"), title="FRONTEND  ENGINEER!", location="Anywhere",
+        application_url=job()["canonical_url"])])
     db.commit()
     assert len(list(db.scalars(select(SearchNotification)))) == 1
 

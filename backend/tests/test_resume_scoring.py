@@ -18,7 +18,8 @@ def install_resume(db, **overrides):
     facts = {
         "full_name": "Candidate", "email": "candidate@example.invalid", "location": "Germany",
         "active_resume_id": resume.id, "resume_filename": resume.filename,
-        "resume_text": "Java Engineer. Java banking bachelor English. 5 years experience.",
+        "resume_text": "Java Engineer. Built Java banking APIs and forms. Bachelor. English B2. 5 years of software engineering experience.",
+        "languages": {"English": "B2"},
         "years_experience": 5, "salary_expectation": "USD 90k/year",
     }
     facts.update(overrides)
@@ -34,7 +35,9 @@ def discover(db):
     db.add(source)
     db.flush()
     ingest(db, source, [vacancy(
-        title="Java Engineer", description="Java banking bachelor English. 5 years experience.",
+        title="Java Engineer", description="Java required. Build banking APIs and forms. English B2. 5 years software experience. "
+            "The employer has provided the complete description of the position. The hiring team will discuss "
+            "practical details during interviews. Interested candidates can contact the hiring team for further information about this opportunity. Long-term B2B contracts are supported.",
         salary="USD 80k-100k/year",
     )])
     db.flush()

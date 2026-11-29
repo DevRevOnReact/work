@@ -1,11 +1,12 @@
 import hashlib
 import re
+from functools import lru_cache
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-MATCHING_VERSION = "matching-v2.4"
+MATCHING_VERSION = "matching-v3.0"
 
 class Profile(BaseModel):
     full_name: str | None = None
@@ -32,6 +33,10 @@ class Profile(BaseModel):
     salary_expectation: str | None = None
     notice_period: str | None = None
     legal_answers: dict[str, str] = Field(default_factory=dict)
+    preferred_work_mode: str = "remote"
+    preferred_engagement: str = "B2B"
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    search_direction: str = ""
 
 
 class JobInput(BaseModel):
@@ -49,6 +54,19 @@ class JobInput(BaseModel):
     publication_kind: Literal["published", "updated"] = "published"
     remote_countries: list[str] | None = None
     remote_timezone_offsets: list[float] | None = None
+    updated_at: datetime | None = None
+    discovered_at: datetime | None = None
+    verified_at: datetime | None = None
+    verification_status: str = "unverified"
+    description_complete: bool | None = None
+    source_mirrors: list[str] = Field(default_factory=list)
+    original_external_id: str = ""
+
+    @model_validator(mode="after")
+    def separate_updated_date(self) -> "JobInput":
+        if self.publication_kind == "updated" and self.published_at and self.updated_at is None:
+            self.updated_at, self.published_at = self.published_at, None
+        return self
 
 
 TRANSITIONS: dict[str, set[str]] = {
@@ -76,12 +94,16 @@ def profile_fingerprint(profile: Profile) -> str:
     return hashlib.sha256((MATCHING_VERSION + ":" + profile.model_dump_json()).encode()).hexdigest()
 
 
+@lru_cache(maxsize=1024)
+def _term_pattern(term: str) -> re.Pattern[str]:
+    if term == "go":
+        return re.compile(r"\bgo\b(?![\s-]+(?:to|from|through|live|beyond|back|forward|into|over)\b)", re.I)
+    return re.compile(r"(?<!\w)" + re.escape(term) + r"(?!\w)")
+
+
 def _contains(term: str, text: str) -> bool:
-    if term.strip().casefold() == "go":
-        return bool(re.search(r"\bgo\b(?![\s-]+(?:to|from|through|live|beyond|back|forward|into|over)\b)", text, re.I))
-    return bool(term.strip()) and bool(
-        re.search(r"(?<!\w)" + re.escape(term.strip().lower()) + r"(?!\w)", text.lower())
-    )
+    needle, lower = term.strip().lower(), text.lower()
+    return bool(needle) and needle in lower and bool(_term_pattern(needle).search(lower))
 
 
 _STOP_WORDS = (
@@ -132,6 +154,9 @@ SKILL_ALIASES: dict[str, tuple[str, ...]] = {
     "Sentry": ("sentry",), "GrowthBook": ("growthbook",),
     "Tailwind": ("tailwind", "tailwindcss"), "Storybook": ("storybook",),
     "Vite": ("vite",), "Jest": ("jest",), "Playwright": ("playwright",),
+    "LLM API": ("llm api", "llm apis", "llm integration", "language model api", "openai api"),
+    "Structured outputs": ("structured outputs", "structured output"),
+    "SSR": ("ssr", "server-side rendering"), "SSG": ("ssg", "static site generation"),
     "Excel": ("excel",), "Power BI": ("power bi",), "Tableau": ("tableau",),
     "Figma": ("figma",), "Photoshop": ("photoshop",), "AutoCAD": ("autocad",),
     "SAP": ("sap",), "Salesforce": ("salesforce",), "QuickBooks": ("quickbooks",),
@@ -154,7 +179,8 @@ DOMAIN_ALIASES: dict[str, tuple[str, ...]] = {
 
 
 def _detected(text: str, vocabulary: dict[str, tuple[str, ...]]) -> set[str]:
-    return {key for key, aliases in vocabulary.items() if any(_contains(a, text) for a in aliases)}
+    lower = text.lower()
+    return {key for key, aliases in vocabulary.items() if any(a.lower() in lower and _contains(a, lower) for a in aliases)}
 
 
 def _salary_range(value: str) -> tuple[float, float, str, str] | None:

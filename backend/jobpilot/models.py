@@ -77,7 +77,8 @@ class Source(Base):
 class Job(Base):
     def __init__(self, **values: Any) -> None:
         # Existing importers pass JobInput.model_dump() directly to this model.
-        keys = ("application_url", "expires_at", "publication_kind", "remote_countries", "remote_timezone_offsets")
+        keys = ("application_url", "expires_at", "publication_kind", "remote_countries", "remote_timezone_offsets",
+                "updated_at", "verified_at", "verification_status", "description_complete", "source_mirrors", "original_external_id")
         source = {key: values.pop(key) for key in keys if key in values}
         if source:
             values["source_data"] = {**(values.get("source_data") or {}),
@@ -188,6 +189,42 @@ class SavedSearch(Base):
     result_count: Mapped[int] = mapped_column(Integer, default=0)
     errors: Mapped[list[str]] = mapped_column(JSON, default=list)
     progress: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+class VacancyRecord(Base):
+    __tablename__ = "vacancy_records"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class SearchAssessment(Base):
+    __tablename__ = "search_assessments"
+    search_id: Mapped[str] = mapped_column(ForeignKey("saved_searches.id"), primary_key=True)
+    vacancy_id: Mapped[str] = mapped_column(ForeignKey("vacancy_records.id"), primary_key=True)
+    resume_id: Mapped[str] = mapped_column(ForeignKey("resumes.id"))
+    category: Mapped[str] = mapped_column(String(24), index=True)
+    pool: Mapped[str] = mapped_column(String(24), index=True)
+    score_min: Mapped[int] = mapped_column(default=0)
+    score_max: Mapped[int] = mapped_column(default=0)
+    explanation: Mapped[dict[str, Any]] = mapped_column(JSON)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class RecruitmentOutcome(Base):
+    __tablename__ = "recruitment_outcomes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    vacancy_id: Mapped[str] = mapped_column(ForeignKey("vacancy_records.id"), index=True)
+    search_id: Mapped[str] = mapped_column(ForeignKey("saved_searches.id"))
+    resume_id: Mapped[str] = mapped_column(ForeignKey("resumes.id"))
+    application_id: Mapped[str | None] = mapped_column(ForeignKey("applications.id"))
+    status: Mapped[str] = mapped_column(String(32))
+    note: Mapped[str] = mapped_column(Text, default="")
+    scoring_version: Mapped[str] = mapped_column(String(40))
+    assessment: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class CompanyDiscovery(Base):

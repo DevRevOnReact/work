@@ -30,6 +30,7 @@ def resume_contexts(db: Session, profile: Profile) -> list[tuple[Resume, Profile
         "full_name", "email", "phone", "location", "search_locations", "portfolio",
         "linkedin", "github", "work_authorization", "relocation", "salary_expectation",
         "notice_period", "legal_answers",
+        "preferred_work_mode", "preferred_engagement",
     )
     contexts = []
     candidate = db.get(Candidate, 1)
@@ -54,19 +55,18 @@ def resume_contexts(db: Session, profile: Profile) -> list[tuple[Resume, Profile
 def select_resume(db: Session, job: Job | JobInput, profile: Profile, *,
                   contexts: list[tuple[Resume, Profile]] | None = None) -> tuple[Resume, Profile]:
     """Rank intact uploads using document facts and verified shared preferences."""
-    ranked: list[tuple[tuple[int, int, int, int], Resume, Profile]] = []
+    ranked: list[tuple[tuple[Any, ...], Resume, Profile]] = []
     vacancy = _job_input(job)
     for resume, context in resume_contexts(db, profile) if contexts is None else contexts:
         result = evaluate(vacancy, context)
         # A high textual score cannot override a missing mandatory qualification.
         # Prefer documents that can actually satisfy application policy first.
-        qualified = bool(result.get("recommendable")) and result["eligibility"] == "eligible"
-        rank = (int(qualified), int(result["score"]), int(bool(result.get("recommendable"))),
-                int(resume.id == profile.active_resume_id))
+        from .score_rules import ranking_key
+        rank = (int(not result.get("recommendable", True)), *ranking_key(result), int(resume.id != profile.active_resume_id))
         ranked.append((rank, resume, context))
     if not ranked:
         raise NeedsAttention("Нет доступного читаемого резюме с подтверждённой целостностью; загрузите файл повторно")
-    _, resume, selected = max(ranked, key=lambda item: item[0])
+    _, resume, selected = min(ranked, key=lambda item: item[0])
     return resume, selected
 
 

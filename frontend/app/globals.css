@@ -1,5 +1,8 @@
 @import "tailwindcss";
 :root { --bg:#f6f7fb; --panel:#fff; --text:#242636; --muted:#73788a; --border:#e4e7ef; --purple:#6754bb; --purple-light:#f0ecfb; }
+.match-explanation { min-width:0; overflow-wrap:anywhere; }
+.match-explanation blockquote { margin:12px 0; padding:8px 14px; border-left:3px solid var(--purple); background:var(--purple-light); white-space:pre-wrap; overflow-wrap:anywhere; }
+.match-explanation details { margin:12px 0; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font-family:Arial,Helvetica,sans-serif; font-size:14px; line-height:1.6; }
 button,input,select { font:inherit; }

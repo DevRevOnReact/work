@@ -12,7 +12,11 @@ from .domain import JobInput
 
 
 def plain(value: str) -> str:
-    return BeautifulSoup(html.unescape(value), "html.parser").get_text(" ", strip=True)
+    soup = BeautifulSoup(html.unescape(value), "html.parser")
+    for tag in soup.find_all(["p", "li", "h1", "h2", "h3", "h4", "br", "div"]):
+        tag.insert_before("\n")
+        tag.append("\n")
+    return re.sub(r"[^\S\n]+", " ", soup.get_text(" ", strip=False)).strip()
 
 
 def canonical(url: str) -> str:
@@ -40,10 +44,20 @@ class SourceAdapter(Protocol):
 class PublicFeed:
     def __init__(self, client: httpx.AsyncClient):
         self.client = client
+        self.diagnostics: dict[str, Any] = {"complete": True, "pages": 0, "requests": 0, "stops": []}
+        self.page_budget = 30
+        self.request_budget = 36
+        self.per_query_pages = 5
+        self.search_plan: list[dict[str, str]] | None = None
 
     async def get(self, url: str) -> Any:
         for attempt in range(3):
             try:
+                if self.diagnostics["requests"] >= self.request_budget:
+                    self.diagnostics["complete"] = False
+                    self.diagnostics["stops"].append({"reason": "request_budget"})
+                    raise ValueError("Source HTTP request budget exhausted")
+                self.diagnostics["requests"] += 1
                 response = await self.client.get(url, timeout=30)
                 response.raise_for_status()
                 return response.json()
@@ -113,8 +127,19 @@ class LeverSource(PublicFeed):
         self.validate(board)
         output: list[JobInput] = []
         skip = 0
+        seen: set[str] = set()
         while True:
+            if self.diagnostics["pages"] >= self.page_budget or self.diagnostics["requests"] >= self.request_budget:
+                self.diagnostics["complete"] = False
+                self.diagnostics["stops"].append({"reason": "page_budget"})
+                return output
             data = await self.get(f"https://api.lever.co/v0/postings/{board}?mode=json&limit=100&skip={skip}")
+            self.diagnostics["pages"] += 1
+            ids = {str(j["id"]) for j in data}
+            if ids and ids <= seen:
+                self.diagnostics["stops"].append({"reason": "repeated_page"})
+                return output
+            seen.update(ids)
             for j in data:
                 description = j.get("descriptionPlain") or plain(j.get("description", ""))
                 description += " " + " ".join(
@@ -138,6 +163,7 @@ class LeverSource(PublicFeed):
                     )
                 )
             if len(data) < 100:
+                self.diagnostics["stops"].append({"reason": "exhausted"})
                 return output
             skip += 100
             if skip > 10000:
@@ -177,8 +203,19 @@ class ArbeitnowSource(PublicFeed):
     async def fetch(self, board: str, company: str) -> list[JobInput]:
         output = []
         # A bounded set of pages from a fixed host; never follow untrusted next URLs.
-        for page in range(1, 6):
+        seen: set[str] = set()
+        for page in range(1, self.page_budget + 1):
+            if self.diagnostics["requests"] >= self.request_budget:
+                self.diagnostics["complete"] = False
+                self.diagnostics["stops"].append({"reason": "request_budget"})
+                break
             data = await self.get(f"https://www.arbeitnow.com/api/job-board-api?page={page}")
+            self.diagnostics["pages"] += 1
+            ids = {j["slug"] for j in data["data"]}
+            if not ids or ids <= seen:
+                self.diagnostics["stops"].append({"reason": "exhausted" if not ids else "repeated_page"})
+                break
+            seen.update(ids)
             for j in data["data"]:
                 output.append(JobInput(
                     provider="arbeitnow", external_id=j["slug"], canonical_url=canonical(j["url"]),
@@ -188,14 +225,18 @@ class ArbeitnowSource(PublicFeed):
                     published_at=datetime.fromtimestamp(j["created_at"], timezone.utc) if j.get("created_at") else None,
                 ))
             if not data.get("links", {}).get("next"):
+                self.diagnostics["stops"].append({"reason": "exhausted"})
                 break
+            if page == self.page_budget:
+                self.diagnostics["complete"] = False
+                self.diagnostics["stops"].append({"reason": "page_budget"})
         return output
 
 
 class HimalayasSource(PublicFeed):
     """Bounded keyword searches, shared disk cache and unchanged application links."""
     QUERIES = ("frontend", "react", "full stack", "ai engineer", "python")
-    MAX_PAGES = 3
+    MAX_PAGES = 30  # Absolute safety bound; the editable per-query budget is normally five.
     REQUEST_INTERVAL = 6.0
 
     async def fetch(self, board: str, company: str, *, country: str = "") -> list[JobInput]:
@@ -203,33 +244,70 @@ class HimalayasSource(PublicFeed):
         from time import time
         from .config import settings
         self.validate(board)
-        cache = settings().data_dir / ("himalayas-" + board + "-" + hashlib.sha256(country.encode()).hexdigest()[:12] + ".json")
+        from .search_policy import SearchPolicy
+        plan = self.search_plan if self.search_plan is not None else (SearchPolicy(geography=[country]).plan() if board == "remote" else
+                                   [{"direction": "custom", "query": board.replace("-", " "), "country": country}])
+        if not plan:
+            self.diagnostics["stops"].append({"reason": "no_queries"})
+            return []
+        signature = json.dumps([plan, self.page_budget, self.per_query_pages, self.request_budget], sort_keys=True)
+        cache = settings().data_dir / ("himalayas-" + board + "-" + hashlib.sha256(signature.encode()).hexdigest()[:12] + ".json")
         data = None
         try:
             saved = json.loads(cache.read_text(encoding="utf-8"))
             if time() - saved["fetched_at"] < 3600:
                 data = saved["jobs"]
+                self.diagnostics = {**saved.get("diagnostics", self.diagnostics), "cached": True}
         except (OSError, ValueError, KeyError, TypeError):
             pass
         if data is None:
             jobs: dict[str, Any] = {}
-            for query in self.QUERIES if board == "remote" else (board.replace("-", " "),):
-                for page in range(1, self.MAX_PAGES + 1):
-                    if jobs or page > 1:
+            active = list(enumerate(plan))
+            seen: dict[int, set[str]] = {index: set() for index, _ in active}
+            for page in range(1, min(self.MAX_PAGES, self.per_query_pages) + 1):
+                following: list[tuple[int, dict[str, str]]] = []
+                for index, row in active:
+                    if self.diagnostics["pages"] >= self.page_budget or self.diagnostics["requests"] >= self.request_budget:
+                        self.diagnostics["complete"] = False
+                        self.diagnostics["stops"].append({**row, "reason": "request_budget" if self.diagnostics["requests"] >= self.request_budget else "page_budget"})
+                        continue
+                    if self.diagnostics["requests"]:
                         await asyncio.sleep(self.REQUEST_INTERVAL)
-                    params: dict[str, str | int] = {"q": query, "sort": "recent", "page": page}
-                    if country:
-                        params["country"] = country
-                    payload = await self.get("https://himalayas.app/jobs/api/search?" + urlencode(params))
-                    batch = payload["jobs"]
-                    if not batch:
+                    params: dict[str, str | int] = {"q": row["query"], "sort": "recent", "page": page}
+                    if row["country"]:
+                        params["country"] = row["country"]
+                    try:
+                        payload = await self.get("https://himalayas.app/jobs/api/search?" + urlencode(params))
+                    except (httpx.HTTPError, ValueError) as exc:
+                        if not jobs:
+                            raise
+                        self.diagnostics["complete"] = False
+                        self.diagnostics["stops"].append({**row, "reason": "upstream_error", "error": type(exc).__name__})
+                        active = []
+                        following = []
                         break
+                    batch = payload["jobs"]
+                    self.diagnostics["pages"] += 1
+                    ids = {job["guid"] for job in batch}
+                    reason = "exhausted" if not ids else "repeated_page" if ids <= seen[index] else ""
+                    if reason:
+                        self.diagnostics["stops"].append({**row, "page": page, "reason": reason})
+                        continue
+                    seen[index].update(ids)
                     for job in batch:
                         jobs[job["guid"]] = job
+                    if page == min(self.MAX_PAGES, self.per_query_pages):
+                        self.diagnostics["complete"] = False
+                        self.diagnostics["stops"].append({**row, "page": page, "reason": "per_query_page_budget"})
+                    else:
+                        following.append((index, row))
+                active = following
+                if not active:
+                    break
             data = list(jobs.values())
             cache.parent.mkdir(parents=True, exist_ok=True)
             temporary = cache.with_suffix(".tmp")
-            temporary.write_text(json.dumps({"fetched_at": time(), "jobs": data}), encoding="utf-8")
+            temporary.write_text(json.dumps({"fetched_at": time(), "jobs": data, "diagnostics": self.diagnostics}), encoding="utf-8")
             temporary.replace(cache)
         return self.parse_list(data)
 
@@ -256,7 +334,8 @@ class HimalayasSource(PublicFeed):
                 canonical_url=guid, application_url=apply, company=job["companyName"], title=job["title"],
                 location="Remote · " + (", ".join(countries) if countries else "Worldwide"),
                 description=plain(job.get("description") or job.get("excerpt") or ""),
-                salary=salary, published_at=datetime.fromtimestamp(job["pubDate"], timezone.utc),
+                salary=salary, published_at=None, updated_at=datetime.fromtimestamp(job["pubDate"], timezone.utc),
+                description_complete=bool(job.get("description")),
                 publication_kind="updated", expires_at=expiry, remote_countries=countries,
                 remote_timezone_offsets=offsets))
         return output

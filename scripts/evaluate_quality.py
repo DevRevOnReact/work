@@ -72,7 +72,7 @@ def measure() -> dict:
         results = [evaluate(job, profile) for job in jobs]
         eligible = [i for i, r in enumerate(results) if r["recommendable"] and r["eligibility"] != "rejected"]
         baseline = sorted(eligible, key=lambda i: -results[i]["score"])
-        candidates = [{**jobs[i].model_dump(), "score": results[i]["score"], "index": i} for i in eligible]
+        candidates = [{**jobs[i].model_dump(), "score": results[i]["score"], "explanation": results[i], "index": i} for i in eligible]
         rank_candidates(candidates, profile)
         ranked = [item["index"] for item in candidates]
         relevance = [grades[pindex] for _, _, grades in JOBS]

@@ -14,7 +14,7 @@ import { ApplicationPanel } from "./application-panel";
 const pages = [
   {key: "assistant" as PageName, label: "Помощник", icon: MessageSquareText, description: "Ответьте рекрутеру и подберите резюме для разговора."},
   {key: "search" as PageName, label: "Поиски", icon: Search, description: "Работа, которая подходит вашему опыту."},
-  {key: "top" as PageName, label: "Топ за 3 дня", icon: Trophy, description: "Вакансии за последние 72 часа с соответствием резюме от 60/100."},
+  {key: "top" as PageName, label: "Топ вакансий", icon: Trophy, description: "Категории, диапазоны оценки и подтверждающие сведения по десяти критериям."},
   {key: "companies" as PageName, label: "Компании", icon: Building2, description: "Новые работодатели и люди, с которыми можно познакомиться."},
   {key: "resumes" as PageName, label: "Резюме и профиль", icon: FileText, description: "Ваш опыт и условия — основа каждого поиска."},
 ];

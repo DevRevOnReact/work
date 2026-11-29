@@ -45,7 +45,7 @@ def active_candidate(db, tmp_path, monkeypatch):
         years_experience=5, domains=["SaaS", "fintech", "payments", "analytics"],
         active_resume_id=resume.id, resume_filename=resume.filename,
         resume_text="Test Candidate\nSenior Frontend Engineer. React Next.js TypeScript JavaScript Python. "
-                    "SaaS fintech payments analytics. 5 years experience.",
+                    "SaaS fintech payments analytics. 5 years of software engineering experience. Built payment flows.",
     ).model_dump()
     db.get(Control, 1).min_score = 0
     db.get(Control, 1).auto_apply = True
