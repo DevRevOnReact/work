@@ -8,7 +8,7 @@ export type Filters = {
 export type JobResult = {
   vacancy_id?: string; search_id?: string; resume_id?: string; category?: string; pool?: string;
   score_min?: number; score_max?: number; discovered_at?: string; verified_at?: string | null;
-  updated_at?: string | null; verification_status?: string;
+  updated_at?: string | null; verification_status?: string; regions?: string[];
   application_url?: string; publication_kind?: "published" | "updated"; expires_at?: string | null;
   title: string; company: string; location: string; salary: string | null; provider: string;
   canonical_url: string; published_at: string | null; score: number; eligibility: string;
@@ -58,7 +58,7 @@ export type Company = {
 export type TopVacancy = Omit<JobResult, "description" | "explanation"> & {explanation?: MatchExplanation;
   id: string; resume_filename: string; search_name: string; publication_label?: string; favorite: boolean;
 };
-export type TopVacancies = {window_hours: number; min_score: number; total: number; items: TopVacancy[]};
+export type TopVacancies = {window_hours: number; min_score: number; total: number; items: TopVacancy[]; region_counts?: Record<string, number>; all_count?: number};
 export type PageName = "search" | "top" | "companies" | "resumes" | "assistant";
 export type AutomationSettings = {
   enabled: boolean; mode: "manual" | "assisted" | "autonomous"; auto_apply: boolean;

@@ -109,7 +109,7 @@ def reuse_key(request: DraftInput, context: dict) -> str:
     # Context includes the selected resume, verified facts and declaration policy.
     inputs = [request.model_dump(mode="json", exclude={"id", "notify"}), context]
     encoded = json.dumps(inputs, ensure_ascii=False, sort_keys=True).encode()
-    return hashlib.sha256(b"grounded-english-v2\0" + encoded).hexdigest()
+    return hashlib.sha256(b"grounded-english-v3\0" + encoded).hexdigest()
 
 
 def process_one() -> bool:
@@ -129,13 +129,34 @@ def process_one() -> bool:
             caption = payload["question"]
             payload["question"] = ((caption + "\n" if caption != "…" else "") + transcript)[:4000]
         request = DraftInput.model_validate(payload)
+        listing_info = None
+        if request.mode == "application":
+            from .application_assistant import resolve_listing
+            from .vacancy_inspector import inspect_listing
+            with SessionLocal() as db:
+                listing = resolve_listing(db, request)
+            listing_info = {**inspect_listing(listing), "listing": listing.model_dump(mode="json")}
         with SessionLocal() as db:
-            context = prepare(db, request)
+            context = prepare(db, request, listing_info) if listing_info is not None else prepare(db, request)
             key = reuse_key(request, context)
             previous = db.scalar(select(ReplyDraft.result).where(
                 ReplyDraft.status == "ready", ReplyDraft.created_at >= now() - timedelta(minutes=10),
                 ReplyDraft.request["reuse_key"].as_string() == key).limit(1))
-        result = previous if previous is not None else generate(request, context)
+        if previous is not None:
+            result = previous
+        elif request.mode == "application":
+            from .application_assistant import generate_application
+            def save_progress(partial: dict) -> None:
+                with SessionLocal.begin() as progress_db:
+                    if progress_db.scalar(select(Candidate.version).where(Candidate.id == 1)) != context["profile_version"]:
+                        raise AssistantError("Профиль изменился во время подготовки. Запустите её заново по актуальным данным.")
+                    alive = progress_db.scalar(update(ReplyDraft).where(ReplyDraft.id == draft_id, ReplyDraft.lease == lease)
+                        .values(claimed_at=now(), result=partial).returning(ReplyDraft.id))
+                    if not alive:
+                        raise AssistantError("Подготовка отменена или удалена.")
+            result = generate_application(request, context, save_progress)
+        else:
+            result = generate(request, context)
         payload["reuse_key"] = key
         status = "ready"
     except AssistantError as exc:

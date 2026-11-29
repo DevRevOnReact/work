@@ -25,21 +25,44 @@ Database = Annotated[Session, Depends(session)]
 
 
 @routes.get("")
-def overview(db: Database) -> dict:
-    rows = db.scalars(select(ReplyDraft).where(ReplyDraft.created_at >= now() - RETENTION)
-                      .order_by(ReplyDraft.created_at.desc()).limit(30))
+def overview(db: Database, compact: bool = False, active: UUID | None = None) -> dict:
+    if compact:
+        rows = db.execute(select(ReplyDraft.id, ReplyDraft.status, ReplyDraft.created_at,
+            ReplyDraft.request["question"].as_string().label("question"), ReplyDraft.request["mode"].as_string().label("mode"),
+            ReplyDraft.result["vacancy"]["title"].as_string().label("title"), ReplyDraft.result["resume"].label("resume"),
+            ReplyDraft.result["progress"].label("progress"))
+            .where(ReplyDraft.created_at >= now() - RETENTION).order_by(ReplyDraft.created_at.desc()).limit(30)).mappings().all()
+        chosen = str(active) if active and any(row["id"] == str(active) for row in rows) else rows[0]["id"] if rows else None
+        full = db.get(ReplyDraft, chosen) if chosen else None
+        items = [{"id": row["id"], "status": row["status"], "question": (row["question"] or "")[:180], "mode": row["mode"] or "reply",
+            "created_at": row["created_at"], "summary": True, "result": {"vacancy": {"title": row["title"]},
+            "resume": row["resume"], "progress": row["progress"]}} for row in rows]
+        if full:
+            items = [draft_data(full) if item["id"] == full.id else item for item in items]
+    else:
+        items = [draft_data(row) for row in db.scalars(select(ReplyDraft).where(ReplyDraft.created_at >= now() - RETENTION)
+            .order_by(ReplyDraft.created_at.desc()).limit(30))]
     resumes = db.execute(select(Resume.id, Resume.filename, Resume.variant).order_by(Resume.created_at.desc()))
-    return {"resumes": [dict(row._mapping) for row in resumes], "drafts": [
-        {"id": row.id, "status": row.status, "question": row.request.get("question"),
-         "language": row.request.get("language"), "instruction": row.request.get("instruction", ""),
-         "vacancy": row.request.get("vacancy", ""), "resume_id": row.request.get("resume_id"),
-         "result": row.result, "created_at": row.created_at}
-        for row in rows], "media_enabled": bool(settings().assistant_media_url),
+    return {"resumes": [dict(row._mapping) for row in resumes], "drafts": items, "media_enabled": bool(settings().assistant_media_url),
         "notify_enabled": bool(settings().telegram_chat_id.isdecimal() and settings().telegram_bot_token.get_secret_value())}
+
+
+def draft_data(row: ReplyDraft) -> dict:
+    return {"id": row.id, "status": row.status, "question": row.request.get("question"),
+        "language": row.request.get("language"), "instruction": row.request.get("instruction", ""),
+        "vacancy": row.request.get("vacancy", ""), "resume_id": row.request.get("resume_id"),
+        "mode": row.request.get("mode", "reply"), "vacancy_id": row.request.get("vacancy_id"), "vacancy_url": row.request.get("vacancy_url", ""),
+        "result": row.result, "created_at": row.created_at}
 
 
 @routes.post("", status_code=202)
 def create(body: DraftInput, db: Database) -> dict:
+    if body.mode == "application":
+        from .application_assistant import resolve_listing
+        try:
+            resolve_listing(db, body)
+        except AssistantError as exc:
+            raise HTTPException(422, str(exc)) from None
     try:
         draft = enqueue(db, body, "app")
     except AssistantError as exc:

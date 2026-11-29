@@ -9,17 +9,19 @@ import { AutoApplyButton } from "./application-panel";
 import { FavoriteButton, VacancyTabs } from "./vacancy-favorites";
 import { VacancyReplyLink } from "./vacancy-reply-link";
 import { MatchExplanation, OutcomeForm, ScoreRange, VacancyHistory } from "./match-explanation";
+import { RegionTabs } from "./vacancy-regions";
 
 export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
   const [page, setPage] = useState(0);
   const [provider, setProvider] = useState("");
+  const [region, setRegion] = useState("");
   const [favorites, setFavorites] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [favoriteError, setFavoriteError] = useState("");
   const client = useQueryClient();
   const refreshing = s.searches.data?.some(search => busy(search.status));
-  const data = useQuery<TopVacancies>({queryKey: ["top-vacancies", page, provider, favorites],
-    queryFn: () => api(`top-vacancies?offset=${page * 20}&limit=20&provider=${provider}&favorites=${favorites}`), retry: false,
+  const data = useQuery<TopVacancies>({queryKey: ["top-vacancies", page, provider, favorites, region],
+    queryFn: () => api(`top-vacancies?offset=${page * 20}&limit=20&provider=${provider}&favorites=${favorites}&region=${region}`), retry: false,
     refetchInterval: refreshing ? 2000 : 15000});
   useEffect(() => {
     if (data.data && page > 0 && page * 20 >= data.data.total) setPage(Math.max(0, Math.ceil(data.data.total / 20) - 1));
@@ -50,11 +52,13 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
         onClick={() => void s.action(() => api("discover", "POST"), "Обновление подборки запущено")}>{refreshing ? "Подборка обновляется…" : "Обновить подборку"}</button></div>
     <p className="hint">Новые подходящие вакансии отправляются в Telegram отдельными сообщениями с полной ссылкой. Одна вакансия не дублируется между поисками.</p>
     <VacancyTabs favorites={favorites} onChange={value => {setFavorites(value); setPage(0);}}/>
+    <RegionTabs value={region} counts={data.data?.region_counts} total={data.data?.all_count} onChange={value => {setRegion(value); setPage(0);}}/>
+    <p className="hint">Регион указан по географии вакансии и не подтверждает допуск к работе. Мультирегиональные вакансии могут быть в нескольких разделах; worldwide и неуточнённая география — OTHER.</p>
     <p className="hint">Избранные вакансии сохраняются после окна поиска. Неизвестные даты и резерв доступны в поисках.</p>
     {favoriteError && <p className="notice error" role="alert">{favoriteError}</p>}
     <label>Источник вакансий<select value={provider} onChange={event => {setProvider(event.target.value); setPage(0);}}>
       <option value="">Все источники</option><option value="linkedin">LinkedIn</option><option value="himalayas">Himalayas</option></select></label>
-    {provider === "linkedin" && <p className="hint">Публичная выдача LinkedIn может быть неполной. В топ попадают только вакансии с проверенной свежестью публикации и оценкой по вашему резюме от 60. В Telegram добавляется краткое описание.</p>}
+    {provider === "linkedin" && <p className="hint">Публичная выдача LinkedIn может быть неполной. Подборка использует проверенную дату публикации, категории и диапазоны соответствия резюме.</p>}
     {notification.data && <p role="status">Telegram: {notification.data.telegram ? `подключён · отправлено ${notification.data.telegram_counts?.sent || 0} · в очереди ${notification.data.telegram_counts?.pending || 0}` : "не настроен"}</p>}
     {notification.error && <p className="notice error">Не удалось проверить состояние Telegram: {notification.error.message}</p>}
     {notification.data?.last_error && <p className="notice error">Ошибка уведомлений: {notification.data.last_error}</p>}
@@ -69,6 +73,7 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
           <ScoreRange score={job.score} min={job.score_min} max={job.score_max}/></div></div>
         <small>{job.publication_label ? `LinkedIn: ${job.publication_label} (на момент проверки; время оценочное)` : <>{job.publication_kind === "updated" ? "Обновлено на Himalayas" : "Опубликовано"} {job.published_at ? new Date(job.published_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"}) : "—"} (Москва)</>} · {job.provider}</small>
         <small>Оценка по резюме: {job.resume_filename} · {job.search_name}</small>
+        {job.regions?.length && <div className="tags">{job.regions.map(value => <span key={value} className="filter-chip">{value}</span>)}</div>}
         {job.eligibility === "rejected" && <p className="notice error">Есть ограничения допуска — проверьте условия вакансии.</p>}
         {job.eligibility === "unknown" && <p className="notice">Есть условия, которые нужно уточнить. Доступность и право на работу остаются неподтверждёнными.</p>}
         {job.salary && <p>{job.salary}</p>}

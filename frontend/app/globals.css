@@ -166,3 +166,5 @@ textarea:focus-visible { outline:3px solid #b0a0ed; outline-offset:3px; }
 .draft-row > button[aria-pressed=true] { font-weight:650; }
 .application-answers > li { padding:10px 0; border-top:1px solid var(--border); }
 .application-answers > li p { white-space:pre-wrap; }
+
+.region-tabs {display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 8px;} .region-count {margin-left:7px; font-size:12px; opacity:.8;} .application-answers {min-width:0;} .application-answer {border:1px solid var(--border, #ddddec); border-radius:14px; padding:18px; margin:16px 0; overflow-wrap:anywhere;} .application-answer textarea {width:100%; min-width:0; resize:vertical;} .application-answer h3 {margin:0; overflow-wrap:anywhere;} .application-answer .panel-heading {align-items:flex-start;}

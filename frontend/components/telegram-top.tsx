@@ -4,6 +4,7 @@ import type { TopVacancies } from "@/lib/types";
 import { FavoriteButton, VacancyTabs } from "./vacancy-favorites";
 import { VacancyReplyLink } from "./vacancy-reply-link";
 import { MatchExplanation, ScoreRange } from "./match-explanation";
+import { RegionTabs } from "./vacancy-regions";
 
 declare global { interface Window { Telegram?: { WebApp?: { initData: string; ready: () => void; expand: () => void } } } }
 export function TelegramTop() {
@@ -11,6 +12,7 @@ export function TelegramTop() {
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
   const [favorites, setFavorites] = useState(false);
+  const [region, setRegion] = useState("");
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const [favoriteError, setFavoriteError] = useState("");
@@ -20,14 +22,15 @@ export function TelegramTop() {
     if (!app?.initData) { setError("Откройте эту страницу через кнопку в вашем Telegram-боте."); return; }
     setError("");
     const controller = new AbortController();
-    fetch(`/api/telegram-top?offset=${page * 20}&favorites=${favorites}`, {headers: {"X-Telegram-Init-Data": app.initData}, signal: controller.signal})
+    fetch(`/api/telegram-top?offset=${page * 20}&favorites=${favorites}&region=${region}`, {headers: {"X-Telegram-Init-Data": app.initData}, signal: controller.signal})
       .then(async response => { if (!response.ok) throw new Error("Не удалось загрузить вакансии. Проверьте, что вы открыли бота из своего аккаунта."); return response.json(); })
       .then(result => {
+        if (controller.signal.aborted) return;
         setData(result);
         if (page > 0 && page * 20 >= result.total) setPage(Math.max(0, Math.ceil(result.total / 20) - 1));
       }).catch(err => { if (err.name !== "AbortError") setError(err.message); });
     return () => controller.abort();
-  }, [page, favorites, revision]);
+  }, [page, favorites, region, revision]);
   async function saveFavorite(id: string, favorite: boolean) {
     setSaving(true); setFavoriteError("");
     try {
@@ -42,6 +45,8 @@ export function TelegramTop() {
   return <main className="panel padded" style={{maxWidth: 720, margin: "0 auto"}}>
     <h1>Топ вакансий</h1><p>{favorites ? "Избранное без ограничения срока" : "Приоритетные, перспективные и требующие уточнения"} · 10 критериев</p>
     <VacancyTabs favorites={favorites} onChange={value => {setFavorites(value); setPage(0); setData(null);}}/>
+    <RegionTabs value={region} counts={data?.region_counts} total={data?.all_count} onChange={value => {setRegion(value); setPage(0); setData(null);}}/>
+    <p className="hint">География вакансии не подтверждает допуск к работе. Worldwide и неизвестный регион — OTHER.</p>
     <p className="hint">Избранные вакансии сохраняются после окна поиска.</p>
     {favoriteError && <p className="notice error" role="alert">{favoriteError}</p>}
     {error && <p className="notice error" role="alert">{error}</p>}

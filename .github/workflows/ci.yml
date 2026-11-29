@@ -84,3 +84,4 @@ jobs:
           done
           python scripts/ui-automation-smoke.py http://127.0.0.1:3000
           python scripts/ui-scoring-smoke.py http://127.0.0.1:3000
+          python scripts/ui-vacancy-assistant-smoke.py http://127.0.0.1:3000

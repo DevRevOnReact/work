@@ -1,0 +1,124 @@
+"""Region tabs and one-click per-question drafts; isolated API and clipboard fixtures."""
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def main():
+    base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3000"
+    stamp = datetime.now(UTC).isoformat()
+    resume_id = "00000000-0000-4000-8000-000000000001"
+    records = [{"id": str(i) * 64, "vacancy_id": str(i) * 64, "resume_id": resume_id,
+        "title": title, "company": "Fixture", "location": region, "regions": [region], "score": 85, "provider": "ashby",
+        "canonical_url": f"https://jobs.ashbyhq.com/example/{i}", "published_at": stamp,
+        "resume_filename": "Frontend.pdf", "search_name": "Frontend", "favorite": False, "eligibility": "eligible"}
+        for i, (title, region) in enumerate([("Frontend Engineer USA", "USA"), ("Frontend Engineer Europe", "EUROPE"), ("Frontend Engineer Canada", "CANADA")], 1)]
+    errors, checks = [], []
+    output = Path(__file__).resolve().parents[2] / "data" / "ui-check"
+    output.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for name, width, mini in (("desktop", 1440, False), ("mobile", 390, False), ("telegram", 390, True)):
+            drafts, posts = [], []
+            drafts.append({"id": "00000000-0000-4000-8000-000000000002", "question": "Earlier recruiter message", "instruction": "Earlier saved instruction",
+                "mode": "reply", "vacancy": "", "language": "en", "resume_id": None, "status": "ready", "created_at": stamp,
+                "result": {"variants": {"professional": "Earlier verified reply."}}})
+            context = browser.new_context(viewport={"width": width, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
+            if mini:
+                context.add_init_script("window.Telegram={WebApp:{initData:'fixture-signature',ready(){},expand(){}}};")
+            page = context.new_page()
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            def route_api(route):
+                path = urlsplit(route.request.url).path
+                query = parse_qs(urlsplit(route.request.url).query)
+                method = route.request.method
+                body = route.request.post_data_json if route.request.post_data else None
+                if path == "/api/telegram-top" or path == "/api/backend/top-vacancies":
+                    region = query.get("region", [""])[0]
+                    items = [item for item in records if not region or region in item["regions"]]
+                    value = {"items": items, "total": len(items), "all_count": len(records), "window_hours": 720, "min_score": 65,
+                        "region_counts": {key: sum(key in item["regions"] for item in records) for key in ["EMEA", "EUROPE", "USA", "CANADA", "ASIA", "OTHER"]}}
+                elif path in {"/api/backend/assistant", "/api/telegram-assistant"}:
+                    if method == "POST":
+                        assert body["mode"] == "application" and body["vacancy_id"] == records[0]["vacancy_id"]
+                        assert not body["vacancy"] and body["resume_id"] == resume_id
+                        posts.append(body)
+                        answer = {"kind": "application", "resume": {"id": resume_id, "filename": "Frontend.pdf", "reason": "Selected CV"},
+                            "vacancy": {"title": records[0]["title"], "company": "Fixture", "location": "USA", "canonical_url": records[0]["canonical_url"],
+                                "description": "Complete role description. " * 160 + "Important requirement near the end."},
+                            "source": {"status": "visible_form", "source_url": records[0]["canonical_url"], "note": "Прочитаны видимые поля публичной формы."},
+                            "facts": {"source.0": "Built React components and forms."}, "progress": {"done": 3, "total": 3},
+                            "variants": {"professional": "Hello, I am interested in this role."}, "answers": [
+                                {"id": "intro", "question": "Opening message", "source": "draft", "answer": "Hello, I am interested in this role.", "status": "ready", "type": "text", "required": False, "options": [], "evidence_ids": [], "note": ""},
+                                {"id": "experience", "question": "Describe a React project", "source": "public_application_form", "answer": "I built React components and forms.", "status": "ready", "type": "textarea", "required": True, "options": [], "evidence_ids": ["source.0"], "note": "Ответ проверен по фактам."},
+                                {"id": "salary", "question": "Salary expectations", "source": "public_application_form", "answer": "", "status": "needs_input", "type": "text", "required": True, "options": [], "evidence_ids": [], "note": "Подтвердите сумму и валюту."}]}
+                        drafts.append({**body, "status": "ready", "created_at": stamp, "result": answer})
+                        value = {"id": body["id"], "status": "queued"}
+                    else:
+                        selected = query.get("active", [drafts[-1]["id"] if drafts else ""])[0]
+                        history = [d if d["id"] == selected or query.get("compact") != ["true"] else
+                            {"id": d["id"], "mode": d["mode"], "question": d["question"][:180], "status": d["status"], "created_at": d["created_at"],
+                             "summary": True, "result": {"vacancy": d["result"].get("vacancy", {})}} for d in reversed(drafts)]
+                        value = {"drafts": history, "resumes": [{"id": resume_id, "filename": "Frontend.pdf", "variant": "frontend"}], "media_enabled": False, "notify_enabled": False}
+                elif path == "/api/backend/resumes":
+                    value = [{"id": resume_id, "filename": "Frontend.pdf", "variant": "frontend"}]
+                elif path in {"/api/backend/searches", "/api/backend/automation/applications"}:
+                    value = []
+                elif path == "/api/backend/notifications/status":
+                    value = {"telegram": False, "telegram_counts": {}, "last_error": None}
+                elif path == "/api/backend/automation/settings":
+                    value = {"enabled": False, "mode": "manual", "auto_apply": False, "browser_available": False}
+                else:
+                    errors.append("Unexpected request " + method + " " + path)
+                    route.fulfill(status=500, json={"detail": "Unexpected fixture request"}); return
+                route.fulfill(json=value)
+
+            page.route("**/api/backend/**", route_api)
+            page.route("**/api/telegram-top**", route_api)
+            page.route("**/api/telegram-assistant**", route_api)
+            page.route("https://telegram.org/**", lambda route: route.fulfill(body="", content_type="application/javascript"))
+            page.goto(base + ("/telegram" if mini else "/top"))
+            expect(page.get_by_role("group", name="Регион вакансий")).to_be_visible()
+            page.get_by_role("button", name="USA", exact=False).click()
+            expect(page.get_by_role("link", name="Frontend Engineer USA", exact=False)).to_be_visible()
+            expect(page.get_by_role("link", name="Frontend Engineer Europe", exact=False)).to_have_count(0)
+            page.get_by_role("link", name="Подготовить сообщение").click()
+            expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
+            assert len(posts) == 1, "one click must enqueue one durable draft"
+            page.get_by_role("button", name="Скопировать ответ 1", exact=True).click()
+            assert page.evaluate("navigator.clipboard.readText()") == "I built React components and forms."
+            expect(page.get_by_role("button", name="Скопировать ответ 2", exact=True)).to_be_disabled()
+            page.get_by_label("Ответ на вопрос 2", exact=True).fill("USD 90000 per year")
+            page.get_by_role("button", name="Скопировать ответ 2", exact=True).click()
+            assert page.evaluate("navigator.clipboard.readText()") == "USD 90000 per year"
+            page.get_by_role("button", name="Скопировать все ответы", exact=True).click()
+            assert "Describe a React project" in page.evaluate("navigator.clipboard.readText()")
+            assert "USD 90000 per year" in page.evaluate("navigator.clipboard.readText()")
+            page.get_by_text("Описание вакансии, использованное для ответов", exact=True).click()
+            expect(page.get_by_text("Important requirement near the end.", exact=False)).to_be_visible()
+            page.get_by_text("Описание вакансии, использованное для ответов", exact=True).click()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name + " overflow"
+            page.screenshot(path=str(output / f"vacancy-answers-{name}.png"), full_page=True)
+            page.get_by_role("button", name="Earlier recruiter message", exact=False).click()
+            expect(page.get_by_role("textbox", name="Текст для отправки", exact=True)).to_have_value("Earlier verified reply.")
+            page.get_by_role("button", name="Frontend Engineer USA", exact=False).click()
+            expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
+            assert len(posts) == 1, "switching compact history must not regenerate answers"
+            page.reload()
+            expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
+            assert len(posts) == 1, "reload must restore history without generating again"
+            checks.append(name)
+            context.close()
+        browser.close()
+    assert not errors, errors
+    print(json.dumps({"regions": True, "one_click": True, "per_question_copy": True, "copy_all": True, "manual_unknowns": True,
+        "reload_without_regeneration": True, "layouts": checks, "external_actions": 0, "browser_errors": errors}))
+
+
+if __name__ == "__main__":
+    main()

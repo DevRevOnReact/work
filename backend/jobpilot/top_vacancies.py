@@ -13,6 +13,7 @@ from .db import session
 from .http import authenticate
 from .models import Candidate, Resume, SavedSearch, TopVacancy, VacancyRecord, now
 from .vacancy_identity import canonical_url, identity, same_vacancy
+from .vacancy_regions import REGIONS, RegionFilter, listing_regions
 
 WINDOW_HOURS = 30 * 24
 MIN_SCORE = 65
@@ -193,16 +194,22 @@ def top_rows(db: Session, provider: str = "", *, favorites: bool = False, summar
 def top_vacancies(offset: int = Query(default=0, ge=0), limit: int = Query(default=20, ge=1, le=100),
                   provider: Literal["", "linkedin", "himalayas"] = "",
                   favorites: bool = False,
+                  region: RegionFilter = "",
                   db: Session = Depends(session)) -> dict[str, Any]:
     rows = top_rows(db, provider, favorites=favorites, summary=True)
+    regions = {row.id: listing_regions(row.data) for row in rows}
+    counts = {key: sum(key in regions[row.id] for row in rows) for key in REGIONS}
+    all_count = len(rows)
+    if region:
+        rows = [row for row in rows if region in regions[row.id]]
     fields = ("company", "title", "location", "salary", "provider", "canonical_url", "published_at", "publication_label",
               "publication_kind", "application_url", "expires_at", "eligibility", "review_status", "explanation",
               "score_min", "score_max", "category", "pool", "verified_at", "verification_status", "updated_at",
               "discovered_at", "vacancy_id", "search_id", "resume_id")
-    return {"window_hours": WINDOW_HOURS, "min_score": MIN_SCORE, "total": len(rows),
+    return {"window_hours": WINDOW_HOURS, "min_score": MIN_SCORE, "total": len(rows), "region_counts": counts, "all_count": all_count,
             "items": [{**{key: row.data.get(key) for key in fields}, "id": row.id, "score": row.score,
                        "resume_filename": row.resume_filename, "search_name": row.search_name,
-                       "favorite": row.favorite}
+                       "favorite": row.favorite, "regions": regions[row.id]}
                       for row in rows[offset:offset + limit]]}
 
 

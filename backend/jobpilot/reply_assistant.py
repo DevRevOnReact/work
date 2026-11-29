@@ -12,7 +12,7 @@ from .answers import AVAILABILITY, COMPENSATION, LEGAL, normalize
 from .config import settings
 from .domain import JobInput, Profile
 from .evidence import source_facts, unsupported_claims
-from .models import Candidate
+from .models import Candidate, Resume
 from .tailoring import resume_contexts, select_resume
 
 
@@ -25,6 +25,9 @@ class DraftInput(BaseModel):
     language: Literal["auto", "ru", "en"] = "en"
     resume_id: UUID | None = None
     notify: bool = False
+    mode: Literal["reply", "application"] = "reply"
+    vacancy_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    vacancy_url: str = Field(default="", max_length=2000)
 
 
 ReplyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=900)]
@@ -68,14 +71,12 @@ def role_variant(text: str) -> str | None:
     return None
 
 
-def prepare(db: Session, request: DraftInput) -> dict:
+def choose_resume(db: Session, request: DraftInput, context: str) -> tuple[Resume, Profile, str]:
     candidate = db.get(Candidate, 1)
     profile = Profile.model_validate(candidate.facts if candidate else {})
     contexts = resume_contexts(db, profile)
     if not contexts:
         raise AssistantError("Загрузите читаемое резюме в разделе «Резюме и профиль».")
-    question = request.question
-    context = "\n".join(filter(None, [request.vacancy, question]))
     if request.resume_id:
         chosen = next((c for c in contexts if c[0].id == str(request.resume_id)), None)
         if not chosen:
@@ -90,6 +91,16 @@ def prepare(db: Session, request: DraftInput) -> dict:
         resume, selected = select_resume(db, vacancy, profile, contexts=matching or contexts)
         reason = ("Специализация загруженного резюме совпадает с темой запроса." if matching
                   else "Выбрано по оценке соответствия текста вакансии и опыта.")
+    return resume, selected, reason
+
+
+def prepare(db: Session, request: DraftInput, listing_info: dict | None = None) -> dict:
+    if request.mode == "application":
+        from .application_assistant import prepare_application
+        return prepare_application(db, request, listing_info)
+    question = request.question
+    context = "\n".join(filter(None, [request.vacancy, question]))
+    resume, selected, reason = choose_resume(db, request, context)
     facts = source_facts(selected, context)
     policy = ""
     if LEGAL.search(question):
@@ -108,6 +119,9 @@ def prepare(db: Session, request: DraftInput) -> dict:
 
 
 def generate(request: DraftInput, context: dict) -> dict:
+    if request.mode == "application":
+        from .application_assistant import generate_application
+        return generate_application(request, context)
     base = settings().assistant_model_url
     if not base:
         raise AssistantError("Серверная модель помощника ещё не настроена.")

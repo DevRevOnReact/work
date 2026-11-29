@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import session
 from .top_vacancies import FavoriteInput, set_favorite, top_vacancies
+from .vacancy_regions import RegionFilter
 
 router = APIRouter()
 
@@ -37,8 +38,8 @@ def authenticate_telegram(init_data: str = Header(default="", alias="X-Telegram-
 
 @router.get("/telegram-mini/top-vacancies", dependencies=[Depends(authenticate_telegram)])
 def mini_top(db: Annotated[Session, Depends(session)], offset: int = Query(default=0, ge=0),
-             limit: int = Query(default=20, ge=1, le=100), favorites: bool = False) -> dict[str, Any]:
-    return top_vacancies(offset=offset, limit=limit, provider="", favorites=favorites, db=db)
+             limit: int = Query(default=20, ge=1, le=100), favorites: bool = False, region: RegionFilter = "") -> dict[str, Any]:
+    return top_vacancies(offset=offset, limit=limit, provider="", favorites=favorites, region=region, db=db)
 
 
 @router.put("/telegram-mini/top-vacancies/{vacancy_id}/favorite", dependencies=[Depends(authenticate_telegram)])

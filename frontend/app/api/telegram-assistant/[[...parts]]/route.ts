@@ -8,6 +8,13 @@ const sendFile = new RegExp("^" + uuid + "/document$");
 async function forward(req: NextRequest, context: { params: Promise<{parts?: string[]}> }) {
   const path = ((await context.params).parts || []).join("/");
   const media = path === "media/audio" || path === "media/image";
+  const params = new URLSearchParams();
+  if (!path && req.method === "GET") {
+    const active = req.nextUrl.searchParams.get("active");
+    if (active && !draft.test(active)) return new Response(null, {status: 400});
+    if (req.nextUrl.searchParams.get("compact") === "true") params.set("compact", "true");
+    if (active) params.set("active", active);
+  }
   const allowed = (!path && ["GET", "POST"].includes(req.method))
     || (req.method === "DELETE" && draft.test(path))
     || (req.method === "POST" && (media || sendFile.test(path)));
@@ -33,7 +40,7 @@ async function forward(req: NextRequest, context: { params: Promise<{parts?: str
       headers.set("Content-Type", media ? "application/octet-stream" : "application/json");
     }
     const api = process.env.API_INTERNAL_URL || "http://127.0.0.1:8000";
-    const res = await fetch(api + "/telegram-mini/assistant" + (path ? "/" + path : ""), {
+    const res = await fetch(api + "/telegram-mini/assistant" + (path ? "/" + path : "") + (params.size ? "?" + params.toString() : ""), {
       method: req.method, headers, body: chunks.length ? new Blob(chunks) : undefined,
       signal: AbortSignal.timeout(media ? 130000 : 45000), cache: "no-store", redirect: "error",
     });
