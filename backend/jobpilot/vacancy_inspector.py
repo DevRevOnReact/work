@@ -125,6 +125,34 @@ def public_application_url(job: JobInput) -> str | None:
     return None
 
 
+def greenhouse_api_url(job: JobInput) -> str | None:
+    board, identifier = "", ""
+    api_host = "boards-api.greenhouse.io"
+    if job.provider == "greenhouse" and re.fullmatch(r"[\w-]{1,120}:\d{1,20}", job.external_id):
+        board, identifier = job.external_id.split(":", 1)
+    for value in (job.application_url, job.canonical_url):
+        try:
+            parsed = urlsplit(value)
+            if (parsed.scheme != "https" or parsed.hostname not in ATS_HOSTS["greenhouse"]
+                    or parsed.username or parsed.password or parsed.port not in {None, 443}):
+                continue
+            match = re.fullmatch(r"/([\w-]{1,120})/jobs/(\d{1,20})/?", parsed.path)
+            if match:
+                board, identifier = match.groups()
+            elif parsed.path == "/embed/job_app":
+                query = parse_qs(parsed.query)
+                board, identifier = query.get("for", [""])[0], query.get("token", [""])[0]
+            if parsed.hostname in {"boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io"}:
+                api_host = "boards-api.eu.greenhouse.io"
+            if board and identifier:
+                break
+        except ValueError:
+            continue
+    if re.fullmatch(r"[\w-]{1,120}", board) and re.fullmatch(r"\d{1,20}", identifier):
+        return f"https://{api_host}/v1/boards/{board}/jobs/{identifier}?questions=true"
+    return None
+
+
 def readonly_request(url: str, method: str, body: str | None, page_host: str) -> bool:
     """Known public read queries are allowed; mutations, uploads and unknown writes are denied."""
     try:
@@ -188,9 +216,8 @@ async def inspect_public_form(url: str) -> list[dict[str, Any]]:
 def inspect_listing(job: JobInput) -> dict[str, Any]:
     output: dict[str, Any] = {"questions": text_questions(job.description), "status": "description_only", "source_url": job.canonical_url,
         "note": "Вопросы анкеты не подтверждены. Можно добавить их текстом ниже; подготовлено сообщение по сохранённой вакансии."}
-    if job.provider == "greenhouse" and re.fullmatch(r"[\w-]{1,120}:\d{1,20}", job.external_id):
-        board, identifier = job.external_id.split(":", 1)
-        url = f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{identifier}?questions=true"
+    if url := greenhouse_api_url(job):
+        identifier = urlsplit(url).path.rsplit("/", 1)[-1]
         try:
             deadline = monotonic() + 25
             with httpx.Client(timeout=15, follow_redirects=False, trust_env=False) as client:

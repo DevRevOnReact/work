@@ -15,7 +15,7 @@ from jobpilot.domain import Profile
 from jobpilot.models import Candidate, ReplyDraft
 from jobpilot.reply_assistant import AssistantError, DraftInput
 from jobpilot.searches import make_results
-from jobpilot.vacancy_inspector import greenhouse_questions, html_questions, inspect_listing, question, readonly_request, text_questions
+from jobpilot.vacancy_inspector import greenhouse_api_url, greenhouse_questions, html_questions, inspect_listing, question, readonly_request, text_questions
 from test_assessment_pipeline import install
 from test_matching_v3 import job
 
@@ -150,6 +150,13 @@ def test_source_reader_is_bounded_and_only_accepts_the_same_job_id(monkeypatch):
     assert calls[0].method == "GET" and calls[0].url.host == "boards-api.greenhouse.io"
     fixture["id"] = 999
     assert inspect_listing(listing)["status"] == "unavailable"
+
+
+def test_aggregator_links_resolve_to_the_same_fixed_primary_question_api():
+    listing = job().model_copy(update={"provider": "himalayas", "application_url": "https://job-boards.greenhouse.io/example/jobs/123"})
+    assert greenhouse_api_url(listing) == "https://boards-api.greenhouse.io/v1/boards/example/jobs/123?questions=true"
+    assert greenhouse_api_url(listing.model_copy(update={"application_url": "https://boards.eu.greenhouse.io/example/jobs/123"})) == "https://boards-api.eu.greenhouse.io/v1/boards/example/jobs/123?questions=true"
+    assert greenhouse_api_url(listing.model_copy(update={"application_url": "https://evil.example/example/jobs/123"})) is None
 
 
 def test_model_cannot_attach_answers_to_different_or_duplicate_question_ids(db, monkeypatch):
