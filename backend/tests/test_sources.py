@@ -135,3 +135,14 @@ async def test_arbeitnow_uses_fixed_host_and_bounded_pages():
     assert all(req.url.host == "www.arbeitnow.com" for req in calls)
     assert jobs[0].location == "Remote · Berlin"
     assert jobs[0].published_at is not None
+
+
+async def test_repeated_primary_feed_page_is_incomplete_and_cannot_prove_closure():
+    payload = [{"id": str(i), "applyUrl": f"https://jobs.lever.co/acme/{i}/apply", "text": "Engineer",
+        "descriptionPlain": "React", "categories": {"location": "Worldwide"}, "workplaceType": "remote"} for i in range(100)]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload))) as client:
+        source = LeverSource(client)
+        jobs = await source.fetch("acme", "Acme")
+    assert len(jobs) == 100 and source.diagnostics["pages"] == 2
+    assert not source.diagnostics["complete"]
+    assert source.diagnostics["stops"][-1]["reason"] == "repeated_page"

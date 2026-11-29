@@ -137,6 +137,7 @@ class LeverSource(PublicFeed):
             self.diagnostics["pages"] += 1
             ids = {str(j["id"]) for j in data}
             if ids and ids <= seen:
+                self.diagnostics["complete"] = False
                 self.diagnostics["stops"].append({"reason": "repeated_page"})
                 return output
             seen.update(ids)
@@ -213,6 +214,8 @@ class ArbeitnowSource(PublicFeed):
             self.diagnostics["pages"] += 1
             ids = {j["slug"] for j in data["data"]}
             if not ids or ids <= seen:
+                if ids:
+                    self.diagnostics["complete"] = False
                 self.diagnostics["stops"].append({"reason": "exhausted" if not ids else "repeated_page"})
                 break
             seen.update(ids)
@@ -291,6 +294,8 @@ class HimalayasSource(PublicFeed):
                     ids = {job["guid"] for job in batch}
                     reason = "exhausted" if not ids else "repeated_page" if ids <= seen[index] else ""
                     if reason:
+                        if reason == "repeated_page":
+                            self.diagnostics["complete"] = False
                         self.diagnostics["stops"].append({**row, "page": page, "reason": reason})
                         continue
                     seen[index].update(ids)
