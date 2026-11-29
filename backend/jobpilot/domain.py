@@ -22,6 +22,7 @@ class Profile(BaseModel):
     portfolio: str = ""
     linkedin: str | None = None
     github: str | None = None
+    resume_links: list[dict[str, str]] = Field(default_factory=list, max_length=100)
     skills: list[str] = Field(default_factory=list)
     domains: list[str] = Field(default_factory=list)
     employment: list[dict[str, Any]] = Field(default_factory=list)

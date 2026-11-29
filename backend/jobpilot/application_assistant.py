@@ -17,6 +17,7 @@ from .domain import SKILL_ALIASES, JobInput, Profile, _detected
 from .evidence import rank_passages, source_facts, tokens, unsupported_claims
 from .models import Answer, Candidate, SavedSearch, TopVacancy, VacancyRecord
 from .reply_assistant import AssistantError, DraftInput, ReplyText, choose_resume
+from .resume_links import link_answer, link_facts
 from .task_rules import task_set
 from .vacancy_identity import canonical_url
 from .vacancy_inspector import inspect_listing, question, unique_questions
@@ -70,6 +71,10 @@ def resolve_listing(db: Session, request: DraftInput) -> JobInput:
 
 def static_answer(field: dict, profile: Profile, approved: dict[str, str]) -> tuple[str | None, list[str], str]:
     q = normalize(field["question"])
+    if profile.active_resume_id or profile.resume_links:
+        direct_link = link_answer(field["question"], profile.resume_links, multiple=field["type"] not in {"url", "input_url"})
+        if direct_link is not None:
+            return direct_link["answer"], direct_link["evidence"], direct_link["note"]
     if q in approved:
         answer = approved[q]
         if re.search("[А-Яа-яЁё]", answer):
@@ -157,6 +162,7 @@ def prepare_application(db: Session, request: DraftInput, info: dict | None = No
     approved.update({normalize(k): v for k, v in profile.legal_answers.items() if v})
     cards = []
     facts = source_facts(evidence_profile, job.description, limit=6)
+    facts.update(link_facts(profile.resume_links))
     cards.append({**question("Opening message", source="draft"), "answer": "", "status": "queued",
                   "evidence_ids": [], "note": "Короткое первое сообщение по вакансии; это не вопрос работодателя."})
     for field in fields:

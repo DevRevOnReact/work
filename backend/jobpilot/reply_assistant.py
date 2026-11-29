@@ -13,6 +13,7 @@ from .config import settings
 from .domain import JobInput, Profile
 from .evidence import source_facts, unsupported_claims
 from .models import Candidate, Resume
+from .resume_links import link_answer, link_facts
 from .tailoring import resume_contexts, select_resume
 
 
@@ -102,6 +103,14 @@ def prepare(db: Session, request: DraftInput, listing_info: dict | None = None) 
     context = "\n".join(filter(None, [request.vacancy, question]))
     resume, selected, reason = choose_resume(db, request, context)
     facts = source_facts(selected, context)
+    contact_facts = link_facts(selected.resume_links)
+    direct_link = link_answer(question, selected.resume_links)
+    if direct_link is not None and not direct_link["answer"]:
+        raise AssistantError(direct_link["note"])
+    allowed_links = set(direct_link["evidence"]) if direct_link else {
+        f"resume.link.{i}" for i, row in enumerate(selected.resume_links)
+        if row["kind"] in {"linkedin", "github", "portfolio"} and len(contact_facts[f"resume.link.{i}"]) <= 500}
+    facts.update({key: value for key, value in contact_facts.items() if key in allowed_links})
     policy = ""
     if LEGAL.search(question):
         answer = next((v for k, v in selected.legal_answers.items() if normalize(k) == normalize(question)), "")
@@ -115,7 +124,7 @@ def prepare(db: Session, request: DraftInput, listing_info: dict | None = None) 
         if normalize(question) in {"notice period", "срок выхода на работу", "when can you start"}:
             policy = selected.notice_period or policy
     return {"resume": {"id": resume.id, "filename": resume.filename, "variant": resume.variant, "reason": reason},
-            "facts": facts, "policy": policy}
+            "facts": facts, "policy": policy, "link_answer": direct_link}
 
 
 def generate(request: DraftInput, context: dict) -> dict:
@@ -125,6 +134,10 @@ def generate(request: DraftInput, context: dict) -> dict:
     base = settings().assistant_model_url
     if not base:
         raise AssistantError("Серверная модель помощника ещё не настроена.")
+    if direct_link := context.get("link_answer"):
+        return {"resume": context["resume"], "variants": {"professional": direct_link["answer"]},
+                "facts": context["facts"], "evidence_ids": direct_link["evidence"],
+                "grounding_status": "source_based", "note": direct_link["note"]}
     # For declarations the application controls the answer itself, including when the model is offline.
     if policy := context["policy"]:
         if re.search("[А-Яа-яЁё]", policy):

@@ -5,6 +5,7 @@ from collections import Counter
 
 from .domain import Profile
 from .resumes import SKILLS, _recognized
+from .resume_links import URL, safe_url
 
 STOP = {"a", "an", "the", "and", "or", "of", "to", "in", "for", "with", "on", "at", "from", "as", "is", "are", "your", "you", "our", "we", "my", "me", "i", "have", "has", "how", "what", "tell", "about", "experience", "years"}
 
@@ -66,6 +67,9 @@ def unsupported_claims(reply: str, facts: dict[str, str], fact_ids: list[str]) -
     known = set(re.findall(r"(?<!\w)\d+(?:[.,]\d+)?%?", cited))
     technologies = set(_recognized(claims, SKILLS)) - set(_recognized(cited, SKILLS))
     missing = (numbers - known) | technologies
+    known_links = {safe_url(match.group(), from_text=True) for match in URL.finditer(cited)}
+    if any(safe_url(match.group(), from_text=True) not in known_links for match in URL.finditer(reply)):
+        missing.add("unverified resume link")
     for sentence in re.split(r"(?<=[.!?])\s+", claims):
         durations = re.findall(r"\b(\d+(?:\.\d+)?)\s+years?\b", sentence, re.IGNORECASE)
         for skill in _recognized(sentence, SKILLS):

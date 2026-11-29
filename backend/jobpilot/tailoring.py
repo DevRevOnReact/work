@@ -27,8 +27,8 @@ def _job_input(job: Job | JobInput) -> JobInput:
 def resume_contexts(db: Session, profile: Profile) -> list[tuple[Resume, Profile]]:
     """Read and verify each upload once for a batch of vacancy evaluations."""
     shared = (
-        "full_name", "email", "phone", "location", "search_locations", "portfolio",
-        "linkedin", "github", "work_authorization", "relocation", "salary_expectation",
+        "full_name", "email", "phone", "location", "search_locations",
+        "work_authorization", "relocation", "salary_expectation",
         "notice_period", "legal_answers",
         "preferred_work_mode", "preferred_engagement",
     )

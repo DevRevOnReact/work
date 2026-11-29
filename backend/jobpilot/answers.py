@@ -9,6 +9,7 @@ import httpx
 
 from .config import settings
 from .domain import SKILL_ALIASES, Profile, _contains
+from .resume_links import link_answer
 
 
 class NeedsAttention(Exception):
@@ -141,6 +142,12 @@ class AnswerEngine:
         q = normalize(question)
         p = self.profile
         russian = _required_russian(question)
+        if p.active_resume_id or p.resume_links:
+            direct_link = link_answer(question, p.resume_links)
+            if direct_link is not None:
+                if not direct_link["answer"]:
+                    raise NeedsAttention(direct_link["note"])
+                return {"question": question, "answer": direct_link["answer"], "evidence": direct_link["evidence"]}
         if q in self.approved:
             return {"question": question, "answer": self.approved[q], "evidence": [f"approved.{q}"]}
         legal = {

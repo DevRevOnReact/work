@@ -14,18 +14,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Application, Candidate, Job, Resume
+from .resume_links import collect_links, contact_links
 from .services import audit, rescore, scoring_context
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_TEXT_CHARS = 1_000_000
-PARSER_VERSION = 4
+PARSER_VERSION = 5
 MEDIA_TYPES = {
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".txt": "text/plain",
 }
 PROVENANCE_FIELDS = {
-    "resumes", "active_resume_id", "resume_text", "resume_filename", "resume_parse_warnings", "evidence"
+    "resumes", "active_resume_id", "resume_text", "resume_filename", "resume_parse_warnings", "evidence", "resume_links"
 }
 
 # These are recognition terms, never default candidate skills.
@@ -102,7 +103,8 @@ def refresh_resume_records(db: Session) -> int:
                               "sha256": resume.sha256, "parser_version": PARSER_VERSION}
         if resume.id == candidate.facts.get("active_resume_id"):
             active = {key: parsed.facts[key] for key in (
-                "skills", "domains", "years_experience", "employment", "projects", "education", "languages")}
+                "skills", "domains", "years_experience", "employment", "projects", "education", "languages",
+                "linkedin", "github", "portfolio", "resume_links")}
             active.update(resume_text=parsed.text, resume_parse_warnings=parsed.warnings)
         changed += 1
     if changed:
@@ -271,6 +273,7 @@ def parse_resume(content: bytes, filename: str) -> ParsedResume:
         raise ResumeParseError("Загрузите резюме в формате PDF, DOCX или TXT")
     if not content or len(content) > MAX_UPLOAD_BYTES:
         raise ResumeParseError("Загрузите непустое резюме размером не более 10 МБ")
+    embedded: list[dict[str, str]] = []
     try:
         if suffix == ".pdf":
             if not content.startswith(b"%PDF-") or b"%%EOF" not in content[-2048:]:
@@ -286,7 +289,27 @@ def parse_resume(content: bytes, filename: str) -> ParsedResume:
                 stream = page.get_contents()
                 if stream is not None and len(stream.get_data()) > 20 * 1024 * 1024:
                     raise ResumeParseError("Содержимое страницы PDF слишком велико")
-                part = page.extract_text() or ""
+                runs: list[tuple[str, float, float]] = []
+                def visit(value: str, cm: list[float], tm: list[float], font: dict | None, size: float) -> None:
+                    if value.strip() and len(runs) < 10000:
+                        runs.append((value.strip()[:200], tm[4] * cm[0] + tm[5] * cm[2] + cm[4],
+                                     tm[4] * cm[1] + tm[5] * cm[3] + cm[5]))
+                part = page.extract_text(visitor_text=visit) or ""
+                for ref in list(page.get("/Annots", []))[:1000]:
+                    obj = ref.get_object()
+                    if obj.get("/Subtype") != "/Link":
+                        continue
+                    action = obj.get("/A", {})
+                    action = action.get_object() if hasattr(action, "get_object") else action
+                    if action.get("/S") != "/URI" or not isinstance(action.get("/URI"), str):
+                        continue
+                    label = str(obj.get("/Contents", ""))[:200]
+                    rect = obj.get("/Rect", [])
+                    if len(rect) == 4:
+                        labels = [value for value, x, y in runs if float(rect[0]) - 2 <= x <= float(rect[2]) + 2
+                                  and float(rect[1]) - 2 <= y <= float(rect[3]) + 2]
+                        label = " ".join(labels)[:200] or label
+                    embedded.append({"url": str(action["/URI"]), "label": label, "source": "pdf_hyperlink"})
                 total += len(part)
                 if total > MAX_TEXT_CHARS:
                     raise ResumeParseError("Текст резюме слишком велик")
@@ -309,7 +332,27 @@ def parse_resume(content: bytes, filename: str) -> ParsedResume:
                     if b"<!DOCTYPE" in xml.upper() or b"<!ENTITY" in xml.upper():
                         raise ResumeParseError("DOCX содержит неподдерживаемые XML-объявления")
                     root = ElementTree.fromstring(xml)
+                    relation_name = "word/_rels/" + Path(name).name + ".rels"
+                    relations = {}
+                    if relation_name in archive.namelist():
+                        relation_xml = archive.read(relation_name)
+                        if b"<!DOCTYPE" in relation_xml.upper() or b"<!ENTITY" in relation_xml.upper():
+                            raise ResumeParseError("DOCX содержит неподдерживаемые XML-объявления")
+                        relations = {r.get("Id"): r.get("Target", "") for r in ElementTree.fromstring(relation_xml)
+                                     if r.get("TargetMode") == "External" and r.get("Type", "").endswith("/hyperlink")}
+                    for hyperlink in root.iter(ns + "hyperlink"):
+                        target = relations.get(hyperlink.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"))
+                        if target:
+                            embedded.append({"url": target, "label": "".join(n.text or "" for n in hyperlink.iter(ns + "t")),
+                                             "source": "docx_hyperlink"})
                     for paragraph in root.iter(ns + "p"):
+                        instructions = ["".join(n.text or "" for n in paragraph.iter(ns + "instrText"))]
+                        instructions += [n.get(ns + "instr", "") for n in paragraph.iter(ns + "fldSimple")]
+                        for instruction in instructions:
+                            target_match = re.search(r'\bHYPERLINK\s+(?:"([^"]+)"|(\S+))', instruction, re.I)
+                            if target_match:
+                                embedded.append({"url": target_match.group(1) or target_match.group(2),
+                                    "label": "".join(n.text or "" for n in paragraph.iter(ns + "t")), "source": "docx_hyperlink"})
                         paragraphs.append("".join(
                             element.text or "" if element.tag == ns + "t" else
                             "\t" if element.tag == ns + "tab" else
@@ -335,6 +378,8 @@ def parse_resume(content: bytes, filename: str) -> ParsedResume:
     if not text or not any(c.isalnum() for c in text):
         raise ValueError("Читаемый текст не найден. Распознайте сканированный PDF (OCR) перед загрузкой")
     facts, warnings = extract_facts(text)
+    links = collect_links(text, embedded)
+    facts.update(contact_links(links), resume_links=links)
     from .candidate_evidence import extract_evidence
     facts["evidence"] = extract_evidence(text, filename)
     return ParsedResume(text, facts, warnings)
