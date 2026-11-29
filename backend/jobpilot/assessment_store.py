@@ -31,7 +31,8 @@ def save_assessments(db: Session, search: SavedSearch, rows: list[tuple[JobInput
     previous = {}
     ids = list(unique)
     for start in range(0, len(ids), 300):
-        previous.update({row.id: row for row in db.scalars(select(VacancyRecord).where(VacancyRecord.id.in_(ids[start:start + 300])))})
+        previous.update({row.id: row for row in db.scalars(select(VacancyRecord).where(VacancyRecord.id.in_(ids[start:start + 300]))
+                                                          .execution_options(populate_existing=True))})
     records, assessments = [], []
     meaningful = ("title", "company", "location", "description", "salary", "expires_at", "remote_countries", "remote_timezone_offsets", "application_url", "canonical_url")
     def lifecycle(data: dict[str, Any]) -> str:
@@ -45,10 +46,15 @@ def save_assessments(db: Session, search: SavedSearch, rows: list[tuple[JobInput
         old = previous.get(key)
         if old and old.content_hash != digest:
             result["source_update"] = digest
+            data["_meaningful_revision"] = digest
             changes = {field: {"before": old.data.get(field), "after": data.get(field)} for field in meaningful if old.data.get(field) != data.get(field)}
             if lifecycle(old.data) != lifecycle(data):
                 changes["lifecycle_state"] = {"before": lifecycle(old.data), "after": lifecycle(data)}
             db.add(Audit(kind="vacancy_updated", detail={"vacancy_id": key, "changes": changes}))
+        elif old and old.data.get("_meaningful_revision") == digest:
+            # A later resume in the same cycle must retain the shared source update.
+            data["_meaningful_revision"] = digest
+            result["source_update"] = digest
         records.append({"id": key, "data": data, "content_hash": digest,
                         "first_seen": old.first_seen if old else job.discovered_at or stamp, "last_seen": stamp})
         assessments.append({"search_id": search.id, "vacancy_id": key, "resume_id": search.resume_id,

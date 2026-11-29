@@ -94,6 +94,12 @@ def test_meaningful_source_updates_preserve_discovery_time_and_history(db):
     assert record.first_seen == discovered and results[0]["explanation"]["source_update"]
     audit = db.scalar(select(Audit).where(Audit.kind == "vacancy_updated"))
     assert audit.detail["changes"]["salary"] == {"before": None, "after": "USD 90k-100k/year"}
+    another = SavedSearch(name="Another direction", resume_id=search.resume_id, filters={"direction": "frontend"})
+    db.add(another); db.flush()
+    repeated, _ = make_results(db, another, [revised], persist=True)
+    db.commit()
+    assert repeated[0]["explanation"]["source_update"] == results[0]["explanation"]["source_update"]
+    assert len(list(db.scalars(select(Audit).where(Audit.kind == "vacancy_updated")))) == 1
 
 
 def test_search_policy_validates_budgets_and_round_trips(db):
