@@ -82,7 +82,7 @@ def test_pg_migrations_audit_and_concurrent_claim(monkeypatch):
         from jobpilot.models import ResumeFile, SavedSearch
         prepare = runpy.run_path(str(Path(__file__).resolve().parents[2] /
                                      "scripts/prepare_search_profile_update.py"))["prepare"]
-        content = pdf_bytes()
+        content = pdf_bytes("Jane Doe\nSenior Frontend Engineer\nReact TypeScript\n5 years of experience")
         statements = prepare(content, "replacement.pdf", "f" * 64, ["Serbia", "Georgia"])
         for _ in range(2):
             with engine.begin() as connection:
@@ -100,6 +100,9 @@ def test_pg_migrations_audit_and_concurrent_claim(monkeypatch):
             from jobpilot.models import now
             posting = {**vacancy().model_dump(mode="json"), "score": 90, "eligibility": "eligible",
                        "published_at": now().isoformat(), "description": "Large public description " * 1000}
+            from jobpilot.domain import Profile
+            from jobpilot.title_match import match_title
+            posting["explanation"] = {"title_match": match_title(posting["title"], Profile.model_validate(db.get(Candidate, 1).facts))}
             save_top_vacancies(db, db.scalar(select(SavedSearch)), [posting])
             db.commit()
             projected = top_rows(db, summary=True)
