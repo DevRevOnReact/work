@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session
 from .answers import AVAILABILITY, COMPENSATION, LEGAL, normalize
 from .config import settings
 from .domain import JobInput, Profile
-from .evidence import source_facts, unsupported_claims
+from .evidence import source_facts
+from .reply_grounding import answer_mode, grounding_errors
+from .assistant_model import model_options
 from .models import Candidate, Resume
 from .resume_links import link_answer, link_facts
 from .tailoring import resume_contexts, select_resume
@@ -160,7 +162,9 @@ def generate(request: DraftInput, context: dict) -> dict:
         "Never transfer a vacancy requirement into the candidate's experience. A skill listing proves familiarity, "
         "not years of commercial use, leadership or achievements. Translate quoted evidence into English faithfully. "
         "Do not infer the recruiter's priorities from resume facts. "
-        "If facts do not answer the question, ask for clarification without making a claim."
+        "Use the actual vacancy tasks and priorities to explain fit and propose a useful solution. "
+        "For approach questions, professional technical knowledge may go beyond the CV: describe what you WOULD do, not invented past experience. "
+        "If a requested personal fact is missing, ask for clarification. For technical approach questions, propose a specific solution using professional knowledge."
     )
     payload = {"question": request.question, "vacancy": request.vacancy, "owner_instruction": request.instruction,
                "language": "en", "verified_resume_facts": context["facts"]}
@@ -170,7 +174,7 @@ def generate(request: DraftInput, context: dict) -> dict:
         schema["properties"]["fact_ids"]["items"]["enum"] = list(context["facts"])
     try:
         response = httpx.post(base.rstrip("/") + "/api/chat", timeout=httpx.Timeout(160, connect=5),
-            json={"model": "gemma3:4b", "stream": False, "format": schema,
+            json={**model_options(), "stream": False, "format": schema,
                   "messages": [{"role": "system", "content": system},
                                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
                   "options": {"num_ctx": 8192, "num_predict": 512, "num_thread": 3, "temperature": 0.45},
@@ -180,9 +184,7 @@ def generate(request: DraftInput, context: dict) -> dict:
         if raw.get("done_reason") == "length":
             return source_fallback(context)
         answer = SuggestedReply.model_validate_json(raw["message"]["content"])
-        if (re.search("[А-Яа-яЁё]", answer.reply)
-                or any(key not in context["facts"] for key in answer.fact_ids)
-                or unsupported_claims(answer.reply, context["facts"], answer.fact_ids)):
+        if grounding_errors(answer.reply, context["facts"], answer.fact_ids, answer_mode(request.question)):
             return source_fallback(context)
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         raise AssistantError("Модель не подготовила ответ. Попробуйте ещё раз.") from exc

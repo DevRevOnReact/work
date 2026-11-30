@@ -13,6 +13,7 @@ async function forward(req: NextRequest, context: { params: Promise<{parts?: str
     const active = req.nextUrl.searchParams.get("active");
     if (active && !draft.test(active)) return new Response(null, {status: 400});
     if (req.nextUrl.searchParams.get("compact") === "true") params.set("compact", "true");
+    if (req.nextUrl.searchParams.get("current_only") === "true") params.set("current_only", "true");
     if (active) params.set("active", active);
   }
   const allowed = (!path && ["GET", "POST"].includes(req.method))

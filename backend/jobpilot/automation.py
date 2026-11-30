@@ -78,6 +78,9 @@ def notify(db: Session, app: Application, job: Job, message: str) -> None:
     from .notifications import channels
     if "telegram" not in channels():
         return
+    from .title_match import notification_allowed
+    if not notification_allowed({**job_input(job).model_dump(mode="json"), "score": job.score, "explanation": job.explanation}):
+        return
     from .vacancy_review import is_rejected
     if is_rejected(db, job_input(job).model_dump(mode="json")):
         return

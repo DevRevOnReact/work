@@ -79,7 +79,7 @@ def bot_request(db: Session, message: dict, update_id: int) -> str:
         enqueue(db, request, "bot", attachment)
     except AssistantError as exc:
         return str(exc)
-    return "Готовлю ответ. Он появится здесь и в истории помощника."
+    return "Готовлю ответ. Он появится здесь и в помощнике."
 
 
 def clean_expired(db: Session) -> None:
@@ -139,12 +139,7 @@ def process_one() -> bool:
         with SessionLocal() as db:
             context = prepare(db, request, listing_info) if listing_info is not None else prepare(db, request)
             key = reuse_key(request, context)
-            previous = db.scalar(select(ReplyDraft.result).where(
-                ReplyDraft.status == "ready", ReplyDraft.created_at >= now() - timedelta(minutes=10),
-                ReplyDraft.request["reuse_key"].as_string() == key).limit(1))
-        if previous is not None:
-            result = previous
-        elif request.mode == "application":
+        if request.mode == "application":
             from .application_assistant import generate_application
             def save_progress(partial: dict) -> None:
                 with SessionLocal.begin() as progress_db:

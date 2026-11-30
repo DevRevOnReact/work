@@ -27,7 +27,6 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
   const [autoSource, setAutoSource] = useState<VacancySource | null>(null);
   const initialized = useRef(false);
   const autoStarted = useRef("");
-  const historyToLoad = useRef("");
   const [instruction, setInstruction] = useState("");
   const [language, setLanguage] = useState("en");
   const [resume, setResume] = useState("");
@@ -36,7 +35,6 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState("");
   const [revision, setRevision] = useState(0);
   const [edited, setEdited] = useState<{key:string; text:string} | null>(null);
   const retry = useRef({signature:"", id:""});
@@ -118,10 +116,10 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
     async function refresh() {
       try {
         const detail = /^[a-f0-9-]{36}$/.test(active) ? `&active=${encodeURIComponent(active)}` : "";
-        const next = await request("?compact=true" + detail, {signal:controller.signal});
+        const next = await request("?current_only=true" + detail, {signal:controller.signal});
         if (!controller.signal.aborted) setData(next);
       } catch (e) {
-        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "История недоступна.");
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Не удалось загрузить текущую подготовку.");
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(refresh, pending ? 2200 : 12000);
       }
@@ -129,12 +127,6 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
     void refresh();
     return () => {controller.abort(); clearTimeout(timer);};
   }, [request, pending, revision, active]);
-
-  useEffect(() => {
-    if (selected && !selected.summary && historyToLoad.current === selected.id) {
-      historyToLoad.current = ""; loadDraft(selected);
-    }
-  }, [selected]);
 
   async function act(fn: () => Promise<void>) {
     setBusy(true); setError(""); setFeedback("");
@@ -153,7 +145,7 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
       body: JSON.stringify({...body, id:retry.current.id})});
     retry.current.signature = "";
     setActive(result.id); setEdited(null); setRevision(n => n+1);
-    setFeedback("Запрос принят. Ответ появится в истории, даже если закрыть страницу.");
+    setFeedback("Запрос принят. Ответ появится здесь, даже если закрыть страницу.");
   }
 
   async function regenerate(draft: Draft) {
@@ -162,7 +154,7 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
       vacancy_id: draft.vacancy_id || null, vacancy_url: draft.vacancy_url || "", notify: false};
     const result = await request("", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
     setActive(result.id); setRevision(n => n + 1);
-    setFeedback("Ответы готовятся заново по актуальному резюме и вакансии. Предыдущая подготовка сохранена в истории.");
+    setFeedback("Ответы готовятся заново по актуальному резюме и вакансии.");
   }
 
   function loadDraft(draft: Draft) {
@@ -203,9 +195,10 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
       <button className="button primary" disabled={busy || !data || selected?.summary || (mode === "reply" && !question.trim())}>{mode === "application" ? "Подготовить ответы на вопросы" : "Подготовить ответ"}</button>
     </form>;
   return <div className="reply-assistant">
+    <p className="hint">Каждый запрос готовится отдельно по текущей вакансии и вашим данным.</p>
     {!telegram && !applicationView && <p><a href="/android">Установить помощник для Android</a></p>}
     {applicationView && <section className="panel padded"><h2>{source?.title || selected?.result.vacancy?.title || "Ответы по вакансии"}</h2><p>{source?.company || selected?.result.vacancy?.company} · {source?.location || selected?.result.vacancy?.location}</p>
-      <p>Ответы по сохранённому описанию и доступным вопросам анкеты — на английском, по одному выбранному резюме.</p>
+      <p>Ответы на английском с учётом задач вакансии, выбранного резюме и подхода к решению. Предлагаемый план отделён от фактов об опыте.</p>
       <button type="button" className="text-button" onClick={() => {setMode("reply"); setSource(null); setAutoSource(null); setQuestion(""); setActive("new");}}>Обычное сообщение</button></section>}
     {applicationView ? <details className="panel padded" onToggle={event => {
       if (event.currentTarget.open && selected?.mode === "application" && mode !== "application") loadDraft(selected);
@@ -252,18 +245,5 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
         form.current?.closest("details")?.setAttribute("open", ""); form.current?.focus();
       }}>Уточнить запрос</button>
     </section>}
-    <section className="panel padded"><h2>История за 7 дней</h2>
-      {!data ? <p>Загружаем историю…</p> : !data.drafts.length && <p>Здесь появится первый подготовленный ответ.</p>}
-      {data?.drafts.map(d => <div className="draft-row" key={d.id}>
-        <button className="text-button" aria-pressed={selected?.id === d.id} onClick={() => {
-          setActive(d.id); if (d.summary) {historyToLoad.current = d.id; setSource(null);} else loadDraft(d); setConfirmDelete(""); setFeedback("");
-        }}>{d.mode === "application" ? d.result.vacancy?.title || "Ответы по вакансии" : d.question}<small>{statusLabel[d.status]} · {new Date(d.created_at).toLocaleString("ru-RU")}</small></button>
-        {confirmDelete === d.id ? <div className="button-row">
-          <button className="text-button danger" disabled={busy} onClick={() => void act(async () => {
-            await request("/"+d.id, {method:"DELETE"}); setConfirmDelete(""); setRevision(n => n+1);
-          })}>Подтвердить удаление</button><button className="text-button" onClick={() => setConfirmDelete("")}>Отмена</button>
-        </div> : <button className="text-button" onClick={() => setConfirmDelete(d.id)}>Удалить</button>}
-      </div>)}
-    </section>
   </div>;
 }

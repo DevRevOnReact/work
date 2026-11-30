@@ -74,7 +74,7 @@ def test_archive_reevaluation_and_outcome_keep_original_resume_and_rule_version(
         assert client.post("/recruitment-outcomes", json={"vacancy_id": item["vacancy_id"], "search_id": search.id,
             "status": "interview"}).status_code == 200
         outcome = db.scalar(select(RecruitmentOutcome))
-        assert outcome.resume_id == search.resume_id and outcome.scoring_version == "matching-v3.0"
+        assert outcome.resume_id == search.resume_id and outcome.scoring_version == "matching-v3.1"
         assert outcome.assessment["score_min"] == sum(c["score_min"] for c in outcome.assessment["criteria"])
     finally:
         app.dependency_overrides.clear()
@@ -193,7 +193,8 @@ def test_notifications_wait_for_cycle_and_use_one_whole_winning_resume(db):
     db.add(other); db.flush()
     common = {**job().model_dump(mode="json"), "published_at": now().isoformat(), "eligibility": "eligible", "pool": "active"}
     def assessment(points):
-        return {"score_min": points, "score_max": points, "category": "promising", "scoring_version": "matching-v3.0",
+        return {"score_min": points, "score_max": points, "category": "promising", "scoring_version": "matching-v3.1",
+                "title_match": {"version": "title-v1", "status": "matched", "resume_roles": ["fullstack"]},
                 "recommendable": True, "potential_match": True, "resume_filename": f"{points}.txt"}
     save_top_vacancies(db, search, [{**common, "score": 70, "explanation": assessment(70)}])
     db.commit()

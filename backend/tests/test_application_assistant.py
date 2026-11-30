@@ -228,7 +228,7 @@ def test_untrusted_url_is_not_fetched_and_unknown_vacancy_is_rejected(db, monkey
         app.dependency_overrides.clear()
 
 
-def test_worker_persists_per_question_progress_and_reuses_verified_output(db, monkeypatch):
+def test_worker_persists_progress_and_new_requests_do_not_reuse_answer_history(db, monkeypatch):
     from jobpilot import reply_runtime as runtime
     import jobpilot.vacancy_inspector as inspector
     request, info = setup(db)
@@ -245,7 +245,7 @@ def test_worker_persists_per_question_progress_and_reuses_verified_output(db, mo
     assert first.status == "ready" and first.result["progress"]["done"] == first.result["progress"]["total"]
     second = runtime.enqueue(db, request.model_copy(update={"id": uuid4()}), "app"); db.commit()
     assert runtime.process_one(); db.refresh(second)
-    assert second.status == "ready" and len(calls) == 1
+    assert second.status == "ready" and len(calls) == 2
 
 
 def test_profile_change_during_generation_invalidates_the_packet(db, monkeypatch):
@@ -323,5 +323,9 @@ def test_compact_history_only_transfers_full_selected_packet_and_keeps_legacy_cl
         assert len(compact.content) < len(legacy.content) * .6
         assert all("answers" in row["result"] for row in legacy.json()["drafts"])
         assert client.get("/assistant?compact=true&active=invalid").status_code == 422
+        current = client.get(f"/assistant?current_only=true&active={first_id}").json()["drafts"]
+        assert len(current) == 1 and current[0]["id"] == first_id and "answers" in current[0]["result"]
+        assert len(client.get("/assistant?current_only=true").json()["drafts"]) == 1
+        assert not client.get(f"/assistant?current_only=true&active={uuid4()}").json()["drafts"]
     finally:
         app.dependency_overrides.clear()

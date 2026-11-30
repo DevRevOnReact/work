@@ -41,7 +41,7 @@ def main():
                 if path == "/api/telegram-top" or path == "/api/backend/top-vacancies":
                     region = query.get("region", [""])[0]
                     items = [item for item in records if not region or region in item["regions"]]
-                    value = {"items": items, "total": len(items), "all_count": len(records), "window_hours": 720, "min_score": 65,
+                    value = {"items": items, "total": len(items), "all_count": len(records), "window_hours": 720, "min_score": 70,
                         "region_counts": {key: sum(key in item["regions"] for item in records) for key in ["EMEA", "EUROPE", "USA", "CANADA", "ASIA", "OTHER"]}}
                 elif path in {"/api/backend/assistant", "/api/telegram-assistant"}:
                     if method == "POST":
@@ -64,6 +64,8 @@ def main():
                         history = [d if d["id"] == selected or query.get("compact") != ["true"] else
                             {"id": d["id"], "mode": d["mode"], "question": d["question"][:180], "status": d["status"], "created_at": d["created_at"],
                              "summary": True, "result": {"vacancy": d["result"].get("vacancy", {})}} for d in reversed(drafts)]
+                        if query.get("current_only") == ["true"]:
+                            history = [d for d in drafts if d["id"] == selected]
                         value = {"drafts": history, "resumes": [{"id": resume_id, "filename": "Frontend.pdf", "variant": "frontend"}], "media_enabled": False, "notify_enabled": False}
                 elif path == "/api/backend/resumes":
                     value = [{"id": resume_id, "filename": "Frontend.pdf", "variant": "frontend"}]
@@ -104,11 +106,8 @@ def main():
             page.get_by_text("Описание вакансии, использованное для ответов", exact=True).click()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name + " overflow"
             page.screenshot(path=str(output / f"vacancy-answers-{name}.png"), full_page=True)
-            page.get_by_role("button", name="Earlier recruiter message", exact=False).click()
-            expect(page.get_by_role("textbox", name="Текст для отправки", exact=True)).to_have_value("Earlier verified reply.")
-            page.get_by_role("button", name="Frontend Engineer USA", exact=False).click()
-            expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
-            assert len(posts) == 1, "switching compact history must not regenerate answers"
+            expect(page.get_by_role("heading", name="История за 7 дней", exact=True)).to_have_count(0)
+            expect(page.get_by_role("button", name="Earlier recruiter message", exact=False)).to_have_count(0)
             page.reload()
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
             assert len(posts) == 1, "reload must restore history without generating again"

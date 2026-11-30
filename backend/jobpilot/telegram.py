@@ -134,6 +134,8 @@ def poll_commands() -> None:
                     else:
                         query_jobs = query_jobs.where(Job.score >= 80)
                     rows = db.execute(query_jobs.order_by(Job.discovered_at.desc()).limit(10)).all()
+                    from .title_match import notification_allowed
+                    rows = [entry for entry in rows if notification_allowed({"title": entry[0].title, "score": entry[0].score, "explanation": entry[0].explanation})]
                     output = (
                         "\n\n".join(
                             f"{j.score} · {j.company} · {j.title}\n{a.attention or a.state}\n{j.canonical_url}"
@@ -176,6 +178,14 @@ def deliver_outbox() -> None:
             payload = {"chat_id": s.telegram_chat_id, "text": item.message[:4000],
                        "disable_web_page_preview": True}
             draft = db.get(ReplyDraft, item.id)
+            if not draft and item.message.startswith("🔥"):
+                from .title_match import notification_allowed
+                urls = re.findall(r"https://\S+", item.message)
+                advertised = db.scalar(select(Job).where(Job.canonical_url == urls[-1])) if urls else None
+                if not advertised or not notification_allowed({"title": advertised.title, "score": advertised.score,
+                                                               "explanation": advertised.explanation}):
+                    item.status, item.error = "dead", "VacancyNotificationPolicy"
+                    continue
             if draft and (not s.telegram_chat_id.isdecimal() or draft.request.get("recipient") != s.telegram_chat_id):
                 item.status, item.error, item.message = "dead", "AssistantRecipientChanged", "Доставка отменена."
                 continue

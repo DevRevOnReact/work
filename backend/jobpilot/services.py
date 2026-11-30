@@ -18,7 +18,7 @@ from .models import (
     now,
 )
 
-MINIMUM_QUALIFICATION_SCORE = 60
+MINIMUM_QUALIFICATION_SCORE = 70
 
 
 def bootstrap(db: Session) -> None:
@@ -184,7 +184,9 @@ def ingest(db: Session, source: Source, inputs: list[JobInput]) -> int:
         if duplicate:
             app.attention = f"Potential duplicate of {duplicate.id}; review before applying"
         audit(db, "job_discovered", {"provider": source.provider, "job_id": job.id}, app)
-        if job.score >= 80 and job.eligibility == "eligible" and not duplicate:
+        from .title_match import notification_allowed
+        if job.score >= 80 and job.eligibility == "eligible" and not duplicate and notification_allowed(
+                {**item.model_dump(mode="json"), "score": job.score, "explanation": job.explanation}):
             db.add(Outbox(message=f"🔥 {job.score}/100 · {job.title} at {job.company}\n{job.canonical_url}"))
         count += 1
         # Later vacancies in the same feed must also see newly inserted jobs for deduplication.

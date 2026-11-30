@@ -35,7 +35,7 @@ def test_structured_countries_override_marketing_location_and_descriptions_are_i
 
 def test_filter_counts_apply_before_pagination_and_favorites_keep_regions(db):
     saved = search(db)
-    values = [dict(job(f"https://example.org/{i}"), title=f"Role {i}", external_id=str(i), location=place,
+    values = [dict(job(f"https://example.org/{i}"), title=f"Frontend Engineer {i}", external_id=str(i), location=place,
                    published_at=now().isoformat()) for i, place in enumerate(["Remote EMEA", "Remote Europe", "USA / Canada", "India", "Worldwide"])]
     save_top_vacancies(db, saved, values); db.commit()
     app.dependency_overrides[session] = lambda: db

@@ -22,7 +22,8 @@ def search(db):
 
 def job(url="https://jobs.example/1"):
     return {"score": 80, "company": "Example", "title": "Frontend Engineer", "location": "Remote",
-            "canonical_url": url, "eligibility": "eligible", "published_at": now().isoformat()}
+            "canonical_url": url, "eligibility": "eligible", "published_at": now().isoformat(),
+            "explanation": {"title_match": {"version": "title-v1", "status": "matched", "resume_roles": ["fullstack"]}}}
 
 
 def enable(monkeypatch):

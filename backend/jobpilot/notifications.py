@@ -72,7 +72,8 @@ def enqueue_top_telegram(db: Session, search_id: str, jobs: list[dict[str, Any]]
     queued = 0
     current = now()
     for job in jobs:
-        if not qualifies(job, current):
+        from .title_match import notification_allowed
+        if not qualifies(job, current) or not notification_allowed(job):
             continue
         revision = job.get("explanation", {}).get("source_update")
         if not revision and (job.get("review_status") == "approved" or matching_reviews(db, job)):
@@ -309,7 +310,8 @@ def deliver_pending(*, only_ids: list[str] | None = None, batch_size: int = 20) 
                         review = db.scalar(select(VacancyReview).where(VacancyReview.notification_id == item.id))
                         if review:
                             from .vacancy_review import context_hash, eligible_for_review, matches_search
-                            if (review.status not in {"pending", "top_pending"} or review.context_hash != context_hash(db, review.data)
+                            from .title_match import notification_allowed
+                            if (not notification_allowed(review.data) or review.status not in {"pending", "top_pending"} or review.context_hash != context_hash(db, review.data)
                                     or not matches_search(db, review)
                                     or (review.status == "pending" and not eligible_for_review(review.data))):
                                 item.status = "superseded"

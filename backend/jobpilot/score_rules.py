@@ -4,7 +4,7 @@ from datetime import datetime
 import hashlib
 import json
 
-VERSION = "matching-v3.0"
+VERSION = "matching-v3.1"
 EXTRACTION_VERSION = "requirements-v1.0"
 CRITERIA = (
     ("availability", "Доступность работы"),
@@ -19,7 +19,7 @@ CRITERIA = (
     ("other", "Прочие обязательные требования"),
 )
 PRIORITY_MIN = 80
-PROMISING_MIN = 65
+PROMISING_MIN = 70
 CATEGORY_ORDER = {"priority": 0, "promising": 1, "clarify": 2, "low": 3, "excluded": 4}
 YEARS_GAP_COST = 2
 EVIDENCE_STRENGTH = {"project_task": 1.0, "skills": .8, "mention": .6}

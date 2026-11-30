@@ -215,6 +215,12 @@ def make_results(db: Session, search: SavedSearch, jobs: list[JobInput], *,
             count_reason("filters")
             continue
         result = adjust(job, evaluate(job, profile), feedback_rules)
+        from .title_match import match_title
+        title_match = match_title(job.title, profile)
+        result = {**result, "title_match": title_match,
+                  "recommendable": result.get("recommendable", True) and title_match["status"] == "matched"}
+        if title_match["status"] != "matched":
+            result.update(category="excluded", category_reason=title_match["reason"])
         result = {**result, "shared_context_hash": shared_hash, "resume_sha256": resume.sha256 if resume else None}
         if filters.direction:
             result = {**result, "direction": filters.direction}

@@ -94,11 +94,13 @@ def test_real_resume_wording_preserves_experience_skills_and_role(headline, vari
     if variant == "react-python-ai":
         assert filters.direction == "applied_ai" and not filters.title
         profile = Profile(active_resume_id="test", resume_text=text, **facts)
-        for title in ("Applied AI Engineer", "LLM Engineer", "Backend Engineer", "Full Stack Engineer"):
+        for title in ("Applied AI Engineer", "LLM Engineer"):
             job = vacancy().model_copy(update={"title": title, "location": "Remote EMEA",
                                                "description": "Python FastAPI React. Build LLM APIs."})
             result = evaluate(job, profile)
             assert result["recommendable"], result["blockers"]
+        for title in ("Backend Engineer", "Full Stack Engineer", "Country Manager, Brazil"):
+            assert not evaluate(vacancy().model_copy(update={"title": title}), profile)["recommendable"]
 
 
 def test_go_language_is_recognized_without_confusing_english_verbs():

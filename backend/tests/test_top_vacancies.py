@@ -21,9 +21,9 @@ def test_top_window_threshold_order_and_best_resume_dedup(db, monkeypatch):
     at = datetime(2026, 10, 31, 10, tzinfo=UTC)
     monkeypatch.setattr(top_vacancies, "now", lambda: at)
     value = search(db)
-    valid = [dict(job("https://example.com/60"), score=65, published_at=(at-timedelta(hours=71)).isoformat()),
+    valid = [dict(job("https://example.com/70"), score=70, published_at=(at-timedelta(hours=71)).isoformat()),
              dict(job("https://example.com/90"), title="Backend Engineer", score=90, published_at=(at-timedelta(hours=24)).isoformat())]
-    invalid = [dict(job("https://example.com/low"), score=64, published_at=at.isoformat()),
+    invalid = [dict(job("https://example.com/low"), score=69, published_at=at.isoformat()),
                dict(job("https://example.com/old"), published_at=(at-timedelta(hours=720, seconds=1)).isoformat()),
                dict(job("https://example.com/unknown"), published_at=None),
                dict(job("https://example.com/future"), published_at=(at+timedelta(seconds=1)).isoformat())]
@@ -37,7 +37,7 @@ def test_top_window_threshold_order_and_best_resume_dedup(db, monkeypatch):
         response = TestClient(app).get("/top-vacancies?limit=1")
         assert response.status_code == 200
         data = response.json()
-        assert data["total"] == 2 and data["window_hours"] == 720 and data["min_score"] == 65
+        assert data["total"] == 2 and data["window_hours"] == 720 and data["min_score"] == 70
         assert len(data["items"]) == 1 and data["items"][0]["score"] == 95
         assert "description" not in data["items"][0]
         second = TestClient(app).get("/top-vacancies?offset=1&limit=1").json()
@@ -92,9 +92,9 @@ def test_each_qualifying_job_is_queued_once_globally_without_truncating_urls(db,
     first, second = search(db), search(db)
     jobs = [dict(job(f"https://example.com/{index}"), title=f"Frontend Engineer {index}") for index in range(510)]
     long_url = "https://example.com/" + "x" * 1200
-    jobs.append(dict(job(long_url), score=65, title="Backend Engineer"))
+    jobs.append(dict(job(long_url), score=70, title="Backend Engineer"))
     jobs.append(dict(job("https://example.com/rejected"), score=95, eligibility="rejected"))
-    jobs.extend([dict(job("https://example.com/low"), score=64), dict(job("https://example.com/old"),
+    jobs.extend([dict(job("https://example.com/low"), score=69), dict(job("https://example.com/old"),
                  published_at=(now()-timedelta(days=31)).isoformat()), dict(job("https://example.com/undated"), published_at=None)])
     assert notifications.enqueue_top_telegram(db, first.id, jobs) == 511
     db.commit()

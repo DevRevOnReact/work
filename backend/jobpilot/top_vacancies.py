@@ -16,7 +16,7 @@ from .vacancy_identity import canonical_url, identity, same_vacancy
 from .vacancy_regions import REGIONS, RegionFilter, listing_regions
 
 WINDOW_HOURS = 30 * 24
-MIN_SCORE = 65
+MIN_SCORE = 70
 router = APIRouter(dependencies=[Depends(authenticate)])
 
 
@@ -29,6 +29,9 @@ def publication(value: Any) -> datetime | None:
 
 
 def qualifies(job: dict[str, Any], at: datetime | None = None) -> bool:
+    from .title_match import confirmed_score, title_supported
+    if not title_supported(job) or confirmed_score(job) < MIN_SCORE:
+        return False
     current = at or now()
     published = publication(job.get("published_at"))
     expiry = publication(job.get("expires_at"))
@@ -163,7 +166,8 @@ def top_rows(db: Session, provider: str = "", *, favorites: bool = False, summar
             row.data = {**row.data, "explanation": {**explanation, "scoring_status": "stale_source", "category": "clarify",
                 "category_reason": "Условия источника изменились; требуется повторная оценка."}}
         expiry = publication(row.data.get("expires_at"))
-        favorite_ok = bool(row.favorite and row.data.get("explanation", {}).get("scoring_version", "").startswith("matching-v3")
+        from .title_match import title_supported
+        favorite_ok = bool(row.favorite and title_supported(row.data) and row.data.get("explanation", {}).get("scoring_version", "").startswith("matching-v3")
             and row.data.get("explanation", {}).get("category") != "excluded" and (not expiry or expiry > current)
             and row.data.get("canonical_url", "").startswith("https://"))
         if ((qualifies(row.data, checked_at) or favorite_ok) and not is_rejected(db, row.data) and

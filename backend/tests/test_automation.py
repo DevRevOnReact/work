@@ -992,6 +992,10 @@ def test_blocked_application_telegram_includes_answers_questions_and_all_parts(d
     monkeypatch.setattr(settings(), "telegram_chat_id", "123")
     db.add(SavedSearch(name="Frontend", resume_id=workspace.resume.id, filters={}))
     app = flow.request_application(db, workspace.job)
+    from jobpilot.title_match import match_title
+    workspace.job.score = 85
+    workspace.job.explanation = {**workspace.job.explanation, "score_min": 85,
+        "title_match": match_title(workspace.job.title, workspace.profile)}
     app.state = "NEEDS_HUMAN_ACTION"
     long_answer = "Experience " * 600
     app.answers = [{"question": "Tell us about yourself", "answer": long_answer}]

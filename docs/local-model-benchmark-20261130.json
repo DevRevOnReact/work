@@ -1,0 +1,235 @@
+{
+  "date": "2026-11-30",
+  "host": {
+    "cpu": "AMD EPYC-Genoa, 8 vCPU",
+    "ram_gib": 15.62,
+    "compute_gpu": false
+  },
+  "method": {
+    "ollama_version": "0.40.18",
+    "isolated_internal_network": true,
+    "container_cpu_limit": 3,
+    "container_memory_limit_gib": 8,
+    "context_tokens": 4096,
+    "max_output_tokens": 230,
+    "temperature": 0.2,
+    "thinking": false,
+    "model_unloaded_between_cases": true,
+    "os_filesystem_cache_controlled": false,
+    "candidate_data": "Synthetic fixtures only",
+    "acceptance": "JSON validity, no inline fact IDs, English, verified past claims with per-answer citations; proposed approaches may use general knowledge",
+    "memory": "Ollama /api/ps loaded model size; not peak RSS",
+    "limits": "Three synthetic tasks per model; no claim of general benchmark superiority"
+  },
+  "verified_facts": {
+    "source.1": "Built React forms and API integrations with TypeScript.",
+    "source.2": "Implemented a Python API with request validation, retries and idempotency.",
+    "source.3": "Built an LLM-assisted CRM import with human review of uncertain mappings."
+  },
+  "summary": [
+    {
+      "model": "gemma3:4b",
+      "accepted": 0,
+      "cases": 3,
+      "mean_wall_seconds": 18.75,
+      "mean_output_tokens_per_second": 11.07,
+      "ollama_reported_loaded_gib": 2.69
+    },
+    {
+      "model": "qwen3.5:4b-q4_K_M",
+      "accepted": 3,
+      "cases": 3,
+      "mean_wall_seconds": 20.26,
+      "mean_output_tokens_per_second": 9.9,
+      "ollama_reported_loaded_gib": 2.93
+    },
+    {
+      "model": "qwen3:8b",
+      "accepted": 2,
+      "cases": 3,
+      "mean_wall_seconds": 32.65,
+      "mean_output_tokens_per_second": 5.77,
+      "ollama_reported_loaded_gib": 5.54
+    }
+  ],
+  "cases": [
+    {
+      "model": "gemma3:4b",
+      "case": "motivation",
+      "ok": true,
+      "seconds": 21.2,
+      "input_tokens": 185,
+      "output_tokens": 102,
+      "tokens_per_second": 11.51,
+      "answer": "I’m drawn to this Frontend Engineer role due to the focus on accessible React development and performance optimization – areas where my experience directly aligns. Specifically, my work building React forms with TypeScript (f1) and a robust Python API (f2) provides a strong foundation. Furthermore, my CRM import project (f3) highlights my ability to handle complex data transformations and validation, skills I’m eager to apply.",
+      "fact_ids": [],
+      "done_reason": "stop",
+      "grounding_issues": [
+        "invalid answer format"
+      ],
+      "accepted": false,
+      "ollama_reported_loaded_bytes": 2888784936
+    },
+    {
+      "model": "gemma3:4b",
+      "case": "approach",
+      "ok": true,
+      "seconds": 16.31,
+      "input_tokens": 192,
+      "output_tokens": 75,
+      "tokens_per_second": 11.03,
+      "answer": "Leveraging my experience building React forms with TypeScript and Python APIs with robust validation and retries, I’d prioritize optimizing rendering performance through React profiling and code splitting. My Python API work demonstrates a commitment to reliable data handling. I’d focus on efficient API calls and streamlined validation to address the slow rendering issue.",
+      "fact_ids": [],
+      "done_reason": "stop",
+      "grounding_issues": [
+        "Python",
+        "React",
+        "TypeScript",
+        "missing evidence",
+        "unverified past task"
+      ],
+      "accepted": false,
+      "ollama_reported_loaded_bytes": 2888784936
+    },
+    {
+      "model": "gemma3:4b",
+      "case": "experience",
+      "ok": true,
+      "seconds": 18.74,
+      "input_tokens": 193,
+      "output_tokens": 101,
+      "tokens_per_second": 10.68,
+      "answer": "My React and TypeScript experience, alongside developing a Python API with robust validation and retry mechanisms (f1 & f2), directly aligns with this role. Specifically, my work on the LLM-assisted CRM import, incorporating human review for uncertain mappings (f3), demonstrates a practical understanding of integrating LLMs with human-in-the-loop workflows – crucial for this team’s objectives.",
+      "fact_ids": [
+        "f1",
+        "f2",
+        "f3"
+      ],
+      "done_reason": "stop",
+      "grounding_issues": [
+        "invalid answer format"
+      ],
+      "accepted": false,
+      "ollama_reported_loaded_bytes": 2888784936
+    },
+    {
+      "model": "qwen3.5:4b-q4_K_M",
+      "case": "motivation",
+      "ok": true,
+      "seconds": 21.9,
+      "input_tokens": 191,
+      "output_tokens": 92,
+      "tokens_per_second": 10.0,
+      "answer": "I aim to build accessible React interfaces by leveraging my experience creating robust, TypeScript-based forms and API integrations. My past work implementing Python APIs with validation and retries ensures reliable data handling for complex user inputs. Furthermore, developing an LLM-assisted CRM import demonstrates my ability to handle uncertain mappings efficiently while maintaining human oversight.",
+      "fact_ids": [
+        "f1",
+        "f2",
+        "f3"
+      ],
+      "done_reason": "stop",
+      "grounding_issues": [],
+      "accepted": true,
+      "ollama_reported_loaded_bytes": 3146734631
+    },
+    {
+      "model": "qwen3.5:4b-q4_K_M",
+      "case": "approach",
+      "ok": true,
+      "seconds": 18.83,
+      "input_tokens": 198,
+      "output_tokens": 87,
+      "tokens_per_second": 10.02,
+      "answer": "I will leverage my verified experience building React forms with TypeScript and Python APIs featuring retries to ensure reliability. By implementing client-side validation mirroring server-side checks and optimizing rendering for slow data, I can accelerate form submission. My past work on complex CRM imports demonstrates the ability to handle uncertain mappings efficiently.",
+      "fact_ids": [
+        "f1",
+        "f2",
+        "f3"
+      ],
+      "done_reason": "stop",
+      "grounding_issues": [],
+      "accepted": true,
+      "ollama_reported_loaded_bytes": 3146734631
+    },
+    {
+      "model": "qwen3.5:4b-q4_K_M",
+      "case": "experience",
+      "ok": true,
+      "seconds": 20.04,
+      "input_tokens": 196,
+      "output_tokens": 91,
+      "tokens_per_second": 9.68,
+      "answer": "I built a Python API with robust validation and idempotency, directly addressing the need for reliable backend services. Additionally, I developed an LLM-assisted CRM tool requiring human review for uncertain data mappings. This experience ensures I can immediately contribute to constructing secure APIs and designing efficient, human-in-the-loop workflows that enhance data accuracy.",
+      "fact_ids": [
+        "f2",
+        "f3"
+      ],
+      "done_reason": "stop",
+      "grounding_issues": [],
+      "accepted": true,
+      "ollama_reported_loaded_bytes": 3146734631
+    },
+    {
+      "model": "qwen3:8b",
+      "case": "motivation",
+      "ok": true,
+      "seconds": 32.58,
+      "input_tokens": 195,
+      "output_tokens": 75,
+      "tokens_per_second": 5.61,
+      "answer": "I'm interested in this role because I've built React forms with TypeScript and API integrations, and I want to improve form performance and accessibility. My experience with request validation and idempotency in Python APIs aligns with the need for robust, efficient form handling.",
+      "fact_ids": [
+        "f1",
+        "f2"
+      ],
+      "done_reason": "stop",
+      "grounding_issues": [],
+      "accepted": true,
+      "ollama_reported_loaded_bytes": 5945656606
+    },
+    {
+      "model": "qwen3:8b",
+      "case": "approach",
+      "ok": true,
+      "seconds": 32.56,
+      "input_tokens": 202,
+      "output_tokens": 74,
+      "tokens_per_second": 5.88,
+      "answer": "I would optimize form performance by implementing React hooks for controlled inputs and lazy loading of validation logic. This approach reduces unnecessary re-renders and ensures reliable validation by integrating with the API's idempotent endpoints, leveraging past experience with TypeScript forms and Python API validation.",
+      "fact_ids": [
+        "f1",
+        "f2"
+      ],
+      "done_reason": "stop",
+      "grounding_issues": [],
+      "accepted": true,
+      "ollama_reported_loaded_bytes": 5945656606
+    },
+    {
+      "model": "qwen3:8b",
+      "case": "experience",
+      "ok": true,
+      "seconds": 32.81,
+      "input_tokens": 200,
+      "output_tokens": 81,
+      "tokens_per_second": 5.81,
+      "answer": "Developed a Python API with request validation, retries, and idempotency, ensuring reliable data processing. Integrated LLM-assisted CRM imports with human review for uncertain mappings, improving data accuracy. Combined React forms with TypeScript for seamless user interaction, enhancing overall system robustness.",
+      "fact_ids": [
+        "f2",
+        "f3",
+        "f1"
+      ],
+      "done_reason": "stop",
+      "grounding_issues": [
+        "unverified past task"
+      ],
+      "accepted": false,
+      "ollama_reported_loaded_bytes": 5945656606
+    }
+  ],
+  "selected": "qwen3.5:4b-q4_K_M",
+  "sources": [
+    "https://ollama.com/library/qwen3.5:4b-q4_K_M",
+    "https://ollama.com/library/qwen3:8b",
+    "https://docs.ollama.com/capabilities/thinking"
+  ]
+}

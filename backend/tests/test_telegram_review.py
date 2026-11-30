@@ -5,7 +5,7 @@ from datetime import timedelta
 import httpx
 import pytest
 from sqlalchemy import select
-from test_notifications import enable
+from test_notifications import enable, job as scored_job
 from test_saved_searches import setup_resumes, vacancy
 
 from jobpilot import domain, notifications, telegram, top_vacancies, vacancy_review
@@ -21,6 +21,7 @@ def review_setup(db, monkeypatch):
     db.add_all([search, other]); db.commit()
     job = {**vacancy().model_dump(mode="json"), "score": 85, "eligibility": "unknown",
            "explanation": {"score": 85, "eligibility": "unknown", "recommendable": True,
+                           "title_match": {"version": "title-v1", "status": "matched", "resume_roles": ["fullstack"]},
                            "reasons": ["Неизвестно: право на работу требует подтверждения"]}}
     search.results, search.result_count = [job], 1
     other.results, other.result_count = [job], 1
@@ -141,7 +142,7 @@ def test_rejection_is_permanent_across_changed_details_and_urls(db, monkeypatch,
 def test_top_rejection_and_reply_save_feedback(db, monkeypatch, review_setup):
     search, _, job, initial_review = review_setup
     db.get(SearchNotification, initial_review.notification_id).status = "superseded"
-    job = {**job, "external_id": "other", "canonical_url": "https://example.com/other", "title": "Another role", "eligibility": "eligible"}
+    job = {**job, "external_id": "other", "canonical_url": "https://example.com/other", "title": "Another Frontend Engineer", "eligibility": "eligible"}
     assert notifications.enqueue_top_telegram(db, search.id, [job]) == 1
     db.commit()
     review = db.scalar(select(VacancyReview).where(VacancyReview.status == "top_pending"))
@@ -159,7 +160,7 @@ def test_top_rejection_and_reply_save_feedback(db, monkeypatch, review_setup):
 def test_rejection_feedback_without_reply_target_is_not_sent_to_assistant(db, monkeypatch, review_setup):
     search, _, job, initial_review = review_setup
     db.get(SearchNotification, initial_review.notification_id).status = "superseded"
-    job = {**job, "external_id": "other", "canonical_url": "https://example.com/other", "title": "Another role", "eligibility": "eligible"}
+    job = {**job, "external_id": "other", "canonical_url": "https://example.com/other", "title": "Another Frontend Engineer", "eligibility": "eligible"}
     assert notifications.enqueue_top_telegram(db, search.id, [job]) == 1
     db.commit()
     review = db.scalar(select(VacancyReview).where(VacancyReview.status == "top_pending"))
@@ -223,7 +224,7 @@ def test_old_success_summaries_are_suppressed_but_failures_remain(db, monkeypatc
 def test_saved_uncertain_results_are_backfilled_only_once(db, monkeypatch):
     enable(monkeypatch)
     first, _ = setup_resumes(db)
-    job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown", "explanation": {}}
+    job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown", "explanation": scored_job()["explanation"]}
     search = SavedSearch(name="Saved", resume_id=first.id, filters={}, status="complete", results=[job], result_count=1)
     db.add(search); db.commit()
     vacancy_review.backfill_saved_reviews(db)
@@ -238,9 +239,9 @@ def test_unqueued_reviews_continue_past_the_first_batch(db, monkeypatch):
     first, _ = setup_resumes(db)
     search = SavedSearch(name="Saved", resume_id=first.id, filters={})
     db.add(search); db.flush()
-    job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown", "explanation": {}}
+    job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown", "explanation": scored_job()["explanation"]}
     for index in range(201):
-        data = {**job, "external_id": str(index), "canonical_url": f"https://jobs.example/{index}", "title": f"Engineer {index}"}
+        data = {**job, "external_id": str(index), "canonical_url": f"https://jobs.example/{index}", "title": f"Software Engineer {index}"}
         db.add(VacancyReview(url_hash=vacancy_review.url_hash(data["canonical_url"]),
                              context_hash=vacancy_review.context_hash(db, data), search_id=search.id, data=data))
     db.commit()
@@ -259,7 +260,7 @@ def test_unsent_stale_reviews_are_retired_and_a_new_search_can_restore_them(db, 
     first, _ = setup_resumes(db)
     search = SavedSearch(name="Saved", resume_id=first.id, filters={})
     db.add(search); db.commit()
-    job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown", "explanation": {}}
+    job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown", "explanation": scored_job()["explanation"]}
     vacancy_review.prepare_reviews(db, search, [job]); db.commit()
     review = db.scalar(select(VacancyReview))
     old_id = review.id
@@ -294,7 +295,7 @@ def test_duplicate_unqueued_reviews_do_not_starve_later_distinct_jobs(db, monkey
     first, _ = setup_resumes(db)
     search = SavedSearch(name="Saved", resume_id=first.id, filters={})
     db.add(search); db.flush()
-    job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown"}
+    job = {**vacancy().model_dump(mode="json"), "score": 80, "eligibility": "unknown", "explanation": scored_job()["explanation"]}
     for index in range(201):
         data = {**job, "canonical_url": f"https://jobs.example/{index}"}
         db.add(VacancyReview(url_hash=vacancy_review.url_hash(data["canonical_url"]),

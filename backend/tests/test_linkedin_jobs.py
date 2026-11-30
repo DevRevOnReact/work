@@ -91,7 +91,7 @@ def test_unverified_stale_and_incomplete_records_never_notify(db, monkeypatch, c
 
 
 def test_low_score_does_not_inflate_to_threshold(db, monkeypatch):
-    first, _ = setup_resumes(db)
+    _, first = setup_resumes(db)
     db.add(SavedSearch(name='Test', resume_id=first.id, filters={}))
     data = record(); row = LinkedInCandidate(id=candidate_id(data['canonical_url']), data=data)
     db.add(row); db.commit()
@@ -103,7 +103,7 @@ def test_low_score_does_not_inflate_to_threshold(db, monkeypatch):
 
 def test_uncertain_linkedin_vacancy_is_sent_for_review(db, monkeypatch):
     enable(monkeypatch)
-    first, _ = setup_resumes(db)
+    _, first = setup_resumes(db)
     db.add(SavedSearch(name="Test", resume_id=first.id, filters={}))
     data = record(); row = LinkedInCandidate(id=candidate_id(data["canonical_url"]), data=data)
     db.add(row); db.commit()

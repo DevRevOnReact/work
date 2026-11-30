@@ -9,6 +9,7 @@ from .domain import DOMAIN_ALIASES, SKILL_ALIASES, JobInput, Profile, _detected,
 from .matching_legacy import _role_types
 from .task_rules import OWNERSHIP, PRODUCTION, task_set as _task_set
 from .requirements import extract_requirements
+from .title_match import match_title
 from .score_rules import CRITERIA, EVIDENCE_STRENGTH, MIN_DESCRIPTION_WORDS, PRIORITY_MIN, PROMISING_MIN, VERSION, YEARS_GAP_COST, criterion, ranking_key
 
 SCORING_VERSION = VERSION
@@ -29,6 +30,7 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
     requirements = extract_requirements(job.title, job.description)
     constraints = check_constraints(job, profile)
     quality = description_quality(job)
+    title_match = match_title(job.title, profile)
     criteria: list[dict[str, Any]] = []
     unknowns: list[str] = []
     gaps: list[str] = []
@@ -82,7 +84,10 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
     if "fullstack" in compatible:
         compatible |= {"frontend", "backend"}
     focus = job_roles if job_roles & {"management", "non_software"} else inferred or job_roles
-    if focus and compatible & focus:
+    if title_match["status"] == "mismatch":
+        add("role", 0, 0, title_match["reason"])
+        gaps.append(title_match["reason"])
+    elif focus and compatible & focus:
         desired = profile.search_direction or infer_direction(profile)
         desired = "ai" if desired == "applied_ai" else desired
         primary = (job_roles & focus) or (focus - {"frontend", "backend"} if "fullstack" in focus else focus)
@@ -268,7 +273,9 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
     professional_unknown = any(c["score_min"] != c["score_max"] and c["key"] in {"experience", "communication", "other"}
         and any(r["criterion"] == c["key"] and r["modality"] != "preferred" and r["confidence"] >= .8 for r in requirements) for c in criteria)
     weak_core = any(c["score_min"] == c["score_max"] and c["score_max"] < 4 for c in criteria if c["key"] in {"role", "stack", "responsibilities"})
-    if bad:
+    if title_match["status"] != "matched":
+        category, category_reason = "excluded", title_match["reason"]
+    elif bad:
         category, category_reason = "excluded", "Подтверждена несовместимость обязательного условия с цитатой и фактом профиля."
     elif weak_core and quality["complete"]:
         category, category_reason = "low", "Существенный пробел в основной работе или стеке; остальные строки не компенсируют его."
@@ -279,7 +286,7 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
     elif ((critical or core_unknown or professional_unknown) and high >= PROMISING_MIN) or (high >= PROMISING_MIN and low < PROMISING_MIN) or not quality["complete"] or not quality["substantive"]:
         category, category_reason = "clarify", "Для решения нужны существенные отсутствующие сведения."
     elif low >= PROMISING_MIN:
-        category, category_reason = "promising", "Обоснованное соответствие от 65 с указанными пробелами."
+        category, category_reason = "promising", "Обоснованное соответствие от 70 с указанными пробелами."
     else:
         category, category_reason = "low", "Достаточно определённые требования показывают слабое подтверждённое соответствие."
     eligibility = "rejected" if bad else "unknown" if critical else "eligible"
@@ -290,11 +297,12 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
         c["requirement_ids"] = [r["id"] for r in requirements if r["criterion"] == c["key"]]
     reasons = [c["reason"] + " Quote: " + c["quote"] for c in bad] + unknowns + profile.resume_parse_warnings
     return {"score": low, "score_min": low, "score_max": high, "category": category, "category_reason": category_reason,
-            "eligibility": eligibility, "recommendable": not bad, "blockers": [c["reason"] + " Quote: " + c["quote"] for c in bad],
+            "eligibility": eligibility, "recommendable": not bad and title_match["status"] == "matched", "title_match": title_match,
+            "blockers": [c["reason"] + " Quote: " + c["quote"] for c in bad],
             "constraints": constraints, "requirements": requirements, "criteria": criteria,
             "breakdown": {c["key"]: c["score_min"] for c in criteria}, "scoring_version": VERSION,
             "profile_fingerprint": profile_fingerprint(profile), "evidence_version": evidence["version"],
-            "potential_match": potential_match,
+            "potential_match": potential_match and title_match["status"] == "matched",
             "prompt_version": None, "model_calls": 0, "active_resume_id": profile.active_resume_id,
             "resume_filename": profile.resume_filename, "direction": infer_direction(profile),
             "evaluated_criteria": evaluated, "description_quality": quality, "uncertainties": unknowns,

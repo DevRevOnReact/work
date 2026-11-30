@@ -56,12 +56,12 @@ def test_model_writes_only_one_answer(configured, monkeypatch):
         return httpx.Response(200, request=httpx.Request("POST", url),
                               json={"message": {"content": '{"reply":"Thanks, what time suits you?"}'}})
     monkeypatch.setattr(httpx, "post", post)
-    result = generate(question(), {"resume": {}, "facts": {}, "policy": ""})
+    result = generate(question("What time suits you for a call?"), {"resume": {}, "facts": {}, "policy": ""})
     assert result["variants"] == {"professional": "Thanks, what time suits you?"}
     assert len(calls) == 1
 
 
-def test_same_input_reuses_one_inference_and_changed_context_regenerates(db, configured, monkeypatch):
+def test_each_new_request_is_independent_even_with_identical_input(db, configured, monkeypatch):
     facts = {"stack": "React"}
     context = {"resume": {"id": "test"}, "facts": facts, "policy": ""}
     calls = []
@@ -80,7 +80,7 @@ def test_same_input_reuses_one_inference_and_changed_context_regenerates(db, con
         assert runtime.process_one()
         db.refresh(row)
         assert row.status == "ready"
-    assert len(calls) == 3
+    assert len(calls) == 4
 
 
 def test_duplicate_and_worker_restart(db, configured, monkeypatch):

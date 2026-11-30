@@ -25,8 +25,14 @@ Database = Annotated[Session, Depends(session)]
 
 
 @routes.get("")
-def overview(db: Database, compact: bool = False, active: UUID | None = None) -> dict:
-    if compact:
+def overview(db: Database, compact: bool = False, active: UUID | None = None, current_only: bool = False) -> dict:
+    if current_only:
+        query = select(ReplyDraft).where(ReplyDraft.created_at >= now() - RETENTION)
+        if active:
+            query = query.where(ReplyDraft.id == str(active))
+        row = db.scalar(query.order_by(ReplyDraft.created_at.desc()).limit(1))
+        items = [draft_data(row)] if row else []
+    elif compact:
         rows = db.execute(select(ReplyDraft.id, ReplyDraft.status, ReplyDraft.created_at,
             ReplyDraft.request["question"].as_string().label("question"), ReplyDraft.request["mode"].as_string().label("mode"),
             ReplyDraft.result["vacancy"]["title"].as_string().label("title"), ReplyDraft.result["resume"].label("resume"),

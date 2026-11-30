@@ -155,7 +155,9 @@ def test_refresh_invalidates_incompatible_top_without_sending_messages(db):
     db.add(value); db.flush()
     job = vacancy(description="Angular required. 5 years experience.")
     old = {**job.model_dump(mode="json"), "score": 95, "eligibility": "eligible"}
-    save_top_vacancies(db, value, [old]); db.commit()
+    db.add(TopVacancy(id="a" * 64, resume_id=first.id, search_id=value.id, search_name=value.name,
+                      resume_filename=first.filename, data=old, score=95, published_at=job.published_at))
+    db.commit()  # Simulate a legacy persisted card before the new admission policy.
     candidate.facts = {k: v for k, v in candidate.facts.items() if k != "search_scoring_version"}
     bootstrap(db)
     retained = db.scalar(select(TopVacancy))

@@ -58,7 +58,8 @@ def jobs(
         Application.id.label("application_id"), Application.state.label("application_state"),
         Application.attention.label("application_attention"),
     ).join(Application).where(
-        Job.score >= min_score
+        Job.score >= min_score,
+        Job.explanation["recommendable"].as_boolean().is_not(False)
     )
     def contains(column: Any, value: str) -> Any:
         # User text is a literal substring, not a SQL LIKE wildcard expression.
@@ -279,7 +280,8 @@ def applications(db: Session = Depends(session)) -> list[dict[str, Any]]:
                 Application.updated_at.label("updated_at"),
                 Job.company.label("company"), Job.title.label("title"),
             ).join(Job).where(
-                Job.score >= MINIMUM_QUALIFICATION_SCORE
+                Job.score >= MINIMUM_QUALIFICATION_SCORE,
+                Job.explanation["recommendable"].as_boolean().is_not(False)
             ).order_by(Application.updated_at.desc()).limit(1000)
         ).mappings()
     ]

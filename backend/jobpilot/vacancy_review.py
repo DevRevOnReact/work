@@ -34,6 +34,9 @@ def context_hash(db: Session, job: dict[str, Any]) -> str:
 
 
 def eligible_for_review(job: dict[str, Any]) -> bool:
+    from .title_match import notification_allowed
+    if not notification_allowed(job):
+        return False
     published = publication(job.get("published_at"))
     current = now()
     expiry = publication(job.get("expires_at"))

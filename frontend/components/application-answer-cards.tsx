@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Copy } from "lucide-react";
 
 export type ApplicationAnswer = {id: string; question: string; answer: string; status: "queued" | "ready" | "needs_input";
-  source: string; type: string; required: boolean; required_known?: boolean; options: string[]; evidence_ids: string[]; note: string};
+  source: string; type: string; required: boolean; required_known?: boolean; options: string[]; evidence_ids: string[]; note: string; answer_mode?: string};
 
 export function ApplicationAnswerCards({draftId, answers, facts, busy, onCopy}: {draftId: string; answers: ApplicationAnswer[];
   facts: Record<string, string>; busy: boolean; onCopy: (value: string) => void}) {
@@ -24,6 +24,7 @@ export function ApplicationAnswerCards({draftId, answers, facts, busy, onCopy}: 
       {card.source !== "draft" && <small>{card.required ? "Обязательный вопрос" : card.required_known ? "Необязательный вопрос" : "Обязательность не указана"} · {card.source === "owner_added" ? "Добавлен вами" : card.source === "vacancy_text" ? "Из текста вакансии" : "Из анкеты работодателя"}</small>}
       {!!card.options.length && <p className="hint">Варианты работодателя: {card.options.join(" · ")}</p>}
       {card.note && <p className={card.status === "needs_input" ? "notice" : "hint"}>{card.note}</p>}
+      {card.answer_mode === "approach" && <p className="hint">Предлагаемый подход к задаче</p>}
       <label>Ответ на {card.source === "draft" ? "первое сообщение" : `вопрос ${index}`}<textarea rows={4}
         value={text(card)} placeholder={card.status === "queued" ? "Ответ появится автоматически" : "Введите или уточните точный ответ на английском"}
         onChange={event => setEdits(old => ({...old, [`${draftId}:${card.id}`]: event.target.value}))}/></label>

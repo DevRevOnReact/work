@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from .domain import JobInput, evaluate
 from .matching import SCORING_VERSION
 from .models import Candidate, Resume, SavedSearch, SearchNotification, TopVacancy
-from .resumes import extract_facts
+from .resumes import verified_resume
 from .search_setup import resume_filters
 from .searches import make_results, search_profile
 from .search_policy import policy_for
@@ -29,7 +29,14 @@ def refresh_search_scoring(db: Session, candidate: Candidate) -> None:
     for resume_id, record in list(records.items()):
         if not record.get("text"):
             continue
-        facts, warnings = extract_facts(record["text"])
+        resume = db.get(Resume, resume_id)
+        if not resume:
+            continue
+        try:
+            parsed = verified_resume(db, resume, records)
+        except (OSError, ValueError):
+            continue
+        facts, warnings = parsed.facts, parsed.warnings
         if candidate.facts.get("active_resume_id") == resume_id:
             for field, value in facts.items():
                 if candidate.facts.get(field) == record.get("facts", {}).get(field):
@@ -55,18 +62,23 @@ def refresh_search_scoring(db: Session, candidate: Candidate) -> None:
         except ValueError:
             continue
     from .assessment_store import save_assessments
+    profiles = {}
     for row in list(db.scalars(select(TopVacancy))):
         top_search = searches.get(row.search_id)
         if top_search is None:
             continue
         if row.resume_id != top_search.resume_id:
             continue  # A saved historical card must retain its original whole-resume assessment.
+        if row.data.get("explanation", {}).get("scoring_version") == SCORING_VERSION:
+            continue
         try:
             from .assessment_store import record_id
             from .models import VacancyRecord
             source = db.get(VacancyRecord, record_id(row.data))
             job = JobInput.model_validate(source.data if source else row.data)
-            result = evaluate(job, search_profile(db, top_search.resume_id))
+            if top_search.resume_id not in profiles:
+                profiles[top_search.resume_id] = search_profile(db, top_search.resume_id)
+            result = evaluate(job, profiles[top_search.resume_id])
             row.data = {**row.data, "score": result["score"], "score_min": result["score_min"], "score_max": result["score_max"],
                         "category": result["category"], "eligibility": result["eligibility"], "explanation": result}
             row.score = result["score"]
