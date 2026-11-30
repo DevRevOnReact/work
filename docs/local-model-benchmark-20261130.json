@@ -17,6 +17,8 @@
     "model_unloaded_between_cases": true,
     "os_filesystem_cache_controlled": false,
     "candidate_data": "Synthetic fixtures only",
+    "fact_aliases": {"f1": "source.1", "f2": "source.2", "f3": "source.3"},
+    "offline_revalidation": "Acceptance counts are unchanged after quantity-word, employer-scope, project-coreference and accessibility-expertise checks",
     "acceptance": "JSON validity, no inline fact IDs, English, verified past claims with per-answer citations; proposed approaches may use general knowledge",
     "memory": "Ollama /api/ps loaded model size; not peak RSS",
     "limits": "Three synthetic tasks per model; no claim of general benchmark superiority"

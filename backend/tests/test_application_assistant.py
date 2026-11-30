@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from jobpilot.api import app
-from jobpilot.application_assistant import DEFAULT_QUESTION, evidence_text, generate_application, prepare_application, resolve_listing, static_answer
+from jobpilot.application_assistant import DEFAULT_QUESTION, evidence_text, generate_application, prepare_application, resolve_listing, source_answer, static_answer
 from jobpilot.config import settings
 from jobpilot.db import session
 from jobpilot.domain import Profile
@@ -84,6 +84,8 @@ def test_unverified_tenure_and_unknown_question_ids_cannot_be_copied_as_facts(db
 @pytest.mark.parametrize("invented", [
     "I bring my seven years of software development experience to this role.",
     "At Northstar, I built a React editor. I documented Storybook components and mentored developers.",
+    "At Northstar, I built a React editor. This project involved integrating Storybook components and mentoring developers.",
+    "The role aligns with my expertise in React and WCAG compliance.",
 ])
 def test_valid_model_packet_with_false_tenure_or_project_scope_keeps_source_draft(db, monkeypatch, invented):
     request, info = setup(db)
@@ -230,6 +232,17 @@ def test_unrelated_resume_facts_do_not_become_an_answer_to_a_different_professio
     result = generate_application(request, prepare_application(db, request, info))
     surgery = next(c for c in result["answers"] if "cardiac" in c["question"])
     assert surgery["status"] == "needs_input" and surgery["answer"] == "" and not surgery["evidence_ids"]
+
+
+@pytest.mark.parametrize("question_text", ["Why are you interested in this role?", "Describe one relevant project?"])
+def test_generic_motivation_and_project_fallback_use_vacancy_relevance(question_text):
+    context = {"vacancy": {"title": "Frontend Engineer", "description": "Build accessible React interfaces and reusable components."},
+        "facts": {"source.1": "Built React interfaces and reusable components.",
+                  "source.2": "Added role-based access to logistics workflows."}}
+    answer = source_answer({"question": question_text, "source": "owner_added"}, context)
+    assert answer["status"] == "ready" and answer["evidence_ids"] == ["source.1"]
+    assert "accessible interfaces" in answer["answer"] and "logistics" not in answer["answer"]
+    assert "I would" in answer["answer"]
 
 
 def test_pdf_line_wraps_preserve_complete_project_examples_without_joining_bullets():

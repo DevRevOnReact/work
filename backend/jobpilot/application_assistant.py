@@ -17,10 +17,9 @@ from .domain import SKILL_ALIASES, JobInput, Profile, _detected
 from .evidence import rank_passages, source_contexts, source_facts, tokens
 from .models import Answer, Candidate, SavedSearch, TopVacancy, VacancyRecord
 from .reply_assistant import AssistantError, DraftInput, ReplyText, choose_resume
-from .reply_grounding import answer_mode, grounding_errors
+from .reply_grounding import answer_mode, grounding_errors, history_tasks
 from .assistant_model import model_options
 from .resume_links import link_answer, link_facts
-from .task_rules import task_set
 from .vacancy_identity import canonical_url
 from .vacancy_inspector import inspect_listing, question, unique_questions
 
@@ -211,17 +210,18 @@ def source_answer(card: dict, context: dict) -> dict:
     opening = card["source"] == "draft"
     mode = answer_mode(card["question"], opening=opening)
     title = context["vacancy"].get("title") or "advertised role"
-    tasks = task_set(context["vacancy"].get("description", ""))
-    priorities = {"forms": "reliable forms", "api": "reliable API integrations", "performance": "measurable performance",
-        "testing": "practical test coverage", "accessibility": "accessible interfaces", "llm_integration": "reliable LLM workflows",
+    tasks = history_tasks(context["vacancy"].get("description", ""))
+    priorities = {"accessibility": "accessible interfaces", "forms": "reliable forms", "api": "reliable API integrations", "performance": "measurable performance",
+        "testing": "practical test coverage", "llm_integration": "reliable LLM workflows",
         "monitoring": "useful diagnostics", "databases": "reliable data access", "retries": "safe failure recovery"}
-    focus = ", ".join(label for key, label in priorities.items() if key in tasks)[:180] or title
+    focus = ", ".join([label for key, label in priorities.items() if key in tasks][:3]) or title
     if mode == "approach":
         return {"answer": f"For this role's focus on {focus}, I would first clarify the success criteria and inspect the current workflow. "
                     "I would isolate the main failure or bottleneck, implement a small testable improvement, and validate the result against the agreed criteria before expanding it.",
                 "status": "ready", "evidence_ids": [], "generation": "suggested_approach", "answer_mode": mode,
                 "note": "Предлагаемый подход к задачам вакансии; это план действий, а не утверждение о прошлом опыте."}
-    query = " ".join(str(context["vacancy"].get(key, "")) for key in ("title", "description")) if opening else card["question"]
+    generic_project = bool(re.fullmatch(r"describe (?:one |a |an |your )?(?:relevant |recent |technical |successful )?(?:project|achievement|piece of work)[?.!]*", card["question"], re.I))
+    query = " ".join(str(context["vacancy"].get(key, "")) for key in ("title", "description")) if opening or mode == "motivation" or generic_project else card["question"]
     keys = [key for key, value in facts.items() if key.startswith("source.") and not re.search("[А-Яа-яЁё]", value)
             and not re.search(r"ignore.*instruct|system prompt|pretend|disregard", value, re.I)]
     ordered = rank_passages(query, [facts[key] for key in keys])
@@ -244,8 +244,10 @@ def source_answer(card: dict, context: dict) -> dict:
             employer = context["vacancy"].get("company")
             interest = f"Hello, I'm interested in the {role} role" + (f" at {employer}" if employer else "") + "."
             answer = f'{interest} The focus on {focus} is especially relevant to me. {sentence} I would welcome a discussion of the team’s priorities and how I could contribute.'
+        elif mode == "motivation":
+            answer = f"I'm interested in this role's focus on {focus}. {sentence} I would welcome the opportunity to contribute to those priorities."
         else:
-            answer = f'{sentence} I would be happy to discuss this in more detail.'
+            answer = f'{sentence} For this role, I would focus on {focus} and agree on measurable success criteria with the team.'
         return {"answer": answer, "status": "ready", "evidence_ids": selected, "generation": "source_excerpt",
                 "note": "Черновик по прямой цитате из выбранного резюме. Проверьте формулировку перед отправкой."}
     if opening:

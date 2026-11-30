@@ -6,10 +6,16 @@ from .resume_links import URL, safe_url
 from .task_rules import task_set
 
 PAST = re.compile(r"\bI (?:have|had|built|developed|implemented|worked|work|specialize|led|managed|trained|delivered|designed|improved|reduced|used|created|shipped|achieved|mentored|documented|introduced|integrated|automated|optimized|cut|maintained|supported|spent)\b|"
-                  r"\bI['’]ve\b|\bmy (?:experience|background|previous|past|last role|achievement|track record)\b|"
+                  r"\bI['’]ve\b|\bmy (?:experience|expertise|skills|proficiency|background|previous|past|last role|achievement|track record)\b|"
                   r"\bmy(?:\s+\w+){1,4}\s+experience\b|\bpast experience\b|"
+                  r"\b(?:this|that|the|my|our) (?:project|role|work|implementation|system|solution)\b[^.!?]{0,65}\b(?:involved|included|reduced|improved|delivered|used|achieved|implemented|integrated|enabled)\b|"
                   r"\b\d+(?:\.\d+)?\+?[ -]years? (?:of |in |with )|^(?:Built|Developed|Implemented|Integrated|Created|Delivered|Designed|Trained|Led|Managed|Improved|Reduced|Achieved|Mentored|Worked|Combined|Documented|Introduced|Automated|Optimized|Cut|Maintained|Supported)\b", re.I)
-HISTORY_DETAILS = {"access control": re.compile(r"\brbac\b|role[ -]based (?:access|control)|access control", re.I)}
+HISTORY_DETAILS = {
+    "access control": re.compile(r"\brbac\b|role[ -]based (?:access|control)|access control", re.I),
+    "accessibility": re.compile(r"\bwcag\b|accessib(?:le|ilit\w*)|\ba11y\b", re.I),
+}
+PROPOSAL = re.compile(r"\b(?:I|we) (?:would|will|want|aim|plan|intend|propose)\b|\b(?:would|will|could|should)\b|\bproposed (?:approach|plan|solution)\b", re.I)
+CLARIFICATION = re.compile(r"clarif|confirm|more details|further information", re.I)
 
 
 def history_tasks(text: str) -> set[str]:
@@ -44,9 +50,11 @@ def grounding_errors(text: str, facts: dict[str, str], fact_ids: list[str], mode
     errors = []
     if any(safe_url(match.group(), from_text=True) not in known_urls for match in URL.finditer(text)):
         errors.append("unverified resume link")
-    parts = re.split(r"(?<=[.!?])\s+|[;,]\s+(?:and\s+)?(?=I (?:would|will|want|aim|plan|intend)\b|My approach\b)|,\s+(?=leveraging (?:my|past)|drawing on (?:my|past))", text, flags=re.I)
-    claims = [part for part in parts if PAST.search(normalize_quantity_words(part)) and not part.endswith("?")]
-    if mode == "experience" and not claims and "?" not in text and not re.search(r"clarif|confirm|more details|further information", text, re.I):
+    parts = re.split(r"(?<=[.!?])\s+|[;,]\s+(?:and\s+)?(?=I (?:would|will|want|aim|plan|intend)\b|My approach\b)|\s+(?=(?:by\s+)?(?:leveraging (?:my|past)|drawing on (?:my|past)))", text, flags=re.I)
+    claims = [part for part in parts if not part.endswith("?") and (
+        PAST.search(normalize_quantity_words(part)) or
+        (mode == "experience" and not PROPOSAL.search(part) and not CLARIFICATION.search(part)))]
+    if mode == "experience" and not claims and "?" not in text and not CLARIFICATION.search(text):
         errors.append("no supported experience answer")
     active_employer = ""
     for claim in claims:

@@ -20,6 +20,7 @@ def test_creativity_never_turns_a_requirement_into_past_experience(mode):
 def test_supported_experience_and_a_new_plan_can_coexist_in_one_answer():
     text = "I built React forms and TypeScript API integrations. I would now profile slow renders and introduce Playwright checks."
     assert not grounding_errors(text, FACTS, ["source.1"], "experience")
+    assert not grounding_errors("I aim to build accessible interfaces by leveraging my experience building React forms and TypeScript API integrations.", FACTS, ["source.1"], "motivation")
 
 
 def test_motivation_can_reference_real_tasks_without_claiming_company_employment():
@@ -61,3 +62,22 @@ def test_inline_employment_evidence_still_keeps_unscoped_projects_separate():
     text = "At Northstar I developed a React editor and implemented role-based access control."
     assert "unverified employer/project association" in grounding_errors(text, facts, list(facts), "experience")
     assert "unverified past task" in grounding_errors(text, facts, ["source.1"], "experience")
+
+
+@pytest.mark.parametrize("mode", ["experience", "approach", "motivation"])
+def test_project_coreference_cannot_transfer_another_employers_actions(mode):
+    facts = {"source.1": "Built a React editor.", "source.2": "Cut sign-in from four steps to two and added role-based access to logistics workflows."}
+    contexts = {"source.1": "Northstar", "source.2": "Meridian"}
+    text = ("At Northstar, I built a React editor. This project involved reducing sign-in steps from four to two "
+            "and integrating role-based access controls.")
+    assert "unverified employer/project association" in grounding_errors(text, facts, list(facts), mode, contexts)
+
+
+@pytest.mark.parametrize("mode", ["experience", "approach", "motivation"])
+def test_motivation_does_not_claim_vacancy_accessibility_requirements_as_personal_expertise(mode):
+    assert grounding_errors("The role aligns with my expertise in React, TypeScript, and WCAG compliance.", FACTS, list(FACTS), mode)
+    assert not grounding_errors("I would add accessibility checks and validate WCAG requirements before merging.", FACTS, [], "approach")
+
+
+def test_experience_answer_checks_non_first_person_assertions():
+    assert grounding_errors("The editor integrated Python services and role-based access control.", FACTS, list(FACTS), "experience")
