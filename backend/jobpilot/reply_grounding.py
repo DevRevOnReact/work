@@ -33,7 +33,7 @@ def answer_mode(question: str, *, opening: bool = False) -> str:
 
 
 def grounding_errors(text: str, facts: dict[str, str], fact_ids: list[str], mode: str,
-                     fact_contexts: dict[str, str] | None = None) -> list[str]:
+                     fact_contexts: dict[str, str] | None = None, question: str = "") -> list[str]:
     if any(key not in facts for key in fact_ids):
         return ["unknown evidence"]
     if re.search("[А-Яа-яЁё]", text) or re.search(r"\b(?:source\.\d+|f\d+)\b|[{}]|fact_ids|```", text):
@@ -48,6 +48,10 @@ def grounding_errors(text: str, facts: dict[str, str], fact_ids: list[str], mode
     cited = " ".join(scoped_facts[key] for key in fact_ids)
     known_urls = {safe_url(match.group(), from_text=True) for match in URL.finditer(cited)}
     errors = []
+    if re.search(r"\b(?:describe|discuss|tell.*about|give.*example).*\bproject\b", question, re.I):
+        project_employers = {contexts[key].casefold() for key in fact_ids if key.startswith("source.") and contexts.get(key)}
+        if len(project_employers) > 1:
+            errors.append("multiple employment contexts for one project")
     if any(safe_url(match.group(), from_text=True) not in known_urls for match in URL.finditer(text)):
         errors.append("unverified resume link")
     parts = re.split(r"(?<=[.!?])\s+|[;,]\s+(?:and\s+)?(?=I (?:would|will|want|aim|plan|intend)\b|My approach\b)|\s+(?=(?:by\s+)?(?:leveraging (?:my|past)|drawing on (?:my|past)))", text, flags=re.I)

@@ -185,7 +185,7 @@ def generate(request: DraftInput, context: dict) -> dict:
         if raw.get("done_reason") == "length":
             return source_fallback(context)
         answer = SuggestedReply.model_validate_json(raw["message"]["content"])
-        if grounding_errors(answer.reply, context["facts"], answer.fact_ids, answer_mode(request.question), context.get("fact_contexts")):
+        if grounding_errors(answer.reply, context["facts"], answer.fact_ids, answer_mode(request.question), context.get("fact_contexts"), request.question):
             return source_fallback(context)
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         raise AssistantError("Модель не подготовила ответ. Попробуйте ещё раз.") from exc

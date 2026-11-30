@@ -339,7 +339,7 @@ def generate_application(request: DraftInput, context: dict, progress: Callable[
             valid = candidate is not None
             if candidate:
                 mode = answer_mode(card["question"], opening=card["source"] == "draft")
-                valid = not grounding_errors(candidate.answer, supplied, candidate.fact_ids, mode, context.get("fact_contexts"))
+                valid = not grounding_errors(candidate.answer, supplied, candidate.fact_ids, mode, context.get("fact_contexts"), card["question"])
                 card["answer_mode"] = mode
             if valid and candidate:
                 card.update(answer=candidate.answer, status="ready", evidence_ids=candidate.fact_ids, generation="model",

@@ -81,3 +81,11 @@ def test_motivation_does_not_claim_vacancy_accessibility_requirements_as_persona
 
 def test_experience_answer_checks_non_first_person_assertions():
     assert grounding_errors("The editor integrated Python services and role-based access control.", FACTS, list(FACTS), "experience")
+
+
+def test_one_project_answer_cannot_merge_employers_by_omitting_their_names():
+    facts = {"source.1": "Built a React editor.", "source.2": "Implemented role-based access control."}
+    contexts = {"source.1": "Northstar", "source.2": "Meridian"}
+    text = "I built a React editor and implemented role-based access control."
+    assert "multiple employment contexts for one project" in grounding_errors(text, facts, list(facts), "experience", contexts, "Describe one relevant project?")
+    assert not grounding_errors(text, facts, list(facts), "experience", contexts, "Describe your overall experience?")

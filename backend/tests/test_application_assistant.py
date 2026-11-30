@@ -85,10 +85,12 @@ def test_unverified_tenure_and_unknown_question_ids_cannot_be_copied_as_facts(db
     "I bring my seven years of software development experience to this role.",
     "At Northstar, I built a React editor. I documented Storybook components and mentored developers.",
     "At Northstar, I built a React editor. This project involved integrating Storybook components and mentoring developers.",
+    "I built a React editor and documented Storybook components.",
     "The role aligns with my expertise in React and WCAG compliance.",
 ])
 def test_valid_model_packet_with_false_tenure_or_project_scope_keeps_source_draft(db, monkeypatch, invented):
     request, info = setup(db)
+    request = request.model_copy(update={"question": "Describe one relevant project?"})
     context = prepare_application(db, request, info)
     context["facts"].update({"experience": "Documented total experience: 5.66 years.",
         "source.100": "Built a React editor.", "source.101": "Documented Storybook components and mentored developers."})
