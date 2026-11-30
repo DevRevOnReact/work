@@ -17,7 +17,7 @@ from .domain import SKILL_ALIASES, JobInput, Profile, _detected
 from .evidence import rank_passages, source_contexts, source_facts, tokens
 from .models import Answer, Candidate, SavedSearch, TopVacancy, VacancyRecord
 from .reply_assistant import AssistantError, DraftInput, ReplyText, choose_resume
-from .reply_grounding import answer_mode, grounding_errors, history_tasks
+from .reply_grounding import answer_mode, grounding_errors, history_tasks, proposed_answer
 from .assistant_model import model_options
 from .resume_links import link_answer, link_facts
 from .vacancy_identity import canonical_url
@@ -339,11 +339,18 @@ def generate_application(request: DraftInput, context: dict, progress: Callable[
             valid = candidate is not None
             if candidate:
                 mode = answer_mode(card["question"], opening=card["source"] == "draft")
-                valid = not grounding_errors(candidate.answer, supplied, candidate.fact_ids, mode, context.get("fact_contexts"), card["question"])
+                if mode == "approach":
+                    proposal = proposed_answer(candidate.answer)
+                    valid = bool(proposal)
+                    if proposal:
+                        candidate = candidate.model_copy(update={"answer": proposal, "fact_ids": []})
+                else:
+                    valid = not grounding_errors(candidate.answer, supplied, candidate.fact_ids, mode, context.get("fact_contexts"), card["question"])
                 card["answer_mode"] = mode
             if valid and candidate:
                 card.update(answer=candidate.answer, status="ready", evidence_ids=candidate.fact_ids, generation="model",
-                            note="Ответ адаптирован к вакансии. Сверьте личный опыт с указанными источниками перед отправкой.")
+                            note=("Предлагаемый план действий; сведения о прошлом опыте в него не включаются." if card["answer_mode"] == "approach" else
+                                  "Ответ адаптирован к вакансии. Сверьте личный опыт с указанными источниками перед отправкой."))
             else:
                 card.update(source_answer(card, context))
                 card["generation_issue"] = failure or "unsupported_model_answer"

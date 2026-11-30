@@ -21,6 +21,7 @@ QUANTITY_WORDS = re.compile(
     r"engineers?\b|developers?\b|people\b|projects?\b|users?\b|clients?\b|steps?\b)", re.I)
 COMPANY = re.compile(r"\b(?i:at|for)\s+((?!(?:I|We|My|The)\b)[A-Z][A-Za-z0-9&'.-]*"
                      r"(?:\s+(?!(?:I|We|My|The)\b)[A-Z][A-Za-z0-9&'.-]*){0,3})")
+EMPLOYER_ORIGIN = re.compile(COMPANY.pattern.replace("at|for", "at|for|from"))
 
 
 def normalize_quantity_words(text: str) -> str:
@@ -39,8 +40,9 @@ def normalize_quantity_words(text: str) -> str:
     return QUANTITY_WORDS.sub(replace, text)
 
 
-def employers_in(text: str) -> list[str]:
-    return [match.group(1).rstrip(".,;:") for match in COMPANY.finditer(text)]
+def employers_in(text: str, *, include_origin: bool = False) -> list[str]:
+    pattern = EMPLOYER_ORIGIN if include_origin else COMPANY
+    return [match.group(1).rstrip(".,;:") for match in pattern.finditer(text)]
 
 
 def tokens(text: str) -> list[str]:
@@ -134,7 +136,7 @@ def unsupported_claims(reply: str, facts: dict[str, str], fact_ids: list[str]) -
                        rf"{re.escape(skill)}[^.\n]{{0,30}}{re.escape(duration)}\s+years?)"
                 if not any(re.search(link, normalize_quantity_words(facts[key]), re.IGNORECASE) for key in fact_ids if key in facts):
                     missing.add("unverified tenure in " + skill)
-    for company in employers_in(claims):
+    for company in employers_in(claims, include_origin=True):
         if company.casefold() not in cited.casefold():
             missing.add(company)
     for pattern in [r"\bled\b|leadership|team lead", r"manag(?:ed|ing)\s+(?:a\s+)?team",

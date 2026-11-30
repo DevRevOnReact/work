@@ -247,6 +247,22 @@ def test_generic_motivation_and_project_fallback_use_vacancy_relevance(question_
     assert "I would" in answer["answer"]
 
 
+def test_application_approach_keeps_useful_plan_and_drops_past_employer_claim(db, monkeypatch):
+    request, info = setup(db)
+    request = request.model_copy(update={"question": "How would you improve the workflow?"})
+    context = prepare_application(db, request, info)
+    def mixed(url, **kwargs):
+        payload = json.loads(kwargs["json"]["messages"][1]["content"])
+        rows = [{"id": row["id"], "answer": "I would automate accessibility tests with Playwright. Leveraging my Storybook experience from Northstar, I would streamline reviews.", "fact_ids": []}
+                for row in payload["questions"]]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": rows})}})
+    monkeypatch.setattr(httpx, "post", mixed)
+    result = generate_application(request, context)
+    card = next(c for c in result["answers"] if c.get("answer_mode") == "approach")
+    assert card["answer"] == "I would automate accessibility tests with Playwright."
+    assert card["generation"] == "model" and not card["evidence_ids"]
+
+
 def test_pdf_line_wraps_preserve_complete_project_examples_without_joining_bullets():
     text = "PROJECTS\n• Built a React editor for turning a personal message into a song,\nchoosing a musical style, and reviewing generated content.\n• Added API validation.\n\nSKILLS\nReact, TypeScript"
     restored = evidence_text(text)

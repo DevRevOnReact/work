@@ -12,7 +12,7 @@ from .answers import AVAILABILITY, COMPENSATION, LEGAL, normalize
 from .config import settings
 from .domain import JobInput, Profile
 from .evidence import source_contexts, source_facts
-from .reply_grounding import answer_mode, grounding_errors
+from .reply_grounding import answer_mode, grounding_errors, proposed_answer
 from .assistant_model import model_options
 from .models import Candidate, Resume
 from .resume_links import link_answer, link_facts
@@ -57,6 +57,14 @@ def source_fallback(context: dict) -> dict:
             "A relevant example from my resume: " + quote + " I'd be happy to discuss how this relates to your role."},
             "facts": context["facts"], "evidence_ids": [key], "grounding_status": "extractive_fallback",
             "note": "A source-based draft was used because the generated wording could not be verified."}
+
+
+def approach_fallback(context: dict) -> dict:
+    return {"resume": context["resume"], "variants": {"professional":
+            "I would first clarify the constraints and success criteria, inspect the current workflow, and identify the main bottleneck. "
+            "I would then test a small improvement and compare its effect against the agreed criteria before expanding it."},
+            "facts": {}, "evidence_ids": [], "grounding_status": "suggested_approach",
+            "note": "Предлагаемый план действий; сведения о прошлом опыте в него не включаются."}
 
 
 def role_variant(text: str) -> str | None:
@@ -183,8 +191,13 @@ def generate(request: DraftInput, context: dict) -> dict:
         response.raise_for_status()
         raw = response.json()
         if raw.get("done_reason") == "length":
-            return source_fallback(context)
+            return approach_fallback(context) if answer_mode(request.question) == "approach" else source_fallback(context)
         answer = SuggestedReply.model_validate_json(raw["message"]["content"])
+        if answer_mode(request.question) == "approach":
+            proposal = proposed_answer(answer.reply)
+            if not proposal:
+                return approach_fallback(context)
+            answer = answer.model_copy(update={"reply": proposal, "fact_ids": []})
         if grounding_errors(answer.reply, context["facts"], answer.fact_ids, answer_mode(request.question), context.get("fact_contexts"), request.question):
             return source_fallback(context)
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:

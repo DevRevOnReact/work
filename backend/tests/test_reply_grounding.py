@@ -1,5 +1,5 @@
 import pytest
-from jobpilot.reply_grounding import answer_mode, grounding_errors
+from jobpilot.reply_grounding import answer_mode, grounding_errors, proposed_answer
 
 FACTS = {"source.1": "Built React forms and TypeScript API integrations."}
 
@@ -89,3 +89,26 @@ def test_one_project_answer_cannot_merge_employers_by_omitting_their_names():
     text = "I built a React editor and implemented role-based access control."
     assert "multiple employment contexts for one project" in grounding_errors(text, facts, list(facts), "experience", contexts, "Describe one relevant project?")
     assert not grounding_errors(text, facts, list(facts), "experience", contexts, "Describe your overall experience?")
+
+
+def test_future_plan_removes_past_experience_from_another_employer():
+    text = ("I would automate accessibility tests with Playwright. "
+            "Leveraging my Storybook experience from Northstar, I would streamline code reviews.")
+    assert proposed_answer(text) == "I would automate accessibility tests with Playwright."
+    facts = {"source.1": "Documented Storybook components and mentored developers."}
+    assert grounding_errors(text, facts, list(facts), "motivation", {"source.1": "Meridian"})
+
+
+@pytest.mark.parametrize("text", [
+    "Drawing on my time at Northstar, I would automate reviews.",
+    "I was a lead at Northstar and would manage the team.",
+    "I would use my previous commercial expertise in WCAG.",
+    "Having delivered an editor, I would use that experience.",
+])
+def test_plan_does_not_accept_embedded_personal_history(text):
+    assert not proposed_answer(text)
+
+
+def test_plan_stays_specific_without_candidate_history_or_cv_citations():
+    text = "I would profile rendering, isolate expensive validation, and add Playwright checks. This would help detect regressions before merging."
+    assert proposed_answer(text) == text

@@ -5,7 +5,7 @@ from .evidence import employers_in, normalize_quantity_words, unsupported_claims
 from .resume_links import URL, safe_url
 from .task_rules import task_set
 
-PAST = re.compile(r"\bI (?:have|had|built|developed|implemented|worked|work|specialize|led|managed|trained|delivered|designed|improved|reduced|used|created|shipped|achieved|mentored|documented|introduced|integrated|automated|optimized|cut|maintained|supported|spent)\b|"
+PAST = re.compile(r"\bI (?:have|had|was|built|developed|implemented|worked|work|specialize|led|managed|trained|delivered|designed|improved|reduced|used|created|shipped|achieved|mentored|documented|introduced|integrated|automated|optimized|cut|maintained|supported|spent)\b|"
                   r"\bI['’]ve\b|\bmy (?:experience|expertise|skills|proficiency|background|previous|past|last role|achievement|track record)\b|"
                   r"\bmy(?:\s+\w+){1,4}\s+experience\b|\bpast experience\b|"
                   r"\b(?:this|that|the|my|our) (?:project|role|work|implementation|system|solution)\b[^.!?]{0,65}\b(?:involved|included|reduced|improved|delivered|used|achieved|implemented|integrated|enabled)\b|"
@@ -67,8 +67,8 @@ def grounding_errors(text: str, facts: dict[str, str], fact_ids: list[str], mode
             errors.append("missing evidence")
         if history_tasks(claim) - history_tasks(cited):
             errors.append("unverified past task")
-        employers = employers_in(claim)
-        employers.extend(scope for scope in set(contexts.values()) if re.search(rf"\b(?:at|for)\s+{re.escape(scope)}\b", claim, re.I))
+        employers = employers_in(claim, include_origin=True)
+        employers.extend(scope for scope in set(contexts.values()) if re.search(rf"\b(?:at|for|from|with)\s+{re.escape(scope)}\b", claim, re.I))
         if employers:
             active_employer = employers[0].casefold()
         elif re.match(r"Separately\b|Elsewhere\b|Across (?:my )?(?:roles|projects)\b", claim, re.I):
@@ -84,3 +84,14 @@ def grounding_errors(text: str, facts: dict[str, str], fact_ids: list[str], mode
                 for key in fact_ids):
             errors.append("project claim is not documented")
     return sorted(set(errors))
+
+
+def proposed_answer(text: str) -> str:
+    """Keep complete future-facing sentences, without candidate-history assertions."""
+    kept = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+        if (PROPOSAL.search(sentence) and not PAST.search(normalize_quantity_words(sentence))
+                and not re.search(r"\bmy\b|\bhaving\b|\bprevious(?:ly)?\b|\bformerly\b|\bpast experience\b", sentence, re.I)
+                and not grounding_errors(sentence, {}, [], "approach")):
+            kept.append(sentence)
+    return " ".join(kept)

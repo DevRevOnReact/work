@@ -1,3 +1,4 @@
+import json
 from uuid import uuid4
 
 import httpx
@@ -106,3 +107,18 @@ def test_english_is_enforced_and_grounded_claim_passes(monkeypatch):
     result = generate(DraftInput(id=uuid4(), question="Расскажите об опыте", language="ru"),
                       {"resume": {}, "facts": {"source.0": "Built React interfaces."}, "policy": ""})
     assert result["evidence_ids"] == ["source.0"]
+
+
+@pytest.mark.parametrize("text", [
+    "I would automate accessibility checks with Playwright. Leveraging my Storybook experience from Northstar, I would streamline reviews.",
+    "Drawing on my time at Northstar, I would automate reviews.",
+])
+def test_direct_technical_plan_keeps_future_actions_without_personal_history(monkeypatch, text):
+    monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
+    monkeypatch.setattr(httpx, "post", lambda url, **kwargs: httpx.Response(200, request=httpx.Request("POST", url),
+        json={"message": {"content": json.dumps({"reply": text, "fact_ids": ["source.0"]})}}))
+    result = generate(DraftInput(id=uuid4(), question="How would you improve the workflow?"),
+                      {"resume": {}, "facts": {"source.0": "Documented Storybook components."}, "policy": ""})
+    answer = result["variants"]["professional"]
+    assert "I would" in answer and "Northstar" not in answer and "Storybook" not in answer
+    assert result["evidence_ids"] == []
