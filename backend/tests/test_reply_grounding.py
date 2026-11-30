@@ -29,3 +29,35 @@ def test_motivation_can_reference_real_tasks_without_claiming_company_employment
 def test_unknown_link_and_internal_fact_tags_remain_rejected():
     assert grounding_errors("My portfolio is https://invented.invalid/", FACTS, [], "motivation")
     assert grounding_errors("I built React forms (f1).", FACTS, ["source.1"], "experience")
+
+
+@pytest.mark.parametrize("quantity", ["seven", "seven-plus", "thirty", "one hundred", "five and a half", "seven point five"])
+@pytest.mark.parametrize("mode", ["experience", "motivation", "approach"])
+def test_spelled_tenure_cannot_bypass_numeric_grounding(quantity, mode):
+    facts = {"experience": "Documented total experience: 5.66 years."}
+    assert grounding_errors(f"I bring my {quantity} years of software development experience to the role.",
+                            facts, ["experience"], mode)
+
+
+def test_spelled_tenure_is_accepted_only_when_supported_and_not_assigned_to_a_skill():
+    facts = {"experience": "Five years of total experience.", "skills": "React"}
+    assert not grounding_errors("I have five years of total experience.", facts, ["experience"], "experience")
+    assert grounding_errors("I have five years of React experience.", facts, list(facts), "experience")
+    assert grounding_errors("I have five years of total experience.", {"source.0": "Built five projects."}, ["source.0"], "experience")
+
+
+def test_cited_tasks_from_different_employers_do_not_become_one_project():
+    facts = {"source.1": "Built a React editor.", "source.2": "Documented Storybook components and mentored developers."}
+    contexts = {"source.1": "Northstar", "source.2": "Meridian"}
+    text = "At Northstar, I built a React editor. I documented Storybook components and mentored developers."
+    assert "unverified employer/project association" in grounding_errors(text, facts, list(facts), "experience", contexts)
+    assert not grounding_errors(text, facts, list(facts), "experience", {key: "Northstar" for key in facts})
+    separate = "At Northstar, I built a React editor. At Meridian, I documented Storybook components and mentored developers."
+    assert not grounding_errors(separate, facts, list(facts), "experience", contexts)
+
+
+def test_inline_employment_evidence_still_keeps_unscoped_projects_separate():
+    facts = {"source.1": "At Northstar I developed a React editor.", "source.2": "Implemented role-based access to logistics workflows."}
+    text = "At Northstar I developed a React editor and implemented role-based access control."
+    assert "unverified employer/project association" in grounding_errors(text, facts, list(facts), "experience")
+    assert "unverified past task" in grounding_errors(text, facts, ["source.1"], "experience")

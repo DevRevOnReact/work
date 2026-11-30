@@ -5,7 +5,7 @@ import pytest
 
 from jobpilot.config import settings
 from jobpilot.domain import Profile
-from jobpilot.evidence import source_facts, unsupported_claims
+from jobpilot.evidence import source_contexts, source_facts, unsupported_claims
 from jobpilot.reply_assistant import AssistantError, DraftInput, generate
 from jobpilot.resumes import extract_facts
 
@@ -52,6 +52,19 @@ def test_total_tenure_does_not_become_skill_specific_tenure():
     assert unsupported_claims("I have 5 years of Python experience.", facts, list(facts))
     direct = {"source.0": "5 years of experience with React"}
     assert not unsupported_claims("I have 5 years of React experience.", direct, list(direct))
+
+
+def test_passages_retain_employer_provenance_without_rewriting_quoted_text():
+    profile = Profile(resume_text="Summary\nAt Northstar I develop a React editor.\nExperience\n"
+        "Northstar | Senior Software Engineer\nBuilt an editor with undo.\n"
+        "Meridian | Senior Software Engineer\nDocumented components in Storybook.\n"
+        "Technical Skills\nReact, TypeScript, Storybook")
+    facts = source_facts(profile, "React editor Storybook", limit=30)
+    contexts = source_contexts(profile, facts)
+    assert next(contexts[key] for key, text in facts.items() if text == "Built an editor with undo.") == "Northstar"
+    assert next(contexts[key] for key, text in facts.items() if text == "Documented components in Storybook.") == "Meridian"
+    assert next(contexts[key] for key, text in facts.items() if text.startswith("At Northstar")) == "Northstar"
+    assert next(key for key, text in facts.items() if text == "React, TypeScript, Storybook") not in contexts
 
 
 def test_search_does_not_credit_explicitly_denied_skill():

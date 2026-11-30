@@ -81,6 +81,29 @@ def test_unverified_tenure_and_unknown_question_ids_cannot_be_copied_as_facts(db
     assert "20 years" not in result["variants"]["professional"]
 
 
+@pytest.mark.parametrize("invented", [
+    "I bring my seven years of software development experience to this role.",
+    "At Northstar, I built a React editor. I documented Storybook components and mentored developers.",
+])
+def test_valid_model_packet_with_false_tenure_or_project_scope_keeps_source_draft(db, monkeypatch, invented):
+    request, info = setup(db)
+    context = prepare_application(db, request, info)
+    context["facts"].update({"experience": "Documented total experience: 5.66 years.",
+        "source.100": "Built a React editor.", "source.101": "Documented Storybook components and mentored developers."})
+    context["fact_contexts"].update({"source.100": "Northstar", "source.101": "Meridian"})
+    def hallucinate(url, **kwargs):
+        payload = json.loads(kwargs["json"]["messages"][1]["content"])
+        aliases = [key for key, value in payload["verified_resume_facts"].items()
+                   if value in {context["facts"][key] for key in ("experience", "source.100", "source.101")}]
+        rows = [{"id": row["id"], "answer": invented, "fact_ids": aliases} for row in payload["questions"]]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": rows})}})
+    monkeypatch.setattr(httpx, "post", hallucinate)
+    result = generate_application(request, context)
+    assert result["answers"][1]["generation"] == "source_excerpt"
+    assert result["answers"][1]["generation_issue"] == "unsupported_model_answer"
+    assert result["answers"][1]["answer"] != invented
+
+
 def test_profile_declarations_are_exact_and_options_are_not_inferred():
     profile = Profile(location="Batumi, Georgia", email="jane@example.invalid", work_authorization={"United States": False})
     assert static_answer(question("Email"), profile, {})[0] == profile.email

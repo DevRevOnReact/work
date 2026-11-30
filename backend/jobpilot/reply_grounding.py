@@ -1,14 +1,19 @@
 """Separate supported personal history from proposed solutions and motivation."""
 import re
 
-from .evidence import unsupported_claims
+from .evidence import employers_in, normalize_quantity_words, unsupported_claims
 from .resume_links import URL, safe_url
 from .task_rules import task_set
 
-PAST = re.compile(r"\bI (?:have|had|built|developed|implemented|worked|work|specialize|led|managed|trained|delivered|designed|improved|reduced|used|created|shipped|achieved|mentored)\b|"
+PAST = re.compile(r"\bI (?:have|had|built|developed|implemented|worked|work|specialize|led|managed|trained|delivered|designed|improved|reduced|used|created|shipped|achieved|mentored|documented|introduced|integrated|automated|optimized|cut|maintained|supported|spent)\b|"
                   r"\bI['’]ve\b|\bmy (?:experience|background|previous|past|last role|achievement|track record)\b|"
                   r"\bmy(?:\s+\w+){1,4}\s+experience\b|\bpast experience\b|"
-                  r"\b\d+(?:\.\d+)?\+? years? (?:of |in |with )|^(?:Built|Developed|Implemented|Integrated|Created|Delivered|Designed|Trained|Led|Managed|Improved|Reduced|Achieved|Mentored|Worked|Combined)\b", re.I)
+                  r"\b\d+(?:\.\d+)?\+?[ -]years? (?:of |in |with )|^(?:Built|Developed|Implemented|Integrated|Created|Delivered|Designed|Trained|Led|Managed|Improved|Reduced|Achieved|Mentored|Worked|Combined|Documented|Introduced|Automated|Optimized|Cut|Maintained|Supported)\b", re.I)
+HISTORY_DETAILS = {"access control": re.compile(r"\brbac\b|role[ -]based (?:access|control)|access control", re.I)}
+
+
+def history_tasks(text: str) -> set[str]:
+    return task_set(text) | {key for key, pattern in HISTORY_DETAILS.items() if pattern.search(text)}
 
 
 def answer_mode(question: str, *, opening: bool = False) -> str:
@@ -21,26 +26,47 @@ def answer_mode(question: str, *, opening: bool = False) -> str:
     return "experience"
 
 
-def grounding_errors(text: str, facts: dict[str, str], fact_ids: list[str], mode: str) -> list[str]:
+def grounding_errors(text: str, facts: dict[str, str], fact_ids: list[str], mode: str,
+                     fact_contexts: dict[str, str] | None = None) -> list[str]:
     if any(key not in facts for key in fact_ids):
         return ["unknown evidence"]
     if re.search("[А-Яа-яЁё]", text) or re.search(r"\b(?:source\.\d+|f\d+)\b|[{}]|fact_ids|```", text):
         return ["invalid answer format"]
-    cited = " ".join(facts[key] for key in fact_ids)
+    contexts = dict(fact_contexts or {})
+    for key in fact_ids:
+        explicit = employers_in(facts[key])
+        if len(explicit) == 1:
+            contexts.setdefault(key, explicit[0])
+    # Context is server-owned provenance, not model-supplied evidence.
+    scoped_facts = {key: f"At {contexts[key]}: {value}" if contexts.get(key) else value for key, value in facts.items()}
+    cited = " ".join(scoped_facts[key] for key in fact_ids)
     known_urls = {safe_url(match.group(), from_text=True) for match in URL.finditer(cited)}
     errors = []
     if any(safe_url(match.group(), from_text=True) not in known_urls for match in URL.finditer(text)):
         errors.append("unverified resume link")
     parts = re.split(r"(?<=[.!?])\s+|[;,]\s+(?:and\s+)?(?=I (?:would|will|want|aim|plan|intend)\b|My approach\b)|,\s+(?=leveraging (?:my|past)|drawing on (?:my|past))", text, flags=re.I)
-    claims = [part for part in parts if PAST.search(part) and not part.endswith("?")]
+    claims = [part for part in parts if PAST.search(normalize_quantity_words(part)) and not part.endswith("?")]
     if mode == "experience" and not claims and "?" not in text and not re.search(r"clarif|confirm|more details|further information", text, re.I):
         errors.append("no supported experience answer")
+    active_employer = ""
     for claim in claims:
-        errors.extend(unsupported_claims(claim, facts, fact_ids))
+        errors.extend(unsupported_claims(claim, scoped_facts, fact_ids))
         if not fact_ids:
             errors.append("missing evidence")
-        if task_set(claim) - task_set(cited):
+        if history_tasks(claim) - history_tasks(cited):
             errors.append("unverified past task")
+        employers = employers_in(claim)
+        employers.extend(scope for scope in set(contexts.values()) if re.search(rf"\b(?:at|for)\s+{re.escape(scope)}\b", claim, re.I))
+        if employers:
+            active_employer = employers[0].casefold()
+        elif re.match(r"Separately\b|Elsewhere\b|Across (?:my )?(?:roles|projects)\b", claim, re.I):
+            active_employer = ""
+        if active_employer:
+            scoped_ids = [key for key in fact_ids if contexts.get(key, "").casefold() == active_employer]
+            scoped_text = " ".join(scoped_facts[key] for key in scoped_ids)
+            if (not scoped_ids or unsupported_claims(claim, scoped_facts, scoped_ids)
+                    or history_tasks(claim) - history_tasks(scoped_text)):
+                errors.append("unverified employer/project association")
         if re.search(r"\bI (?:built|developed|implemented|delivered|led|managed|designed|improved)\b", claim, re.I) and not any(
                 key.startswith("source.") and re.search(r"built|develop|implement|deliver|design|creat|integrat|разработ|созда|внедр|реализ", facts[key], re.I)
                 for key in fact_ids):
