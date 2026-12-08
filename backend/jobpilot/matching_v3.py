@@ -61,6 +61,8 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
     header = "\n".join(resume.splitlines()[:12])[:1200]
     resume_roles = _role_types(header)
     job_roles = _role_types(job.title) or set(title_match["vacancy_roles"])
+    if set(title_match["vacancy_roles"]) == {"software"}:
+        job_roles = {"software"}  # AI-assisted tooling does not change the engineering profession.
     management = r"engineering manager|head of engineering|engineering director|руководитель.*разработ"
     if re.search(management, job.title, re.I):
         job_roles = {"management"}
@@ -89,6 +91,8 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
         compatible |= {"frontend", "backend"}
     specific_title = set(title_match["vacancy_roles"]) & {"frontend", "backend", "fullstack", "ai", "ml"}
     focus = job_roles if specific_title or job_roles & {"management", "non_software"} else inferred or job_roles
+    if job_roles == {"software"} and "fullstack" in inferred:
+        focus = {"fullstack"}
     if title_match["status"] == "mismatch":
         add("role", 0, 0, title_match["reason"])
         gaps.append(title_match["reason"])

@@ -85,6 +85,15 @@ def test_building_real_ai_products_is_distinct_from_per_task_training_gigs():
     assert result["recommendable"] and result["recommendation_gate"]["engagement_fit"]
 
 
+def test_using_ai_coding_tools_does_not_move_python_react_role_into_ai_search():
+    listing = job("Python React TypeScript required. Build forms and API integrations. Use AI coding tools.",
+                  title="Senior Software Engineer, Python/React, AI-assisted development")
+    fullstack = evaluate(listing, profile(search_direction="fullstack"))
+    ai = evaluate(listing, profile(search_direction="applied_ai"))
+    assert fullstack["breakdown"]["role"] == 10
+    assert ai["breakdown"]["role"] == 7
+
+
 def test_senior_headline_does_not_establish_staff_level():
     candidate = profile().model_copy(update={"resume_text": "Senior Full-Stack Engineer\n" + profile().resume_text})
     result = evaluate(job(title="Staff Software Engineer"), candidate)
