@@ -13,7 +13,7 @@ from jobpilot import workers
 def setup_resumes(db):
     import hashlib
     from jobpilot.models import ResumeFile
-    texts = ["Python backend engineer", "React frontend engineer"]
+    texts = ["Python backend engineer\nImplemented Python APIs and SQL database queries.", "React frontend engineer\nBuilt React components."]
     first = Resume(variant="general", filename="python.txt", storage_key="p.txt", sha256=hashlib.sha256(texts[0].encode()).hexdigest())
     second = Resume(variant="general", filename="react.txt", storage_key="r.txt", sha256=hashlib.sha256(texts[1].encode()).hexdigest())
     db.add_all([first, second]); db.flush()
@@ -21,7 +21,7 @@ def setup_resumes(db):
     db.add_all([ResumeFile(resume_id=first.id, content=texts[0].encode()),
                 ResumeFile(resume_id=second.id, content=texts[1].encode())])
     candidate = db.get(Candidate, 1)
-    candidate.facts = {**candidate.facts, "location": "Berlin", "resumes": {
+    candidate.facts = {**candidate.facts, "location": "Berlin, Germany", "resumes": {
         first.id: {"text": "Python backend engineer", "facts": {"skills": ["Python"], "location": ""}},
         second.id: {"text": "React frontend engineer", "facts": {"skills": ["React"], "location": ""}},
     }}
@@ -30,14 +30,14 @@ def setup_resumes(db):
 
 
 def vacancy():
-    return JobInput(provider="ashby", external_id="1", canonical_url="https://jobs.ashbyhq.com/acme/1", company="Acme", title="Python Engineer", location="Remote Berlin", description="Python and SQL", salary="$100k", published_at=datetime.now(UTC))
+    return JobInput(provider="ashby", external_id="1", canonical_url="https://jobs.ashbyhq.com/acme/1", company="Acme", title="Python Engineer", location="Remote Germany", description="Python and SQL. Build APIs and query databases.", salary="$100k", published_at=datetime.now(UTC))
 
 
 def test_independent_profiles_and_filters(db):
     first, second = setup_resumes(db)
-    assert search_profile(db, first.id).skills == ["Python"]
+    assert set(search_profile(db, first.id).skills) == {"Python", "SQL"}
     assert search_profile(db, second.id).skills == ["React"]
-    assert search_profile(db, first.id).location == "Berlin"
+    assert search_profile(db, first.id).location == "Berlin, Germany"
     job = vacancy()
     filters = SearchFilters(title="engineer", skills="Python, SQL", work_mode="remote", salary="yes", posted_days=7)
     assert matches(job, filters, {"score": 1, "eligibility": "unknown"})

@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .domain import JobInput, evaluate
 from .matching import SCORING_VERSION
-from .models import Candidate, Resume, SavedSearch, SearchNotification, TopVacancy
+from .models import Candidate, Resume, SavedSearch, SearchNotification, Source, TopVacancy
 from .resumes import verified_resume
 from .search_setup import resume_filters
 from .searches import make_results, search_profile
@@ -23,6 +23,13 @@ LEGACY_TITLES = {
 def refresh_search_scoring(db: Session, candidate: Candidate) -> None:
     if candidate.facts.get("search_scoring_version") == SCORING_VERSION:
         return
+    # GetYourGuide moved its public board. Retain the old source/history and the user's disabled state.
+    old_board = db.scalar(select(Source).where(Source.provider == "greenhouse", Source.board == "getyourguide"))
+    if old_board and old_board.enabled:
+        replacement = db.scalar(select(Source).where(Source.provider == "ashby", Source.board == "getyourguide"))
+        if replacement is None:
+            db.add(Source(provider="ashby", board="getyourguide", company=old_board.company, enabled=True))
+        old_board.enabled = False
     records = dict(candidate.facts.get("resumes", {}))
     previous_skills = {key: ", ".join(record.get("facts", {}).get("skills", []))[:300] for key, record in records.items()}
     updates = {}

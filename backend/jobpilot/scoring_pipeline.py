@@ -44,7 +44,7 @@ def score_batches(db: Session, search: SavedSearch, jobs: list[JobInput], *, at:
         else:
             keeper.sort(key=ranking_key)
         del keeper[SNAPSHOT_LIMIT:]
-        himalayas.extend(row for row in results if row["provider"] == "himalayas" and row.get("score_max", 0) >= 65
+        himalayas.extend(row for row in results if row["provider"] == "himalayas" and row.get("score_min", 0) >= 70
                           and row["explanation"].get("potential_match", True) and row.get("category") in {"priority", "promising", "clarify"})
         himalayas.sort(key=ranking_key)
         del himalayas[12:]

@@ -62,7 +62,8 @@ def verify_himalayas(jobs: list[dict[str, Any]]) -> tuple[list[Any], list[str]]:
                     raw = response.json()["job"]
                     if raw["guid"] != url:
                         raise ValueError("listing identity mismatch")
-                    fresh = [item.model_copy(update={"verified_at": now(), "verification_status": "source_confirmed"})
+                    fresh = [item.model_copy(update={"verified_at": now(), "verification_status": "source_confirmed",
+                                                    "discovered_at": publication(job.get("discovered_at"))})
                              for item in HimalayasSource.parse_list([raw])]
                 _himalayas_details[url] = monotonic(), fresh
                 while len(_himalayas_details) > 200:
@@ -246,7 +247,11 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             filtered_results = apply_decisions(db, results)
             count = max(0, count - (len(results) - len(filtered_results)))
             results = filtered_results
-            top_count, review_count = batch["top_count"], batch["review_count"]
+            from .top_vacancies import qualifies
+            # Detail verification can add undated Himalayas jobs or remove closed ones.
+            current_top = [row for row in results if qualifies(row, now())]
+            top_count = len(current_top)
+            review_count = sum(row.get("eligibility") == "unknown" and row.get("review_status") != "approved" for row in current_top)
             search.results, search.result_count = results[:500], count
             search.errors, search.status, search.completed_at = errors, "complete", now()
             search.progress = advance(progress, "complete", f"Готово: {count} результатов. "

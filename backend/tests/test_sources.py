@@ -117,7 +117,10 @@ async def test_remotive_keeps_geographic_restrictions_attribution_and_disk_cache
     assert first[0].published_at.year == 2026
 
 
-async def test_arbeitnow_uses_fixed_host_and_bounded_pages():
+async def test_arbeitnow_uses_fixed_host_and_bounded_pages(tmp_path, monkeypatch):
+    from jobpilot.config import settings
+    monkeypatch.setattr(settings(), "data_dir", tmp_path)
+    monkeypatch.setattr(ArbeitnowSource, "REQUEST_INTERVAL", 0)
     calls = []
     def respond(req):
         calls.append(req)

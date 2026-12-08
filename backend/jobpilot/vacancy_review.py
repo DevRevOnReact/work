@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .models import Candidate, SavedSearch, SearchNotification, TopVacancy, VacancyReview, now, uid
 from .services import audit
-from .top_vacancies import MIN_SCORE, WINDOW_HOURS, publication, save_top_vacancies
+from .top_vacancies import MIN_SCORE, WINDOW_HOURS, publication, selection_date, save_top_vacancies
 from .vacancy_identity import canonical_url, claim_delivery, identity, same_vacancy
 from .score_rules import ranking_key
 
@@ -37,7 +37,7 @@ def eligible_for_review(job: dict[str, Any]) -> bool:
     from .title_match import notification_allowed
     if not notification_allowed(job):
         return False
-    published = publication(job.get("published_at"))
+    published = selection_date(job)
     current = now()
     expiry = publication(job.get("expires_at"))
     if job.get("expires_at") and (expiry is None or expiry <= current):
@@ -111,7 +111,7 @@ def _queue(db: Session, review: VacancyReview, *, enqueue_without_credentials: b
             f"{reason or 'Доступность вакансии из вашего местоположения не подтверждена.'}\n\n"
             "Подтвердить — добавить в подборку; отклик не отправляется.\n"
             f"{job['canonical_url']}")
-    published = publication(job["published_at"])
+    published = selection_date(job)
     assert published is not None
     # Leave room for the final decision and Telegram's UTF-16 limit.
     if len(text.encode("utf-16-le")) // 2 > 3800:

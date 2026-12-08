@@ -98,7 +98,8 @@ def test_real_resume_wording_preserves_experience_skills_and_role(headline, vari
             job = vacancy().model_copy(update={"title": title, "location": "Remote EMEA",
                                                "description": "Python FastAPI React. Build LLM APIs."})
             result = evaluate(job, profile)
-            assert result["recommendable"], result["blockers"]
+            assert result["title_match"]["status"] == "matched" and not result["blockers"]
+            assert not result["recommendable"]  # A headline/Skills list alone does not prove the requested tasks.
         for title in ("Backend Engineer", "Full Stack Engineer", "Country Manager, Brazil"):
             assert not evaluate(vacancy().model_copy(update={"title": title}), profile)["recommendable"]
 
@@ -107,7 +108,7 @@ def test_go_language_is_recognized_without_confusing_english_verbs():
     assert "Go" in extract_facts("Backend Engineer\nPython, Go, SQL")[0]["skills"]
     profile = Profile(active_resume_id="test", resume_text="Backend Engineer\nPython APIs. Records go to a dispatcher.")
     result = evaluate(vacancy().model_copy(update={"title": "Go Backend Engineer", "description": "Go required."}), profile)
-    assert result["recommendable"] and "Go" in result["missing_skills"]
+    assert not result["recommendable"] and "Go" in result["missing_skills"]
     assert result["major_gaps"]
 
 

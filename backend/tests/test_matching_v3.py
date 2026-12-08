@@ -97,7 +97,7 @@ def test_fluent_does_not_become_c1():
 
 def test_remote_europe_is_unknown_for_georgia():
     r = evaluate(job(location="Remote Europe"), profile(), AT)
-    assert r["eligibility"] == "unknown" and r["category"] == "clarify" and r["recommendable"]
+    assert r["eligibility"] == "unknown" and r["category"] == "clarify" and not r["recommendable"]
 
 
 def test_explicit_incompatibility_keeps_source_quote_and_candidate_evidence():
@@ -174,7 +174,7 @@ def test_full_description_with_no_other_requirements_gets_ten_explained():
 
 def test_missing_core_skill_is_visible_and_never_an_automatic_exclusion():
     r = evaluate(job("Angular required. Build forms and API integrations."), profile(), AT)
-    assert r["recommendable"] and r["major_gaps"] and row(r, "stack")["score_max"] == 0
+    assert not r["recommendable"] and r["major_gaps"] and row(r, "stack")["score_max"] == 0
     assert r["category"] == "low"
 
 
@@ -228,7 +228,7 @@ def test_all_ten_parameters_can_reach_ten_with_direct_evidence():
 
 def test_location_label_is_not_an_explicit_residency_prohibition():
     result = evaluate(job(location="Remote Germany"), profile(), AT)
-    assert result["eligibility"] == "unknown" and result["recommendable"]
+    assert result["eligibility"] == "unknown" and not result["recommendable"]
 
 
 def test_b2b_unknown_is_separate_from_confirmed_employee_only():

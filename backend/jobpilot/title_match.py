@@ -4,7 +4,7 @@ from typing import Any
 
 from .domain import Profile
 
-VERSION = "title-v1"
+VERSION = "title-v2"
 MINIMUM_SCORE = 70
 ENGINEERING = {"frontend", "backend", "fullstack", "software", "ai"}
 PATTERNS = {
@@ -15,7 +15,8 @@ PATTERNS = {
     "devops": r"devops|site reliability|\bsre\b|platform engineer|infrastructure engineer",
     "security": r"security (?:engineer|analyst)|penetration|cybersecurity",
     "qa": r"\bqa\b|quality assurance|test (?:engineer|automation)|sdet",
-    "data": r"data (?:engineer|scientist|analyst)|analytics engineer|research scientist|machine learning|\bml engineer",
+    "data": r"data (?:engineer|scientist|analyst)|analytics engineer|(?:research|applied) scientists?",
+    "ml": r"machine learning|\bml engineer|\bai/ml engineer",
     "fullstack": r"full[ _-]?stack|фулл?ст[еэ]к",
     "frontend": r"front[ _-]?end|фронт[еэ]нд|\bui (?:engineer|developer)|\bweb (?:engineer|developer)|(?:react|vue|angular|javascript|typescript|next\.?js) (?:engineer|developer)",
     "backend": r"back[ _-]?end|б[эе]кенд|\bapi (?:engineer|developer)|(?:python|java|golang|go|c#|rust|ruby|php|kotlin|node\.?js) (?:engineer|developer)",
@@ -28,8 +29,10 @@ def families(title: str) -> set[str]:
     title = title.casefold().replace("–", "-").replace("—", "-")
     found = {key for key, pattern in PATTERNS.items() if re.search(pattern, title, re.I)}
     specialist = found - ENGINEERING
-    if specialist == {"data"} and "ai" in found and re.search(r"applied[ _-]?ai", title):
-        return {"data", "ai"}
+    if specialist - {"ml"}:
+        return specialist - {"ml"}
+    if specialist == {"ml"} and "ai" in found and re.search(r"applied[ _-]?ai", title):
+        return {"ml", "ai"}
     if specialist:
         return specialist  # Country Manager, AI remains a business role.
     if found - {"software"}:
@@ -81,4 +84,5 @@ def confirmed_score(job: dict[str, Any]) -> float:
 
 def notification_allowed(job: dict[str, Any]) -> bool:
     from .config import settings
-    return confirmed_score(job) >= max(MINIMUM_SCORE, settings().notification_min_score) and title_supported(job)
+    return (confirmed_score(job) >= max(MINIMUM_SCORE, settings().notification_min_score) and title_supported(job)
+            and job.get("explanation", {}).get("recommendable", True))

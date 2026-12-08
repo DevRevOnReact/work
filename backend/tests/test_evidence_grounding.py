@@ -78,7 +78,7 @@ def test_search_does_not_credit_explicitly_denied_skill():
                    description="Requirements: React and Python.")
     result = evaluate(job, profile)
     assert "Python" in result["missing_skills"]
-    assert result["recommendable"]
+    assert not result["recommendable"]  # The denied core skill cannot be offset by other criteria.
     assert next(c for c in result["criteria"] if c["key"] == "stack")["score_max"] < 10
 
 

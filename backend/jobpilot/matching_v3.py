@@ -17,10 +17,14 @@ SCORING_VERSION = VERSION
 
 def description_quality(job: JobInput) -> dict[str, Any]:
     words = len(job.description.split())
-    complete = (job.description_complete if job.description_complete is not None else words >= 80) and words >= MIN_DESCRIPTION_WORDS
+    english = len(re.findall(r"\b(?:the|and|with|you|your|our|we|required|experience|build|requirements|engineering)\b", job.description, re.I))
+    unsupported = len(re.findall(r"\b(?:los|las|para|una|nuestro|experiencia|desarrollo|trabajar|die|der|das|und|mit|wir|kenntnisse|erfahrung|für|les|des|avec|vous|nous|pour|une|dans|uma|nosso|você)\b", job.description, re.I))
+    supported_language = not (unsupported >= 8 and unsupported > english or len(re.findall(r"[\u3400-\u9fff\u3040-\u30ff]", job.description)) >= 20)
+    complete = (job.description_complete if job.description_complete is not None else words >= 80) and words >= MIN_DESCRIPTION_WORDS and supported_language
     return {"complete": complete, "substantive": words >= MIN_DESCRIPTION_WORDS, "word_count": words,
             "level": "full" if complete else "partial",
-            "reason": "Full source description." if complete else "Short or incomplete description; absent requirements remain unknown."}
+            "supported_language": supported_language,
+            "reason": "Full source description." if complete else "Description is incomplete or its language is not supported by requirement extraction; absent requirements remain unknown."}
 
 
 def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) -> dict[str, Any]:
@@ -56,7 +60,7 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
 
     header = "\n".join(resume.splitlines()[:12])[:1200]
     resume_roles = _role_types(header)
-    job_roles = _role_types(job.title)
+    job_roles = _role_types(job.title) or set(title_match["vacancy_roles"])
     management = r"engineering manager|head of engineering|engineering director|руководитель.*разработ"
     if re.search(management, job.title, re.I):
         job_roles = {"management"}
@@ -83,7 +87,8 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
     inferred = content_roles(req_skills, job.description)
     if "fullstack" in compatible:
         compatible |= {"frontend", "backend"}
-    focus = job_roles if job_roles & {"management", "non_software"} else inferred or job_roles
+    specific_title = set(title_match["vacancy_roles"]) & {"frontend", "backend", "fullstack", "ai", "ml"}
+    focus = job_roles if specific_title or job_roles & {"management", "non_software"} else inferred or job_roles
     if title_match["status"] == "mismatch":
         add("role", 0, 0, title_match["reason"])
         gaps.append(title_match["reason"])
@@ -291,18 +296,47 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
         category, category_reason = "low", "Достаточно определённые требования показывают слабое подтверждённое соответствие."
     eligibility = "rejected" if bad else "unknown" if critical else "eligible"
     confirmed_scores = {c["key"]: c["score_min"] for c in criteria}
+    # Absent optional conditions must not compensate for unrelated core work.
+    implementation_stack = {"React", "Vue", "Angular", "Next.js", "TypeScript", "JavaScript", "Python", "FastAPI", "Flask", "Django",
+                            "Node.js", "Java", "Go", "Kotlin", "Ruby", "Rust", "PHP", "C#", "C++", "Scala", "PyTorch", "TensorFlow"}
+    primary_groups = [set(alternatives) for alternatives in groups if set(alternatives) & implementation_stack]
+    primary_coverage = sum(bool(options & actual) for options in primary_groups) / len(primary_groups) if primary_groups else 0
+    required_missing = [r for r in tech if r["modality"] == "required" and set(r["alternatives"]) & implementation_stack
+                        and not set(r["alternatives"]) & actual]
+    specialized = [name for name in ("NetSuite", "SuiteScript", "Salesforce", "Apex", "SAP ABAP", "ServiceNow")
+                   if re.search(r"\b" + re.escape(name) + r"\b", job.title + " " + job.description, re.I)
+                   and not re.search(r"\b" + re.escape(name) + r"\b", resume, re.I)]
+    task_proof = any(ev.get("kind") == "project_task" for c in criteria if c["key"] == "responsibilities" for ev in c["evidence"])
+    core_fit = bool(quality["supported_language"] and confirmed_scores["role"] >= 7 and confirmed_scores["stack"] >= 4 and primary_coverage >= .75
+                    and confirmed_scores["responsibilities"] >= 6 and task_proof and not required_missing and not specialized
+                    and not (central & missing if groups else False))
+    if grade and grade[0].casefold() in {"staff", "principal", "director", "head", "manager"} and confirmed_scores["experience"] < 7:
+        core_fit = False
+    work_access = not any(c["status"] != "compatible" and c["category"] in {"geography", "format", "timezone"} for c in constraints)
+    recommendation_fit = core_fit and work_access
+    if title_match["status"] == "matched" and not bad:
+        if not quality["supported_language"]:
+            category, category_reason = "clarify", "Язык описания не поддержан извлечением требований; уверенная рекомендация недоступна."
+        elif not core_fit and quality["complete"]:
+            category, category_reason = "low", "Основная роль, обязательный стек, задачи или грейд не подтверждены; общий балл не компенсирует эти пробелы."
+        elif core_fit and not work_access:
+            category, category_reason = "clarify", "География или формат удалённой работы не подтверждены; вакансия сохранена для анализа, но не рекомендуется."
     potential_match = bool((confirmed_scores["role"] >= 7 and (confirmed_scores["stack"] >= 4 or confirmed_scores["responsibilities"] >= 4)) or
         (confirmed_scores["responsibilities"] >= 7 and re.search(r"software|developer|engineer|разработчик", job.title, re.I) and not non_software))
     for c in criteria:
         c["requirement_ids"] = [r["id"] for r in requirements if r["criterion"] == c["key"]]
     reasons = [c["reason"] + " Quote: " + c["quote"] for c in bad] + unknowns + profile.resume_parse_warnings
     return {"score": low, "score_min": low, "score_max": high, "category": category, "category_reason": category_reason,
-            "eligibility": eligibility, "recommendable": not bad and title_match["status"] == "matched", "title_match": title_match,
+            "eligibility": eligibility, "recommendable": not bad and title_match["status"] == "matched" and recommendation_fit, "title_match": title_match,
             "blockers": [c["reason"] + " Quote: " + c["quote"] for c in bad],
             "constraints": constraints, "requirements": requirements, "criteria": criteria,
             "breakdown": {c["key"]: c["score_min"] for c in criteria}, "scoring_version": VERSION,
             "profile_fingerprint": profile_fingerprint(profile), "evidence_version": evidence["version"],
-            "potential_match": potential_match and title_match["status"] == "matched",
+            "potential_match": potential_match and title_match["status"] == "matched" and recommendation_fit,
+            "recommendation_gate": {"core_fit": core_fit, "work_access": work_access,
+                "primary_stack_coverage": round(primary_coverage, 3), "missing_required_stack": [r["normalized"] for r in required_missing],
+                "unsupported_specialization": specialized,
+                "reason": "Core role, implementation stack and tasks must match; remote geography must be confirmed."},
             "prompt_version": None, "model_calls": 0, "active_resume_id": profile.active_resume_id,
             "resume_filename": profile.resume_filename, "direction": infer_direction(profile),
             "evaluated_criteria": evaluated, "description_quality": quality, "uncertainties": unknowns,

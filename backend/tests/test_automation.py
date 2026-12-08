@@ -28,7 +28,8 @@ def workspace(db, tmp_path, monkeypatch):
     monkeypatch.setattr(settings(), "data_dir", tmp_path)
     monkeypatch.setattr(settings(), "application_browser_headless", True)
     text = ("Jane Doe\nSenior Frontend Engineer\nReact Next.js TypeScript JavaScript Python.\n"
-            "SaaS fintech payments analytics. 5 years of software engineering experience.\nBuilt payment flows. English B2.")
+            "SaaS fintech payments analytics. 5 years of software engineering experience.\n"
+            "Built payment flows using React, Next.js, TypeScript, JavaScript and Python. English B2.")
     directory = tmp_path / "resumes"
     directory.mkdir()
     (directory / "cv.txt").write_bytes(text.encode())

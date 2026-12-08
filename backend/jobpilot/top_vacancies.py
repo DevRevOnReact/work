@@ -28,12 +28,22 @@ def publication(value: Any) -> datetime | None:
         return None
 
 
+def selection_date(job: dict[str, Any]) -> datetime | None:
+    """Unknown publication stays unknown. Verified Himalayas uses first discovery."""
+    published = publication(job.get("published_at"))
+    if published:
+        return published
+    if job.get("provider") == "himalayas" and job.get("verification_status") == "source_confirmed":
+        return publication(job.get("discovered_at"))
+    return None
+
+
 def qualifies(job: dict[str, Any], at: datetime | None = None) -> bool:
     from .title_match import confirmed_score, title_supported
     if not title_supported(job) or confirmed_score(job) < MIN_SCORE:
         return False
     current = at or now()
-    published = publication(job.get("published_at"))
+    published = selection_date(job)
     expiry = publication(job.get("expires_at"))
     if job.get("expires_at") and (expiry is None or expiry <= now()):
         return False
@@ -41,7 +51,8 @@ def qualifies(job: dict[str, Any], at: datetime | None = None) -> bool:
     if explanation.get("scoring_version", "").startswith("matching-v3"):
         return bool(published and current - timedelta(hours=WINDOW_HOURS) <= published <= current
                     and explanation.get("scoring_status") not in {"stale_profile", "stale_source"}
-                    and job.get("pool", "active") == "active"
+                    and (job.get("pool", "active") == "active" or
+                         (job.get("provider") == "himalayas" and job.get("verification_status") == "source_confirmed"))
                     and explanation.get("category") in {"priority", "promising", "clarify"}
                     and explanation.get("score_max", 0) >= MIN_SCORE
                     and explanation.get("potential_match", True)
@@ -75,7 +86,7 @@ def save_top_vacancies(db: Session, search: SavedSearch, results: list[dict[str,
         if row is None:
             row = TopVacancy(id=key, resume_id=search.resume_id)
             db.add(row)
-        published = publication(job["published_at"])
+        published = selection_date(job)
         assert published is not None
         row.data, row.score, row.published_at = job, job["score"], published
         if any(same_vacancy(peer.data, job) for peer in saved):

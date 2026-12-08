@@ -201,8 +201,20 @@ class RemotiveSource(PublicFeed):
 
 
 class ArbeitnowSource(PublicFeed):
+    REQUEST_INTERVAL = 1.0
+
     async def fetch(self, board: str, company: str) -> list[JobInput]:
-        output = []
+        from .config import settings
+        from time import time
+        cache = settings().data_dir / "arbeitnow-feed.json"
+        try:
+            saved = json.loads(cache.read_text(encoding="utf-8"))
+            if time() - saved["fetched_at"] < 3600:
+                self.diagnostics = {**saved["diagnostics"], "cached": True}
+                return [JobInput.model_validate(job) for job in saved["jobs"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        output: list[JobInput] = []
         # A bounded set of pages from a fixed host; never follow untrusted next URLs.
         seen: set[str] = set()
         for page in range(1, self.page_budget + 1):
@@ -210,7 +222,17 @@ class ArbeitnowSource(PublicFeed):
                 self.diagnostics["complete"] = False
                 self.diagnostics["stops"].append({"reason": "request_budget"})
                 break
-            data = await self.get(f"https://www.arbeitnow.com/api/job-board-api?page={page}")
+            if page > 1:
+                await asyncio.sleep(self.REQUEST_INTERVAL)
+            try:
+                data = await self.get(f"https://www.arbeitnow.com/api/job-board-api?page={page}")
+            except (httpx.HTTPError, ValueError) as exc:
+                if not output:
+                    raise
+                self.diagnostics["complete"] = False
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                self.diagnostics["stops"].append({"reason": "rate_limited" if status == 429 else "upstream_error", "page": page})
+                break
             self.diagnostics["pages"] += 1
             ids = {j["slug"] for j in data["data"]}
             if not ids or ids <= seen:
@@ -233,6 +255,11 @@ class ArbeitnowSource(PublicFeed):
             if page == self.page_budget:
                 self.diagnostics["complete"] = False
                 self.diagnostics["stops"].append({"reason": "page_budget"})
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        temporary = cache.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"fetched_at": time(), "jobs": [job.model_dump(mode="json") for job in output],
+                                          "diagnostics": self.diagnostics}), encoding="utf-8")
+        temporary.replace(cache)
         return output
 
 
@@ -276,7 +303,7 @@ class HimalayasSource(PublicFeed):
                         continue
                     if self.diagnostics["requests"]:
                         await asyncio.sleep(self.REQUEST_INTERVAL)
-                    params: dict[str, str | int] = {"q": row["query"], "sort": "recent", "page": page}
+                    params: dict[str, str | int] = {"q": row["query"], "sort": "recent", "page": page, "ai_training": "hide"}
                     if row["country"]:
                         params["country"] = row["country"]
                     try:

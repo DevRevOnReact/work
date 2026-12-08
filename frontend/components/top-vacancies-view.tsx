@@ -54,7 +54,7 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
     <VacancyTabs favorites={favorites} onChange={value => {setFavorites(value); setPage(0);}}/>
     <RegionTabs value={region} counts={data.data?.region_counts} total={data.data?.all_count} onChange={value => {setRegion(value); setPage(0);}}/>
     <p className="hint">Регион указан по географии вакансии и не подтверждает допуск к работе. Мультирегиональные вакансии могут быть в нескольких разделах; worldwide и неуточнённая география — OTHER.</p>
-    <p className="hint">Избранные вакансии сохраняются после окна поиска. Неизвестные даты и резерв доступны в поисках.</p>
+    <p className="hint">В подборку проходят совпадающие роль, основной стек и задачи с подтверждённой географией удалённой работы. Для проверенных вакансий Himalayas без даты публикации окно считается от первого обнаружения. Избранные вакансии сохраняются после окна поиска.</p>
     {favoriteError && <p className="notice error" role="alert">{favoriteError}</p>}
     <label>Источник вакансий<select value={provider} onChange={event => {setProvider(event.target.value); setPage(0);}}>
       <option value="">Все источники</option><option value="linkedin">LinkedIn</option><option value="himalayas">Himalayas</option></select></label>
@@ -71,7 +71,7 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
           <p>{job.company} · {job.location || "Местоположение не указано"}</p></div><div className="button-row">
           <FavoriteButton favorite={job.favorite} disabled={saving !== null} onClick={() => void saveFavorite(job.id, !job.favorite)}/>
           <ScoreRange score={job.score} min={job.score_min} max={job.score_max}/></div></div>
-        <small>{job.publication_label ? `LinkedIn: ${job.publication_label} (на момент проверки; время оценочное)` : <>{job.publication_kind === "updated" ? "Обновлено на Himalayas" : "Опубликовано"} {job.published_at ? new Date(job.published_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"}) : "—"} (Москва)</>} · {job.provider}</small>
+        <small>{job.publication_label ? `LinkedIn: ${job.publication_label} (на момент проверки; время оценочное)` : job.published_at ? <>Опубликовано {new Date(job.published_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"})} (Москва)</> : <>Дата публикации неизвестна{job.updated_at ? ` · обновлено на источнике ${new Date(job.updated_at).toLocaleString("ru-RU", {timeZone: "Europe/Moscow"})} (Москва)` : ""}</>} · {job.provider}</small>
         <small>Оценка по резюме: {job.resume_filename} · {job.search_name}</small>
         {job.regions?.length && <div className="tags">{job.regions.map(value => <span key={value} className="filter-chip">{value}</span>)}</div>}
         {job.eligibility === "rejected" && <p className="notice error">Есть ограничения допуска — проверьте условия вакансии.</p>}
@@ -85,7 +85,7 @@ export function TopVacanciesView({state: s}: {state: WorkspaceState}) {
         {job.application_url && <a className="button" href={job.application_url} target="_blank" rel="noreferrer">Открыть отклик ↗</a>}
         {job.provider !== "himalayas" && <AutoApplyButton canonicalUrl={job.canonical_url}/>}
       </article>)}</div>
-      {!data.data.items.length && <p className="empty-state">{favorites ? "В избранном пока пусто. Нажмите на сердечко у нужной вакансии." : "В подборке пока нет вакансий. Проверьте результаты поиска, неизвестные даты и резерв либо запустите обновление."}</p>}
+      {!data.data.items.length && <p className="empty-state">{favorites ? "В избранном пока пусто. Нажмите на сердечко у нужной вакансии." : "Пока нет вакансий с оценкой от 70, прошедших проверку роли, основного стека, задач и географии. Автопоиск продолжает работать каждые 3 часа; причины отказа доступны в архиве оценок поиска."}</p>}
       {data.data.total > 20 && <div className="pagination button-row">
         <button className="button" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Назад</button>
         <span>{page * 20 + 1}–{Math.min((page + 1) * 20, data.data.total)} из {data.data.total}</span>

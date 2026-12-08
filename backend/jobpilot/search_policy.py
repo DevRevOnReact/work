@@ -11,10 +11,10 @@ class SearchPolicy(BaseModel):
     per_query_pages: int = Field(default=5, ge=1, le=30)
     source_request_budget: int = Field(default=36, ge=1, le=150)
     adjacent_backend_enabled: bool = False
-    geography: list[str] = Field(default_factory=lambda: ["", "georgia"], max_length=10)
+    geography: list[str] = Field(default_factory=lambda: ["georgia"], max_length=10)
     queries: dict[str, list[str]] = Field(default_factory=lambda: {
-        "frontend": ["frontend react", "front-end typescript", "front end next.js", "product engineer react"],
-        "fullstack": ["fullstack python", "full-stack react", "full stack fastapi", "software engineer python react"],
+        "frontend": ["frontend", "front-end", "react", "next.js", "product engineer react"],
+        "fullstack": ["full stack", "fullstack", "full-stack", "python react", "fastapi"],
         "applied_ai": ["applied ai engineer", "ai software engineer", "ai product engineer", "llm engineer", "RAG python", "software engineer llm api"],
         "backend": ["python backend", "backend developer fastapi", "python engineer api"],
     })

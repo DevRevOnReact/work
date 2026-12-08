@@ -16,7 +16,7 @@ from .config import settings
 from .db import SessionLocal, session
 from .http import authenticate
 from .models import SavedSearch, SearchNotification, VacancyReview, now, uid
-from .top_vacancies import WINDOW_HOURS, publication, qualifies, top_rows
+from .top_vacancies import WINDOW_HOURS, publication, selection_date, qualifies, top_rows
 from .vacancy_identity import claim_delivery
 
 router = APIRouter(dependencies=[Depends(authenticate)])
@@ -81,7 +81,7 @@ def enqueue_top_telegram(db: Session, search_id: str, jobs: list[dict[str, Any]]
             # aliases even when a review already suppresses this notification.
             claim_delivery(db, job)
             continue
-        published = publication(job["published_at"])
+        published = selection_date(job)
         assert published is not None
         key = hashlib.sha256(f"telegram-top-v1:{job['canonical_url']}:{revision}".encode()).hexdigest() if revision else hashlib.sha256(f"telegram-top-v1:{job['canonical_url']}".encode()).hexdigest()
         if not claim_delivery(db, job):
@@ -90,7 +90,8 @@ def enqueue_top_telegram(db: Session, search_id: str, jobs: list[dict[str, Any]]
                    f"{job['company'][:120]} · {job['title'][:240]}\n{job.get('location', '')[:200]}\n"
                    + (f"Публикация LinkedIn: {job['publication_label']} (на момент проверки; время оценочное)\n\n"
                       if job.get("publication_label") else
-                      f"{'Обновлено на Himalayas' if job.get('publication_kind') == 'updated' else 'Опубликовано'}: {job['published_at']}\n\n")
+                      (f"Дата публикации неизвестна; обнаружено: {job.get('discovered_at')}\n\n" if not job.get('published_at') else
+                       f"Опубликовано: {job['published_at']}\n\n"))
                    + (("LinkedIn · " + ' '.join(job.get('description', '').split())[:500] + "\n\n")
                       if job.get("provider") == "linkedin" else "") + job['canonical_url'])
         if job.get("application_url"):
@@ -106,6 +107,7 @@ def enqueue_top_telegram(db: Session, search_id: str, jobs: list[dict[str, Any]]
                 + "\n".join(explanation.get("major_gaps", [])[:2]) + "\n"
                 + "\n".join(explanation.get("uncertainties", [])[:2]) + "\n"
                 f"Проверка: {job.get('verification_status', 'unverified')} · {job.get('verified_at') or '—'}\n"
+                + (f"Дата публикации неизвестна; обнаружено: {job.get('discovered_at')}\n" if not job.get('published_at') else "")
                 + job["canonical_url"])
             if job.get("application_url"):
                 message += "\nApply: " + job["application_url"]

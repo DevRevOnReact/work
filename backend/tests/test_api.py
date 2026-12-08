@@ -62,7 +62,7 @@ def test_manual_job_creation_and_duplicate_url(client, active_candidate):
     assert job["company"] == payload["company"]
     assert job["application"]["state"] == "MATCHED"
     assert client.post("/jobs/manual", headers=headers(), json=payload).status_code == 409
-    assert client.get("/jobs", headers=headers()).json()["total"] == 1
+    assert client.get("/jobs", headers=headers()).json()["total"] == 0  # Saved, but lacks evidence of relevant tasks.
 
 
 def test_reject_non_pdf(client):

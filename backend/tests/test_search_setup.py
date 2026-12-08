@@ -42,7 +42,7 @@ def test_retained_historical_resume_does_not_recreate_search(db):
 
 def test_any_all_alternatives_and_work_modes():
     job = vacancy()
-    assert matches(job, SearchFilters(title="Designer, Engineer", location="Armenia, Berlin", skills="React, Python", skills_mode="any"))
+    assert matches(job, SearchFilters(title="Designer, Engineer", location="Armenia, Germany", skills="React, Python", skills_mode="any"))
     assert not matches(job, SearchFilters(skills="React, Python", skills_mode="all"))
     assert not matches(job.model_copy(update={"description": "JavaScript"}), SearchFilters(skills="Java"))
     hybrid = job.model_copy(update={"location": "Hybrid / Remote Berlin"})
