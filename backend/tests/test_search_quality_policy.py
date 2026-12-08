@@ -104,6 +104,23 @@ def test_plural_apis_are_real_task_evidence_not_a_missing_capability():
     assert result["breakdown"]["responsibilities"] == 10
 
 
+def test_legacy_himalayas_publication_snapshot_still_requires_an_open_detail_check():
+    candidate = {**notification_job(), "provider": "himalayas", "published_at": now().isoformat()}
+    assert not qualifies(candidate)
+
+
+def test_closed_source_suppresses_a_legacy_top_card_without_source_revision(db):
+    from jobpilot.assessment_store import record_id
+    from jobpilot.models import VacancyRecord
+    saved = search(db)
+    candidate = notification_job()
+    assert not candidate["explanation"].get("source_revision")
+    save_top_vacancies(db, saved, [candidate]); db.flush()
+    db.add(VacancyRecord(id=record_id(candidate),data={**candidate,"verification_status":"closed"},content_hash="f"*64))
+    db.flush()
+    assert not top_rows(db)
+
+
 def test_senior_headline_does_not_establish_staff_level():
     candidate = profile().model_copy(update={"resume_text": "Senior Full-Stack Engineer\n" + profile().resume_text})
     result = evaluate(job(title="Staff Software Engineer"), candidate)

@@ -42,6 +42,8 @@ def qualifies(job: dict[str, Any], at: datetime | None = None) -> bool:
     from .title_match import confirmed_score, title_supported
     if not title_supported(job) or confirmed_score(job) < MIN_SCORE:
         return False
+    if job.get("provider") == "himalayas" and job.get("verification_status") != "source_confirmed":
+        return False
     current = at or now()
     published = selection_date(job)
     expiry = publication(job.get("expires_at"))
@@ -171,6 +173,8 @@ def top_rows(db: Session, provider: str = "", *, favorites: bool = False, summar
             row.data = {**row.data, "explanation": {**explanation, "scoring_status": "stale_profile", "category": "clarify",
                 "category_reason": "Профиль или файл резюме изменился; требуется повторная оценка."}}
         source = revisions.get(row.data.get("vacancy_id") or record_id(row.data))
+        if source and source.source_status in {"closed", "not_listed_in_primary_feed"}:
+            continue
         if source and explanation.get("source_revision") and explanation["source_revision"] != source.content_hash:
             if not row.favorite or source.source_status in {"closed", "not_listed_in_primary_feed"}:
                 continue
