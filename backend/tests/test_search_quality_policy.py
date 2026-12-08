@@ -94,6 +94,16 @@ def test_using_ai_coding_tools_does_not_move_python_react_role_into_ai_search():
     assert ai["breakdown"]["role"] == 7
 
 
+def test_plural_apis_are_real_task_evidence_not_a_missing_capability():
+    from jobpilot.candidate_evidence import extract_evidence
+    text = "Full-Stack Engineer\nBuilt Python APIs with Flask and PostgreSQL."
+    evidence = extract_evidence(text, "fixture.txt")
+    assert evidence["tasks"]["api"][0]["kind"] == "project_task"
+    result = evaluate(job("Python required. Build APIs.", title="Python Backend Engineer"), profile(text=text))
+    assert "api" in next(c for c in result["criteria"] if c["key"] == "responsibilities")["reason"]
+    assert result["breakdown"]["responsibilities"] == 10
+
+
 def test_senior_headline_does_not_establish_staff_level():
     candidate = profile().model_copy(update={"resume_text": "Senior Full-Stack Engineer\n" + profile().resume_text})
     result = evaluate(job(title="Staff Software Engineer"), candidate)

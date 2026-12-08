@@ -3,6 +3,7 @@ import re
 from .matching_legacy import TASKS as LEGACY_TASKS
 
 TASKS = {**LEGACY_TASKS,
+    "api": r"\bapis?\b|интеграц|typed contracts|контракт.*api",
     "llm_integration": r"(?:integrat\w*|api\w*|build\w*)[^.\n]{0,70}(?:llm|language model)|llm apis?|structured outputs?|\brag\b|pgvector",
     "model_training": r"train(?:ing|ed)?[^.\n]{0,60}(?:models?|neural|networks?)|training (?:large |language )?models",
     "neural_training": r"train(?:ing|ed)?[^.\n]{0,40}(?:neural|deep learning)|(?:neural|deep learning)[^.\n]{0,30}train",
