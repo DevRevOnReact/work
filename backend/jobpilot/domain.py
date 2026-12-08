@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-MATCHING_VERSION = "matching-v3.2"
+MATCHING_VERSION = "matching-v3.2.1"
 
 class Profile(BaseModel):
     full_name: str | None = None

@@ -306,9 +306,13 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
     specialized = [name for name in ("NetSuite", "SuiteScript", "Salesforce", "Apex", "SAP ABAP", "ServiceNow")
                    if re.search(r"\b" + re.escape(name) + r"\b", job.title + " " + job.description, re.I)
                    and not re.search(r"\b" + re.escape(name) + r"\b", resume, re.I)]
+    training_tasks = bool(re.search(r"AI (?:training|coding tasks|tutoring)|train AI (?:coding )?models|data annotat|\bRLHF\b", job.title + " " + job.description, re.I)
+                          and re.search(r"per task|output[ -]based|paid.*task|tasks? that (?:pass|meet)", job.description, re.I))
+    ongoing_work = bool(re.search(r"long[ -]term.*(?:B2B|contract)|долгосрочн", resume[:1200], re.I))
+    engagement_fit = not (training_tasks and ongoing_work)
     task_proof = any(ev.get("kind") == "project_task" for c in criteria if c["key"] == "responsibilities" for ev in c["evidence"])
     core_fit = bool(quality["supported_language"] and confirmed_scores["role"] >= 7 and confirmed_scores["stack"] >= 4 and primary_coverage >= .75
-                    and confirmed_scores["responsibilities"] >= 6 and task_proof and not required_missing and not specialized
+                    and confirmed_scores["responsibilities"] >= 6 and task_proof and engagement_fit and not required_missing and not specialized
                     and not (central & missing if groups else False))
     if grade and grade[0].casefold() in {"staff", "principal", "director", "head", "manager"} and confirmed_scores["experience"] < 7:
         core_fit = False
@@ -318,7 +322,8 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
         if not quality["supported_language"]:
             category, category_reason = "clarify", "Язык описания не поддержан извлечением требований; уверенная рекомендация недоступна."
         elif not core_fit and quality["complete"]:
-            category, category_reason = "low", "Основная роль, обязательный стек, задачи или грейд не подтверждены; общий балл не компенсирует эти пробелы."
+            category, category_reason = "low", ("Сдельные задания по обучению AI не соответствуют поиску долгосрочного контракта." if not engagement_fit else
+                "Основная роль, обязательный стек, задачи или грейд не подтверждены; общий балл не компенсирует эти пробелы.")
         elif core_fit and not work_access:
             category, category_reason = "clarify", "География или формат удалённой работы не подтверждены; вакансия сохранена для анализа, но не рекомендуется."
     potential_match = bool((confirmed_scores["role"] >= 7 and (confirmed_scores["stack"] >= 4 or confirmed_scores["responsibilities"] >= 4)) or
@@ -335,6 +340,7 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
             "potential_match": potential_match and title_match["status"] == "matched" and recommendation_fit,
             "recommendation_gate": {"core_fit": core_fit, "work_access": work_access,
                 "primary_stack_coverage": round(primary_coverage, 3), "missing_required_stack": [r["normalized"] for r in required_missing],
+                "engagement_fit": engagement_fit,
                 "unsupported_specialization": specialized,
                 "reason": "Core role, implementation stack and tasks must match; remote geography must be confirmed."},
             "prompt_version": None, "model_calls": 0, "active_resume_id": profile.active_resume_id,

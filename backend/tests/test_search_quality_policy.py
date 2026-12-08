@@ -69,6 +69,22 @@ def test_explicit_frontend_title_keeps_its_direction_despite_incidental_api_back
     assert next(c for c in result["criteria"] if c["key"] == "role")["score_min"] == 10
 
 
+@pytest.mark.parametrize("description", [
+    "React TypeScript Python. Build forms and API integrations for an AI training project. Compensation is output-based, paid per task.",
+    "Build APIs and React forms. React TypeScript Python required. Your tasks train AI coding models. Pay per task that passes review.",
+])
+def test_piecework_ai_training_is_not_a_long_term_engineering_contract(description):
+    candidate = profile().model_copy(update={"resume_text": profile().resume_text.replace("Remote | B2B", "Remote | Long-term B2B contracts")})
+    result = evaluate(job(description), candidate)
+    assert not result["recommendable"] and not result["recommendation_gate"]["engagement_fit"]
+
+
+def test_building_real_ai_products_is_distinct_from_per_task_training_gigs():
+    candidate = profile().model_copy(update={"resume_text": profile().resume_text.replace("Remote | B2B", "Remote | Long-term B2B contracts")})
+    result = evaluate(job("React TypeScript Python required. Build forms and API integrations for an AI product. Evaluate model reliability."), candidate)
+    assert result["recommendable"] and result["recommendation_gate"]["engagement_fit"]
+
+
 def test_senior_headline_does_not_establish_staff_level():
     candidate = profile().model_copy(update={"resume_text": "Senior Full-Stack Engineer\n" + profile().resume_text})
     result = evaluate(job(title="Staff Software Engineer"), candidate)

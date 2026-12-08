@@ -74,7 +74,8 @@ def test_archive_reevaluation_and_outcome_keep_original_resume_and_rule_version(
         assert client.post("/recruitment-outcomes", json={"vacancy_id": item["vacancy_id"], "search_id": search.id,
             "status": "interview"}).status_code == 200
         outcome = db.scalar(select(RecruitmentOutcome))
-        assert outcome.resume_id == search.resume_id and outcome.scoring_version == "matching-v3.2"
+        from jobpilot.score_rules import VERSION
+        assert outcome.resume_id == search.resume_id and outcome.scoring_version == VERSION
         assert outcome.assessment["score_min"] == sum(c["score_min"] for c in outcome.assessment["criteria"])
     finally:
         app.dependency_overrides.clear()
