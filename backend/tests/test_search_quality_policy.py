@@ -121,6 +121,16 @@ def test_closed_source_suppresses_a_legacy_top_card_without_source_revision(db):
     assert not top_rows(db)
 
 
+def test_agentic_software_role_is_ai_even_when_it_uses_react_and_typescript():
+    frontend = Profile(active_resume_id="r",resume_text="Jane Doe\nSenior Frontend Engineer\nBuilt React editors and TypeScript interfaces.")
+    ai = Profile(active_resume_id="a",resume_text="Jane Doe\nApplied AI Engineer | LLM Systems\nBuilt agent systems.")
+    title = "Senior Agentic Software Engineer | Example"
+    assert match_title(title,frontend)["status"] == "mismatch"
+    assert match_title(title,ai)["status"] == "matched"
+    result=evaluate(job("React TypeScript required. Build editor interfaces and agent orchestration.",title=title),frontend)
+    assert not result["recommendable"] and not result["potential_match"]
+
+
 def test_senior_headline_does_not_establish_staff_level():
     candidate = profile().model_copy(update={"resume_text": "Senior Full-Stack Engineer\n" + profile().resume_text})
     result = evaluate(job(title="Staff Software Engineer"), candidate)

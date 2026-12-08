@@ -20,7 +20,7 @@ PATTERNS = {
     "fullstack": r"full[ _-]?stack|фулл?ст[еэ]к",
     "frontend": r"front[ _-]?end|фронт[еэ]нд|\bui (?:engineer|developer)|\bweb (?:engineer|developer)|(?:react|vue|angular|javascript|typescript|next\.?js) (?:engineer|developer)",
     "backend": r"back[ _-]?end|б[эе]кенд|\bapi (?:engineer|developer)|(?:python|java|golang|go|c#|rust|ruby|php|kotlin|node\.?js) (?:engineer|developer)",
-    "ai": r"applied[ _-]?ai|\bai (?:software |product |application )?(?:engineer|developer)|\bllm (?:engineer|developer)|generative ai|genai",
+    "ai": r"applied[ _-]?ai|\bai (?:software |product |application )?(?:engineer|developer)|\bllm (?:engineer|developer)|\bagentic (?:software )?(?:engineer|developer)|\bagent (?:systems |platform )?engineer|generative ai|genai",
     "software": r"software (?:engineer|developer)|product (?:engineer|developer)|разработчик программного обеспечения",
 }
 
