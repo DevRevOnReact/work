@@ -357,7 +357,15 @@ def evaluate_match(job: JobInput, profile: Profile, at: datetime | None = None) 
 
 
 def infer_direction(profile: Profile) -> str:
-    header = "\n".join(profile.resume_text.splitlines()[:12]) + " " + (profile.resume_filename or "")
+    from .title_match import resume_headline, families
+    if profile.search_direction:
+        return profile.search_direction
+    roles = families(resume_headline(profile))
+    for role, direction in [("ai", "applied_ai"), ("ml", "applied_ai"), ("fullstack", "fullstack"),
+                             ("frontend", "frontend"), ("backend", "backend")]:
+        if role in roles:
+            return direction
+    header = profile.resume_filename or ""
     if re.search(r"applied.?ai|ai.?engineer|llm|react.python.ai", header, re.I):
         return "applied_ai"
     if re.search(r"full[ _-]?stack", header, re.I):

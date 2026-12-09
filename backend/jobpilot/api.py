@@ -40,8 +40,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         refresh_resume_records(db)
         bootstrap(db)
         from .companies import seed_companies
-        from .search_setup import ensure_resume_searches
+        from .search_setup import ensure_discovery_sources, ensure_resume_searches
         ensure_resume_searches(db)
+        ensure_discovery_sources(db)
         seed_companies(db)
         db.commit()
     from .search_runtime import SearchRuntime

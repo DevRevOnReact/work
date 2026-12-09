@@ -162,7 +162,8 @@ def test_refresh_invalidates_incompatible_top_without_sending_messages(db):
     bootstrap(db)
     retained = db.scalar(select(TopVacancy))
     assert retained is not None and retained.data["explanation"]["major_gaps"]
-    assert value.filters["title"] == "" and value.filters["direction"] == "frontend"
+    # A stale variant label cannot override the actual Python backend headline.
+    assert value.filters["title"] == "" and value.filters["direction"] == "backend"
     before = dict(candidate.facts)
     bootstrap(db)
     assert candidate.facts == before

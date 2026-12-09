@@ -13,6 +13,7 @@ from jobpilot.models import Candidate, RecruitmentOutcome, Resume, ResumeFile, S
 from jobpilot.search_runner import run_saved_search
 from jobpilot.searches import make_results
 from jobpilot.top_vacancies import top_rows
+from jobpilot.title_match import VERSION as TITLE_VERSION
 from test_matching_v3 import CV, job
 
 
@@ -195,7 +196,7 @@ def test_notifications_wait_for_cycle_and_use_one_whole_winning_resume(db):
     common = {**job().model_dump(mode="json"), "published_at": now().isoformat(), "eligibility": "eligible", "pool": "active"}
     def assessment(points):
         return {"score_min": points, "score_max": points, "category": "promising", "scoring_version": "matching-v3.2",
-                "title_match": {"version": "title-v2", "status": "matched", "resume_roles": ["fullstack"]},
+                "title_match": {"version": TITLE_VERSION, "status": "matched", "resume_roles": ["fullstack"]},
                 "recommendable": True, "potential_match": True, "resume_filename": f"{points}.txt"}
     save_top_vacancies(db, search, [{**common, "score": 70, "explanation": assessment(70)}])
     db.commit()

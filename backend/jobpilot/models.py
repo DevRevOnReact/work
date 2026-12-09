@@ -78,7 +78,8 @@ class Job(Base):
     def __init__(self, **values: Any) -> None:
         # Existing importers pass JobInput.model_dump() directly to this model.
         keys = ("application_url", "expires_at", "publication_kind", "remote_countries", "remote_timezone_offsets",
-                "updated_at", "verified_at", "verification_status", "description_complete", "source_mirrors", "original_external_id")
+                "updated_at", "verified_at", "verification_status", "description_complete", "source_mirrors", "original_external_id",
+                "publication_label", "date_evidence")
         source = {key: values.pop(key) for key in keys if key in values}
         if source:
             values["source_data"] = {**(values.get("source_data") or {}),

@@ -172,17 +172,30 @@ reload, refresh and mobile layout without changing user records.
 
 ### Public LinkedIn research
 
-The top page can filter by LinkedIn. A separate Codex heartbeat researches
-public job pages every three hours while the computer and Codex are running;
-coverage is partial and is not LinkedIn's complete vacancy feed. It does not
-connect a mailbox or use a logged-in LinkedIn session. Publication freshness
+LinkedIn is a built-in source in ordinary saved searches and can be selected
+in the platform filter. Startup connects its public search once while preserving
+an explicitly disabled source. Each run builds queries from the selected CV's
+headline and evidenced stack, interleaves role and technology queries, and checks
+live job descriptions before scoring. A contact block before a headline does not
+hide its role; mentioning LLM tools in a frontend CV does not turn it into an AI CV.
+Explicit search directions exclude unrelated role titles even for a broader CV.
+Coverage is partial and is not LinkedIn's complete vacancy feed. It does not
+connect a mailbox or use a logged-in LinkedIn session. Login requirements,
+throttling and unavailable descriptions appear in source errors and coverage
+diagnostics; other feeds continue. A 429/999 response pauses subsequent LinkedIn
+requests across searches in the process for at least 15 minutes and respects a
+longer `Retry-After`. Search cards alone never become scored results.
+The existing verified-candidate inbox remains available for independent public
+research. Publication freshness
 is checked on the live job page. Absolute dates are preferred; a fresh English
 relative label can establish a conservative lower publication bound (one extra
-time unit plus five minutes). Ambiguous ages of two or more days are excluded.
+time unit plus five minutes). A relative age of two days cannot establish
+freshness within the top's 72-hour window; ordinary searches retain their wider period.
 The original relative label is retained and displayed as an estimate in Telegram
 and the top page. Relative ages in cached search snippets are never accepted.
-Each run searches up to 12 queries and checks up to 40 distinct job pages,
-rotating across React, Vue/PixiJS, full-stack and worldwide remote roles.
+The public adapter uses the saved source budgets, reserving two thirds of the
+HTTP budget for descriptions. Remote searches include worldwide discovery;
+the actual listing's geographic restrictions still apply during scoring.
 
 Research records contain the job URL, title, employer, location, factual summary,
 publication timestamp, date evidence and verification timestamp. Run
@@ -190,11 +203,11 @@ publication timestamp, date evidence and verification timestamp. Run
 and generate a safely encoded, idempotent INSERT for the existing database.
 The API processes this inbox, applies enabled searches and their selected
 resumes, and computes scores itself. Records cannot supply a score. Only scores
-of at least 60 enter the top and the existing Telegram outbox; messages include
+of at least 70 with confirmed role and core-fit checks enter the top and the existing Telegram outbox; messages include
 a short description and the complete LinkedIn URL. `/linkedin/jobs/status`
 reports processing counts behind the same authentication as other app APIs.
-The normal hosted employer-board schedule remains independent of this heartbeat.
-The heartbeat can queue research reports using `scripts/prepare_linkedin_report.py`;
+Built-in LinkedIn discovery uses the same saved-search schedule as employer boards.
+An independent research heartbeat can queue reports using `scripts/prepare_linkedin_report.py`;
 normal count-only reports are suppressed on delivery while errors remain visible.
 Its counts must come from the actual check and database processing state; pending
 candidates are not reported as delivered. The same run timestamp makes retries

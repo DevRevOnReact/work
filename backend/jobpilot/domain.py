@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-MATCHING_VERSION = "matching-v3.2.3"
+MATCHING_VERSION = "matching-v3.2.4"
 
 class Profile(BaseModel):
     full_name: str | None = None
@@ -50,6 +50,8 @@ class JobInput(BaseModel):
     description: str
     salary: str | None = None
     published_at: datetime | None = None
+    publication_label: str = ""
+    date_evidence: str = ""
     application_url: str = ""
     expires_at: datetime | None = None
     publication_kind: Literal["published", "updated"] = "published"

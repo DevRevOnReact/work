@@ -4,7 +4,7 @@ from typing import Any
 
 from .domain import Profile
 
-VERSION = "title-v2"
+VERSION = "title-v3"
 MINIMUM_SCORE = 70
 ENGINEERING = {"frontend", "backend", "fullstack", "software", "ai"}
 PATTERNS = {
@@ -21,7 +21,7 @@ PATTERNS = {
     "frontend": r"front[ _-]?end|фронт[еэ]нд|\bui (?:engineer|developer)|\bweb (?:engineer|developer)|(?:react|vue|angular|javascript|typescript|next\.?js) (?:engineer|developer)",
     "backend": r"back[ _-]?end|б[эе]кенд|\bapi (?:engineer|developer)|(?:python|java|golang|go|c#|rust|ruby|php|kotlin|node\.?js) (?:engineer|developer)",
     "ai": r"applied[ _-]?ai|\bai (?:software |product |application )?(?:engineer|developer)|\bllm (?:engineer|developer)|\bagentic (?:software )?(?:engineer|developer)|\bagent (?:systems |platform )?engineer|generative ai|genai",
-    "software": r"software (?:engineer|developer)|product (?:engineer|developer)|разработчик программного обеспечения",
+    "software": r"software (?:development )?(?:engineer|developer)|product (?:engineer|developer)|founding engineer|разработчик программного обеспечения",
 }
 
 
@@ -40,13 +40,23 @@ def families(title: str) -> set[str]:
     return found
 
 
-def match_title(title: str, profile: Profile) -> dict[str, Any]:
+def resume_headline(profile: Profile) -> str:
     lines = [line.strip() for line in profile.resume_text.splitlines() if line.strip()]
-    header = "\n".join(line for line in lines[:3] if re.search(
-        r"engineer|developer|manager|director|frontend|full[ _-]?stack|backend|инженер|разработчик|фронт|б[эе]кенд", line, re.I))
+    # Contact blocks can precede the headline. Do not merge later employment
+    # titles into the candidate's intended profession.
+    return next((line for line in lines[:8] if families(line)), "")
+
+
+def match_title(title: str, profile: Profile) -> dict[str, Any]:
+    header = resume_headline(profile)
     resume_roles = families(header) or families(profile.resume_filename or "")
     vacancy_roles = families(title)
     allowed = compatible_roles(resume_roles)
+    direction_roles = {"frontend": {"frontend", "software"}, "backend": {"backend", "software"},
+                       "fullstack": {"fullstack", "frontend", "backend", "software"},
+                       "applied_ai": {"ai", "ml", "software"}}
+    if profile.search_direction in direction_roles:
+        allowed &= direction_roles[profile.search_direction]
     matched = bool(vacancy_roles & allowed)
     status = "matched" if matched else "mismatch" if vacancy_roles and resume_roles else "unknown"
     return {"version": VERSION, "status": status, "vacancy_title": title, "resume_headline": header[:400],
@@ -64,6 +74,8 @@ def compatible_roles(resume_roles: set[str]) -> set[str]:
         allowed.add("software")
     if "software" in resume_roles:
         allowed |= {"frontend", "backend", "fullstack"}
+    if "ml" in resume_roles:
+        allowed |= {"ai", "software"}
     return allowed
 
 

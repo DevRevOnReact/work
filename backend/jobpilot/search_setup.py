@@ -1,23 +1,31 @@
 """Idempotent defaults: existing searches and candidate preferences always win."""
 import hashlib
-import re
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Candidate, Resume, SavedSearch
+from .models import Candidate, Resume, SavedSearch, Source
 from .searches import SearchFilters
 
 
+def ensure_discovery_sources(db: Session) -> None:
+    """Connect newly supported aggregators once; retain explicitly disabled rows."""
+    for provider, board, company in [("linkedin", "public", "LinkedIn · публичные вакансии"),
+                                      ("himalayas", "remote", "Himalayas · remote jobs")]:
+        if db.scalar(select(Source.id).where(Source.provider == provider, Source.board == board)) is None:
+            db.add(Source(provider=provider, board=board, company=company))
+    db.flush()
+
+
 def resume_filters(resume: Resume, record: dict[str, Any]) -> SearchFilters:
-    text = record.get("text", "")
-    headline = " ".join(text.splitlines()[:12]).casefold()
-    variant = resume.variant
-    direction = "applied_ai" if re.search(r"\b(?:ai[/ -]ml|applied ai|ai engineer|ml engineer|llm|machine learning)\b", headline) else (
-        "fullstack" if variant in {"full-stack", "react-python-ai"} or re.search(r"full[ -]?stack", headline) else
-        "frontend" if variant == "frontend" or re.search(r"front[ -]?end", headline) else "backend")
+    from .domain import Profile
+    from .matching_v3 import infer_direction
+    from .title_match import resume_headline
+    profile = Profile(resume_text=record.get("text", ""), resume_filename=resume.filename)
+    direction = infer_direction(profile) if resume_headline(profile) else {
+        "full-stack": "fullstack", "react-python-ai": "applied_ai", "frontend": "frontend"}.get(resume.variant, "backend")
     # Titles discover candidates. Content-based scoring determines their relevance.
     return SearchFilters.model_validate({"direction": direction, "skills_mode": "any", "work_mode": "remote", "posted_days": 30})
 

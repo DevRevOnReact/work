@@ -8,6 +8,7 @@ from sqlalchemy import select
 from jobpilot import notifications
 from jobpilot.config import settings
 from jobpilot.models import Resume, SavedSearch, SearchNotification, now
+from jobpilot.title_match import VERSION as TITLE_VERSION
 
 
 def search(db):
@@ -23,7 +24,7 @@ def search(db):
 def job(url="https://jobs.example/1"):
     return {"score": 80, "company": "Example", "title": "Frontend Engineer", "location": "Remote",
             "canonical_url": url, "eligibility": "eligible", "published_at": now().isoformat(),
-            "explanation": {"title_match": {"version": "title-v2", "status": "matched", "resume_roles": ["fullstack"]}}}
+            "explanation": {"title_match": {"version": TITLE_VERSION, "status": "matched", "resume_roles": ["fullstack"]}}}
 
 
 def enable(monkeypatch):

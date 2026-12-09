@@ -15,7 +15,7 @@ export function SearchEditor({selected, resumes, pending, onSave, onCancel}: {
     e.preventDefault(); void onSave({name, resume_id: resume, enabled, filters});
   }}><h2>{selected ? "Настройки поиска" : "Новый поиск"}</h2>
     <label>Направление<select value={filters.direction || ""} onChange={e => setFilters({...filters, direction: e.target.value})}>
-      <option value="">По резюме / все направления</option><option value="frontend">Frontend</option><option value="fullstack">Full-stack</option>
+      <option value="">По выбранному резюме</option><option value="frontend">Frontend</option><option value="fullstack">Full-stack</option>
       <option value="applied_ai">Applied AI</option><option value="backend">Python backend</option></select></label>
     <fieldset disabled={pending}>
       <div className="form-grid two">

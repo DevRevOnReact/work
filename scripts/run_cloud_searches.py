@@ -18,6 +18,8 @@ def main() -> None:
     if not os.environ.get("DATABASE_URL", "").startswith("postgresql+psycopg://"):
         raise RuntimeError("Cloud search job requires a persistent PostgreSQL DATABASE_URL")
     with SessionLocal() as db:
+        from jobpilot.search_setup import ensure_discovery_sources
+        ensure_discovery_sources(db)
         recovered = list(db.scalars(update(SavedSearch).where(
             SavedSearch.status.in_(["queued", "running"]),
             SavedSearch.started_at < datetime.now(timezone.utc) - timedelta(minutes=20),

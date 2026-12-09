@@ -7,7 +7,7 @@ from .matching import SCORING_VERSION
 from .models import Candidate, Resume, SavedSearch, SearchNotification, Source, TopVacancy
 from .resumes import verified_resume
 from .search_setup import resume_filters
-from .searches import make_results, search_profile
+from .searches import SearchFilters, make_results, search_profile
 from .search_policy import policy_for
 from .top_vacancies import save_top_vacancies
 
@@ -54,6 +54,11 @@ def refresh_search_scoring(db: Session, candidate: Candidate) -> None:
     searches = {search.id: search for search in db.scalars(select(SavedSearch))}
     for search in searches.values():
         resume = db.get(Resume, search.resume_id)
+        if resume and search.name.endswith("· основной поиск"):
+            defaults = resume_filters(resume, records.get(resume.id, {}))
+            current = SearchFilters.model_validate(search.filters)
+            if current.model_dump(exclude={"direction"}) == defaults.model_dump(exclude={"direction"}):
+                search.filters = {**search.filters, "direction": defaults.direction}
         if resume and search.name.endswith("· основной поиск") and search.filters.get("title") in LEGACY_TITLES:
             defaults = resume_filters(resume, records.get(resume.id, {}))
             changed = {"title": "", "direction": defaults.direction}

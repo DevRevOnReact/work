@@ -373,13 +373,16 @@ class HimalayasSource(PublicFeed):
         return output
 
 
-ADAPTERS: dict[str, type[GreenhouseSource | AshbySource | LeverSource | RemotiveSource | ArbeitnowSource | HimalayasSource]] = {
+from .linkedin_source import LinkedInSource  # noqa: E402
+
+ADAPTERS: dict[str, type[GreenhouseSource | AshbySource | LeverSource | RemotiveSource | ArbeitnowSource | HimalayasSource | LinkedInSource]] = {
     "greenhouse": GreenhouseSource,
     "ashby": AshbySource,
     "lever": LeverSource,
     "remotive": RemotiveSource,
     "arbeitnow": ArbeitnowSource,
     "himalayas": HimalayasSource,
+    "linkedin": LinkedInSource,
 }
 
 # Public employer boards, not an internet-wide search index. These are high-
@@ -441,6 +444,7 @@ _catalog = Path(__file__).with_name("starter_catalog.json")
 if _catalog.exists():
     STARTER_SOURCES = json.loads(_catalog.read_text(encoding="utf-8"))
 STARTER_SOURCES += [
+    {"provider": "linkedin", "board": "public", "company": "LinkedIn · публичные вакансии"},
     {"provider": "himalayas", "board": "remote", "company": "Himalayas · remote jobs"},
     {"provider": "remotive", "board": "all", "company": "Remotive · международные удалённые вакансии"},
     {"provider": "arbeitnow", "board": "all", "company": "Arbeitnow · компании Европы"},

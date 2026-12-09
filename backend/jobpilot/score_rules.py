@@ -4,7 +4,7 @@ from datetime import datetime
 import hashlib
 import json
 
-VERSION = "matching-v3.2.3"
+VERSION = "matching-v3.2.4"
 EXTRACTION_VERSION = "requirements-v1.0"
 CRITERIA = (
     ("availability", "Доступность работы"),

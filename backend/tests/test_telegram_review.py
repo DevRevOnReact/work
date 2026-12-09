@@ -10,6 +10,7 @@ from test_saved_searches import setup_resumes, vacancy
 
 from jobpilot import domain, notifications, telegram, top_vacancies, vacancy_review
 from jobpilot.models import Audit, Candidate, SavedSearch, SearchNotification, TopVacancy, VacancyReview, now
+from jobpilot.title_match import VERSION as TITLE_VERSION
 
 
 @pytest.fixture
@@ -21,7 +22,7 @@ def review_setup(db, monkeypatch):
     db.add_all([search, other]); db.commit()
     job = {**vacancy().model_dump(mode="json"), "score": 85, "eligibility": "unknown",
            "explanation": {"score": 85, "eligibility": "unknown", "recommendable": True,
-                           "title_match": {"version": "title-v2", "status": "matched", "resume_roles": ["fullstack"]},
+                           "title_match": {"version": TITLE_VERSION, "status": "matched", "resume_roles": ["fullstack"]},
                            "reasons": ["Неизвестно: право на работу требует подтверждения"]}}
     search.results, search.result_count = [job], 1
     other.results, other.result_count = [job], 1

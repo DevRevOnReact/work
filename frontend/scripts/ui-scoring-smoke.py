@@ -98,6 +98,13 @@ def main():
             page.get_by_label("Бюджет страниц источника", exact=True).fill("40")
             page.get_by_role("button", name="Сохранить матрицу поиска").click()
             expect(page.get_by_text("Матрица сохранена для следующих запусков")).to_be_visible()
+            page.get_by_role("button", name="Настроить", exact=True).click()
+            expect(page.get_by_role("combobox", name="Направление", exact=True)).to_have_value("frontend")
+            page.get_by_role("combobox", name="Направление", exact=True).select_option("applied_ai")
+            page.get_by_text("Все параметры ·", exact=False).click()
+            page.get_by_role("combobox", name="Платформа", exact=True).select_option("linkedin")
+            expect(page.get_by_role("combobox", name="Платформа", exact=True)).to_have_value("linkedin")
+            page.get_by_role("button", name="Отмена", exact=True).click()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name + " horizontal overflow"
             page.screenshot(path=str(output / f"scoring-{name}.png"), full_page=True)
             page.close()
@@ -106,7 +113,7 @@ def main():
     assert sum(action == "outcome" for action, _ in actions) == 2
     assert all(body["status"] == "interview" for action, body in actions if action == "outcome")
     print(json.dumps({"criteria": 10, "range": True, "archive": True, "reevaluate": True, "policy": True,
-        "outcomes": True, "desktop_and_mobile": True, "external_actions": 0, "errors": errors}))
+        "outcomes": True, "direction_and_linkedin_filters": True, "desktop_and_mobile": True, "external_actions": 0, "errors": errors}))
 
 
 if __name__ == "__main__":

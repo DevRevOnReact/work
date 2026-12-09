@@ -114,15 +114,19 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             filters = SearchFilters.model_validate(search.filters)
             candidate = db.get(Candidate, 1)
             policy = policy_for(candidate.facts if candidate else {})
-            plan = policy.plan(filters.direction)
             window_days = policy.repeat_days if prior_success else policy.initial_days
             sources = [source for source in db.scalars(select(Source).where(Source.enabled.is_(True)))
                        if (not filters.provider or source.provider == filters.provider)
-                       and (source.provider in {"remotive", "arbeitnow", "himalayas"} or not phrases(filters.company) or
+                       and (source.provider in {"remotive", "arbeitnow", "himalayas", "linkedin"} or not phrases(filters.company) or
                             any(term in source.company.casefold() for term in phrases(filters.company)))]
+            if not sources:
+                raise ValueError("Нет включённых источников, соответствующих компании и платформе")
+            from .searches import search_profile
+            profile = search_profile(db, search.resume_id)
+            if filters.direction:
+                profile = profile.model_copy(update={"search_direction": filters.direction})
+            plan = policy.plan_for_profile(profile, filters.direction)
             db.commit()
-        if not sources:
-            raise ValueError("Нет включённых источников, соответствующих компании и платформе")
         country = ""
         if any(source.provider == "himalayas" for source in sources):
             from .domain import _countries
@@ -142,8 +146,9 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                     nonlocal done
                     async with semaphore:
                         import hashlib, json
-                        signature = hashlib.sha256(json.dumps([plan, policy.model_dump()], sort_keys=True).encode()).hexdigest()[:16]
-                        key = source.provider, source.board + (":" + signature if source.provider == "himalayas" else ""), source.company
+                        signature = hashlib.sha256(json.dumps([plan, policy.model_dump(), profile.model_dump(),
+                            filters.work_mode, filters.posted_days or window_days], sort_keys=True).encode()).hexdigest()[:16]
+                        key = source.provider, source.board + (":" + signature if source.provider in {"himalayas", "linkedin"} else ""), source.company
                         cached = _cache.get(key) if use_cache else None
                         instance = None
                         try:
@@ -162,6 +167,10 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                                 instance.request_budget = policy.source_request_budget
                                 instance.per_query_pages = policy.per_query_pages
                                 instance.search_plan = plan
+                                if source.provider == "linkedin":
+                                    instance.profile = profile
+                                    instance.work_mode = filters.work_mode
+                                    instance.posted_days = filters.posted_days or window_days
                                 if isinstance(instance, HimalayasSource):
                                     jobs = await instance.fetch(source.board, source.company, country=country)
                                 else:
@@ -181,6 +190,11 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                             }) for job in jobs)
                             source.error, source.synced_at = None, now()
                             message = f"{source.company}: получено {len(jobs)} вакансий"
+                            if source.provider == "linkedin" and any(stop.get("reason") in {"detail_unavailable", "unverified_detail"}
+                                    for stop in source_diagnostics[source.id].get("stops", [])):
+                                source.error = "Часть описаний LinkedIn не удалось проверить; охват неполный"
+                                errors.append(f"{source.company}: {source.error}")
+                                source_diagnostics[source.id]["error"] = source.error
                         except Exception as exc:
                             status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
                             source.error = f"HTTP {status}" if status else (
@@ -205,7 +219,7 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                 db.execute(update(Source).where(Source.id == source.id).values(
                     error=source.error, synced_at=source.synced_at))
             db.commit()
-        if len(errors) == len(sources):
+        if not inputs and all(source.error for source in sources):
             raise ValueError("Не удалось загрузить ни один источник")
         checked_at = now()
         fresh = sum(published_today(job, checked_at) for job in inputs)
@@ -268,8 +282,11 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             search.progress["duplicates"] = batch["duplicates"]
             search.progress["unknown_dates"] = unknown
             search.progress["closed_from_primary_feed"] = len(closed)
-            search.progress["integrations"] = {"linkedin": {"mode": "verified_import",
-                "automatic_discovery": False, "reason": "Automatic LinkedIn discovery requires a separate supported integration."}}
+            linkedin = [d for d in source_diagnostics.values() if d["provider"] == "linkedin"]
+            search.progress["discovery_queries"] = plan
+            search.progress["integrations"] = {"linkedin": {"mode": "public_search" if linkedin else "not_selected",
+                "automatic_discovery": bool(linkedin), "reason": ("Публичный поиск по выбранному резюме с проверкой описаний; охват ограничен."
+                if linkedin else "Источник LinkedIn отключён или исключён фильтром платформы.")}}
             search.progress["source_counts"] = {source.provider: sum(job.provider == source.provider for job in inputs)
                                                for source in sources}
             from .notifications import enqueue_digest, release_selection_notifications, enqueue_search_report

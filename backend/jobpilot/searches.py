@@ -28,7 +28,7 @@ class SearchFilters(BaseModel):
     location: str = Field(default="", max_length=200)
     work_mode: Literal["", "remote", "hybrid", "onsite"] = ""
     salary: Literal["", "yes", "no"] = ""
-    provider: Literal["", "greenhouse", "ashby", "lever", "remotive", "arbeitnow", "himalayas"] = ""
+    provider: Literal["", "greenhouse", "ashby", "lever", "remotive", "arbeitnow", "himalayas", "linkedin"] = ""
     eligibility: Literal["", "eligible", "unknown", "rejected"] = ""
     min_score: int = Field(default=0, ge=0, le=100)
     posted_days: int = Field(default=0, ge=0, le=3650)
