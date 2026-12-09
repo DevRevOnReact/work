@@ -17,6 +17,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 
 from .answers import NeedsAttention
 from .domain import JobInput, Profile
+from .cv_focus import VacancyFocus, sentences
 
 SECTION_ORDER = ("Summary", "Experience", "Selected Projects", "Technical Skills", "Education", "Languages")
 HEADINGS = {
@@ -75,7 +76,73 @@ def section_blocks(section: str, lines: list[str]) -> list[Block]:
     return blocks
 
 
+def focused_sections(sections: dict[str, list[str]], job: JobInput, plan: dict[str, Any]) -> tuple[dict[str, list[Block]], dict]:
+    focus = VacancyFocus(job)
+    output = {name: section_blocks(name, lines) for name, lines in sections.items()}
+    omitted: list[dict[str, str]] = []
+    kept = 0
+    if not focus.skills and not focus.tasks and not focus.words:
+        return output, {"omitted_count": 0, "omitted": [], "kept_details": 0, "selected_source_projects": 0}
+
+    def record(section: str, context: str, blocks: list[Block], indices: list[int]) -> list[Block]:
+        nonlocal kept
+        kept += len(indices)
+        omitted.extend({"section": section, "context": context, "text": block.text}
+                       for i, block in enumerate(blocks) if i not in indices)
+        return [blocks[i] for i in indices]
+
+    summary = [Block("text", sentence) for block in output["Summary"] for sentence in sentences(block.text)]
+    chosen = focus.select([b.text for b in summary], 2, 650, fallback=True)
+    output["Summary"] = record("Summary", "", summary, sorted(chosen))
+
+    groups: list[list[Block]] = []
+    for block in output["Experience"]:
+        if not groups or block.kind == "subheading":
+            groups.append([])
+        groups[-1].append(block)
+    experience: list[Block] = []
+    for i, group in enumerate(groups):
+        headers = [b for b in group if b.kind in {"subheading", "meta"}]
+        details = [b for b in group if b.kind not in {"subheading", "meta"}]
+        indices = focus.select([b.text for b in details], 4 if i == 0 else 2, 2000 if i == 0 else 1200,
+                               fallback=not headers)
+        experience.extend(headers)
+        experience.extend(record("Experience", headers[0].text if headers else "", details, indices))
+    output["Experience"] = experience
+    if not any(focus.score(block.text) > 0 for block in summary):
+        details = [block for block in experience if block.kind not in {"subheading", "meta"}]
+        best = focus.select([block.text for block in details], 1, 650)
+        if best:
+            output["Summary"] = [Block("text", details[best[0]].text)]
+
+    projects: list[list[Block]] = []
+    for block in output["Selected Projects"]:
+        if not projects or block.kind == "subheading":
+            projects.append([])
+        projects[-1].append(block)
+    indices = focus.select([" ".join(b.text for b in group) for group in projects], 2, 1100)
+    selected_projects: list[Block] = []
+    for i, group in enumerate(projects):
+        if i not in indices:
+            omitted.append({"section": "Selected Projects", "context": "", "text": " ".join(b.text for b in group)})
+    for i in indices:
+        selected_projects.extend(projects[i])
+    output["Selected Projects"] = selected_projects
+    if plan["matched"]:
+        output["Technical Skills"] = [Block("text", ", ".join(row["term"] for row in plan["matched"]))]
+    else:
+        skills = output["Technical Skills"]
+        selected = focus.select([b.text for b in skills], 2, 500, fallback=True)
+        output["Technical Skills"] = record("Technical Skills", "", skills, selected)
+    return output, {"omitted_count": len(omitted), "omitted": omitted[:40], "kept_details": kept,
+                    "selected_source_projects": len(indices)}
+
+
 def cv_blocks(profile: Profile, job: JobInput, plan: dict[str, Any], concept: dict | None = None) -> list[Block]:
+    return cv_document(profile, job, plan, [concept] if concept else [])[0]
+
+
+def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects: list[dict]) -> tuple[list[Block], dict]:
     sections: dict[str, list[str]] = {name: [] for name in SECTION_ORDER}
     header: list[str] = []
     current: str | None = None
@@ -99,19 +166,20 @@ def cv_blocks(profile: Profile, job: JobInput, plan: dict[str, Any], concept: di
                profile.linkedin, profile.github, profile.portfolio) if value and value.casefold() not in profile.resume_text.casefold()]
     if contact:
         blocks.append(Block("contact", " | ".join(contact)))
+    focused, report = focused_sections(sections, job, plan)
     for section in SECTION_ORDER:
-        lines = sections[section]
-        keywords = ", ".join(row["term"] for row in plan["matched"]) if section == "Technical Skills" else ""
-        if not lines and not keywords and not (section == "Selected Projects" and concept):
+        source_blocks = focused[section]
+        if not source_blocks and not (section == "Selected Projects" and projects):
             continue
         blocks.append(Block("heading", section))
-        if keywords:
-            blocks.append(Block("text", "Relevant technologies | " + keywords))
-        blocks.extend(section_blocks(section, lines))
-        if section == "Selected Projects" and concept:
-            blocks.append(Block("subheading", concept["title"]))
-            blocks.extend(Block("bullet", step) for step in concept["steps"])
-    return blocks
+        blocks.extend(source_blocks)
+        if section == "Selected Projects":
+            for project in projects:
+                blocks.append(Block("subheading", project["title"]))
+                blocks.extend(Block("bullet", step) for step in project["steps"])
+    report["generated_projects"] = len(projects)
+    report["words"] = len(" ".join(block.text for block in blocks).split())
+    return blocks, report
 
 
 @lru_cache(maxsize=1)
@@ -136,23 +204,25 @@ def fonts() -> tuple[str, str]:
 
 def render_pdf(blocks: list[Block]) -> bytes:
     regular, bold = fonts()
-    base = ParagraphStyle("body", fontName=regular, fontSize=10.5, leading=14.2, spaceAfter=2,
+    dense = len(blocks) > 30 and len(" ".join(block.text for block in blocks).split()) <= 600
+    base = ParagraphStyle("body", fontName=regular, fontSize=10 if dense else 10.5,
+                          leading=12.8 if dense else 14.2, spaceAfter=1 if dense else 2,
                           textColor=colors.HexColor("#171717"), allowWidows=0, allowOrphans=0,
                           splitLongWords=True)
     styles = {
         "text": base,
         "bullet": ParagraphStyle("bullet", parent=base, leftIndent=11, firstLineIndent=0,
-                                 bulletIndent=0, bulletFontName=regular, bulletFontSize=10.5, spaceAfter=0),
-        "name": ParagraphStyle("name", parent=base, fontName=bold, fontSize=26, leading=30,
+                                 bulletIndent=0, bulletFontName=regular, bulletFontSize=10 if dense else 10.5, spaceAfter=0),
+        "name": ParagraphStyle("name", parent=base, fontName=bold, fontSize=24 if dense else 26, leading=28 if dense else 30,
                                spaceAfter=2, keepWithNext=True),
         "role": ParagraphStyle("role", parent=base, fontName=bold, fontSize=13, leading=17,
                                spaceAfter=2, keepWithNext=True),
-        "contact": ParagraphStyle("contact", parent=base, fontSize=9, leading=12, spaceAfter=0),
-        "heading": ParagraphStyle("section", parent=base, fontName=bold, fontSize=14, leading=18,
-                                  spaceBefore=8, spaceAfter=4, keepWithNext=True),
-        "subheading": ParagraphStyle("subheading", parent=base, fontName=bold, fontSize=11.5, leading=15,
-                                     spaceBefore=5, spaceAfter=1, keepWithNext=True),
-        "meta": ParagraphStyle("meta", parent=base, fontSize=9, leading=12, spaceAfter=3,
+        "contact": ParagraphStyle("contact", parent=base, fontSize=8.5 if dense else 9, leading=10.5 if dense else 12, spaceAfter=0),
+        "heading": ParagraphStyle("section", parent=base, fontName=bold, fontSize=12.5 if dense else 14, leading=16 if dense else 18,
+                                  spaceBefore=6 if dense else 8, spaceAfter=3 if dense else 4, keepWithNext=True),
+        "subheading": ParagraphStyle("subheading", parent=base, fontName=bold, fontSize=10.5 if dense else 11.5, leading=13.5 if dense else 15,
+                                     spaceBefore=4 if dense else 5, spaceAfter=1, keepWithNext=True),
+        "meta": ParagraphStyle("meta", parent=base, fontSize=8.5 if dense else 9, leading=10.5 if dense else 12, spaceAfter=2 if dense else 3,
                                textColor=colors.HexColor("#444444"), keepWithNext=True),
     }
     output = BytesIO()

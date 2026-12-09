@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from .assistant_model import model_options
 from .config import settings
 from .domain import JobInput, Profile
+from .requirements import extract_requirements
+from .evidence import source_facts
 
 
 class ProjectConcept(BaseModel):
@@ -30,19 +32,36 @@ class ProjectConcept(BaseModel):
     @field_validator("steps")
     @classmethod
     def future_steps(cls, steps: list[str]) -> list[str]:
-        if any(not step.startswith("I would ") or len(step) > 350 for step in steps):
+        if any(not step.startswith("I would ") or len(step) > 240 for step in steps):
             raise ValueError("Concept steps must describe a future approach")
         return steps
 
 
-def suggest_concept(profile: Profile, vacancy: JobInput) -> tuple[ProjectConcept | None, str]:
+class ProjectBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    projects: list[ProjectConcept] = Field(min_length=2, max_length=2)
+
+    @model_validator(mode="after")
+    def distinct_projects(self) -> "ProjectBatch":
+        if len({project.title.casefold() for project in self.projects}) != len(self.projects):
+            raise ValueError("Projects must address distinct cases")
+        return self
+
+
+def suggest_projects(profile: Profile, vacancy: JobInput) -> tuple[list[ProjectConcept], str]:
     base = settings().assistant_model_url
     if not base:
-        return None, "Для идеи кейса подключите серверную модель помощника. PDF с подтверждённым опытом уже готов."
-    schema = ProjectConcept.model_json_schema()
-    system = ("Suggest one hypothetical portfolio project addressing the vacancy's actual tasks. Write in English. "
+        return [], "Для подготовки двух кейсов подключите серверную модель помощника. PDF уже готов."
+    schema = ProjectBatch.model_json_schema()
+    requirements = sorted(extract_requirements(vacancy.title, vacancy.description),
+        key=lambda row: {"required": 0, "unclear": 1, "preferred": 2}[row["modality"]])
+    priorities = [{"requirement": row["normalized"], "modality": row["modality"], "quote": row["quote"][:160]}
+                  for row in requirements if row["category"] in {"technology", "task", "experience"}][:14]
+    system = ("Suggest exactly two distinct portfolio projects addressing different concrete priorities of the vacancy. Write in English. "
         "It has NOT been implemented: do not invent employment, past achievements, metrics, credentials or years. "
-        "Use a short project title and 2-3 concrete implementation steps, each starting with 'I would '. "
+        "For each project use a short specific title and 2 concise implementation steps, each starting with 'I would '. "
+        "Use the documented examples as context, but do not repeat those cases: propose complementary scenarios. "
+        "Keep each step within 180 characters. Cover a real task, technical approach and validation method. "
         "Use only the specific project name as title, without prefixes such as concept, proposed, draft or AI-generated. "
         "Do not include editorial labels, completion-status annotations or disclaimers in the title or steps. "
         "Distinguish an approach from candidate history; technologies beyond the known skills are learning goals. "
@@ -51,13 +70,15 @@ def suggest_concept(profile: Profile, vacancy: JobInput) -> tuple[ProjectConcept
         response = httpx.post(base.rstrip("/") + "/api/chat", timeout=httpx.Timeout(35, connect=5),
             json={**model_options(), "stream": False, "format": schema,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": json.dumps({
-                    "vacancy": {"title": vacancy.title, "description": vacancy.description[:6000]},
-                    "documented_skills": profile.skills}, ensure_ascii=False)}],
-                "options": {"num_ctx": 4096, "num_predict": 450, "temperature": .4}, "keep_alive": "3m"})
+                    "vacancy": {"title": vacancy.title, "description": vacancy.description[:1800], "priorities": priorities},
+                    "documented_skills": profile.skills,
+                    "existing_examples": [value for key, value in source_facts(profile, vacancy.title + ' ' + vacancy.description, limit=3).items()
+                                          if key.startswith('source.')]}, ensure_ascii=False)}],
+                "options": {"num_ctx": 4096, "num_predict": 750, "temperature": .4}, "keep_alive": "3m"})
         response.raise_for_status()
         raw = response.json()
         if raw.get("done_reason") == "length":
             raise ValueError("Incomplete concept")
-        return ProjectConcept.model_validate_json(raw["message"]["content"]), ""
+        return ProjectBatch.model_validate_json(raw["message"]["content"]).projects, ""
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        return None, "Не удалось подготовить описание проекта. PDF с подтверждённым опытом уже готов."
+        return [], "Не удалось подготовить два кейса. PDF с подтверждённым опытом уже готов."

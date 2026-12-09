@@ -55,13 +55,16 @@ def main():
                         "matched": [{"skill": "React", "term": "React (React.js)", "quote": "Built React components and forms.", "line": 3}],
                         "missing": [{"skill": "Kubernetes", "requirement": "Kubernetes preferred", "modality": "preferred", "alternatives": ["Kubernetes"]}]}
                     if len(cv_posts) >= 2:
-                        value["project_concept"] = {"title": "Checkout validation",
-                            "steps": ["I would implement typed checkout requests.", "I would test retry and payment failure scenarios."]}
+                        value["project_cases"] = [{"title": "Checkout validation",
+                            "steps": ["I would implement typed checkout requests.", "I would test retry and payment failure scenarios."]},
+                            {"title": "Generation status dashboard", "steps": ["I would design progress events.", "I would test stale updates."]}]
+                        value["selection"] = {"omitted_count": 1, "words": 450,
+                            "omitted": [{"section": "Experience", "context": "Earlier role", "text": "Maintained unrelated legacy scripts."}]}
                         value["concept_note"] = ""
                 elif path in {"/api/backend/assistant/cv/file", "/api/telegram-assistant/cv/document"}:
                     assert body["document_sha256"] == "a" * 64 and body["resume_id"] == resume_id
                     if len(cv_posts) >= 2:
-                        assert body["project_concept"]["title"] == "Checkout validation"
+                        assert [item["title"] for item in body["project_cases"]] == ["Checkout validation", "Generation status dashboard"]
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
                         value = {"ok": True}
@@ -132,6 +135,8 @@ def main():
             expect(page.get_by_text("Подтверждено ATS-терминов: 1 из 2 распознанных.", exact=True)).to_be_visible()
             assert len(cv_posts) >= 2, "opening the assistant must generate a CV automatically"
             page.get_by_text("Checkout validation", exact=True).click()
+            expect(page.get_by_text("Generation status dashboard", exact=True)).to_be_visible()
+            expect(page.get_by_text("Сокращения: 1 · Объём: 450 слов", exact=True)).to_be_visible()
             expect(page.get_by_text("I would implement typed checkout requests.", exact=True)).to_be_visible()
             expect(page.get_by_text("Концепция проекта", exact=True)).to_have_count(0)
             if mini:

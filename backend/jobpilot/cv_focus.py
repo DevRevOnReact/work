@@ -1,0 +1,59 @@
+"""Deterministic vacancy relevance; no generated candidate claims."""
+import re
+from collections import defaultdict
+
+from .domain import SKILL_ALIASES, JobInput, _detected
+from .evidence import tokens
+from .requirements import extract_requirements
+from .task_rules import task_set
+
+NOISE = set("build built develop developed implement implemented work working software engineer developer senior junior role "
+            "required requirements responsibilities strong skills knowledge team company ability must candidate professional "
+            "разработка разработчик работа требования опыт команда знание".split())
+
+
+class VacancyFocus:
+    def __init__(self, vacancy: JobInput):
+        self.skills: dict[str, float] = defaultdict(float)
+        self.tasks: dict[str, float] = defaultdict(float)
+        self.experience_required = False
+        requirements = extract_requirements(vacancy.title, vacancy.description)
+        for row in requirements:
+            weight = {"required": 6., "unclear": 4., "preferred": 2.}[row["modality"]]
+            if row["category"] == "technology":
+                for skill in row["alternatives"]:
+                    self.skills[skill] = max(self.skills[skill], weight)
+            elif row["category"] == "task":
+                self.tasks[row["normalized"]] = max(self.tasks[row["normalized"]], weight / 2)
+            elif row["category"] == "experience":
+                self.experience_required = True
+        query = " ".join(dict.fromkeys(row["quote"] for row in requirements)) or vacancy.description
+        self.words = set(tokens(vacancy.title + " " + query)) - NOISE
+
+    def score(self, text: str) -> float:
+        skills = _detected(text, SKILL_ALIASES)
+        tasks = task_set(text)
+        return (sum(weight for skill, weight in self.skills.items() if skill in skills)
+                + sum(weight for task, weight in self.tasks.items() if task in tasks)
+                + (6 if self.experience_required and re.search(r"\d[\d.+ ]*\s*(?:years?|лет|года?)", text, re.I) else 0)
+                + min(8, len(self.words & (set(tokens(text)) - NOISE))) * .25)
+
+    def select(self, texts: list[str], limit: int, budget: int, *, fallback: bool = False) -> list[int]:
+        scores = [self.score(text) for text in texts]
+        ranked = sorted(range(len(texts)), key=lambda i: (-scores[i], i))
+        selected: list[int] = []
+        used = 0
+        for i in ranked:
+            if len(selected) >= limit:
+                break
+            if scores[i] <= 0 and not (fallback and not selected):
+                continue
+            if used + len(texts[i]) > budget and selected:
+                continue
+            selected.append(i)
+            used += len(texts[i])
+        return selected
+
+
+def sentences(text: str) -> list[str]:
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+(?=[A-ZА-Я])", text) if part.strip()]

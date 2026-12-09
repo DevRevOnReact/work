@@ -38,7 +38,9 @@ English B2 | Russian native"""
         "the output, including ambiguous requests."])
     assert [b.kind for b in projects] == ["subheading", "text"]
     assert projects[-1].text.endswith("validate the output, including ambiguous requests.")
-    assert any(b.kind == "bullet" and b.text.endswith("Settings persist through checkout.") for b in blocks)
+    assert any(b.kind == "bullet" and b.text.endswith("Settings persist through checkout.")
+               for b in section_blocks("Experience", ["• Connected generation jobs with retries.", "Settings persist through checkout."]))
+    assert not any("Settings persist through checkout." in b.text for b in blocks)
     pdf = render_pdf(blocks)
     reader = PdfReader(BytesIO(pdf))
     assert len(reader.pages) == 1

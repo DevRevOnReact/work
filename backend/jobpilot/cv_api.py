@@ -1,4 +1,4 @@
-"""On-demand PDF CVs with clearly labeled optional project concepts."""
+"""Vacancy-focused PDF CVs with reviewable pruning and optional project cases."""
 import hashlib
 import re
 from uuid import UUID, uuid4
@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from .answers import NeedsAttention
 from .application_assistant import resolve_listing
-from .cv_concepts import ProjectConcept, suggest_concept
-from .cv_pdf import cv_blocks, render_pdf
+from .cv_concepts import ProjectConcept, suggest_projects
+from .cv_pdf import cv_document, render_pdf
 from .db import session
 from .domain import Profile
 from .models import Candidate
@@ -29,6 +29,7 @@ class CVInput(BaseModel):
     vacancy_url: str = Field(default="", max_length=2000)
     resume_id: UUID | None = None
     project_concept: ProjectConcept | None = None
+    project_cases: list[ProjectConcept] | None = Field(default=None, max_length=2)
 
 
 class CVDownloadInput(CVInput):
@@ -47,11 +48,11 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             resume, profile = select_resume(db, vacancy, Profile.model_validate(candidate.facts if candidate else {}))
             reason = "Подобрано по требованиям вакансии и подтверждённому опыту."
         plan = ats_plan(profile, vacancy)
-        concept = body.project_concept
+        projects = body.project_cases if body.project_cases is not None else ([body.project_concept] if body.project_concept else [])
         concept_note = ""
-        if not concept and not plan["highlights"] and generate_concept:
-            concept, concept_note = suggest_concept(profile, vacancy)
-        blocks = cv_blocks(profile, vacancy, plan, concept.model_dump() if concept else None)
+        if body.project_cases is None and not projects and generate_concept:
+            projects, concept_note = suggest_projects(profile, vacancy)
+        blocks, selection = cv_document(profile, vacancy, plan, [project.model_dump() for project in projects])
         content = render_pdf(blocks)
     except (AssistantError, NeedsAttention) as exc:
         raise HTTPException(422, str(exc)) from None
@@ -59,7 +60,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
     return {**plan, "resume": {"id": resume.id, "filename": resume.filename, "reason": reason},
             "vacancy": {"title": vacancy.title, "company": vacancy.company},
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
-            "project_concept": concept.model_dump() if concept else None, "concept_note": concept_note,
+            "project_cases": [project.model_dump() for project in projects], "selection": selection,
+            "project_concept": projects[0].model_dump() if projects else None, "concept_note": concept_note,
             "preview_text": "\n".join(block.text for block in blocks)}, content
 
 

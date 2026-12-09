@@ -113,7 +113,7 @@ def test_qualified_resume_preferred_to_higher_text_score_with_missing_requiremen
     assert selected.id == qualified.id
 
 
-def test_docx_roundtrips_all_source_history_without_external_claims(db, tmp_path, monkeypatch):
+def test_focused_docx_keeps_dates_and_employers_without_external_claims(db, tmp_path, monkeypatch):
     source = "Jane Doe\nPython Django SQL\nWork experience\nAcme 2018-2021\nOld Employer 2015-2018\n" \
              "Projects\nBuilt SQL reports.\nEducation\nSchool 2010-2014\nLiteral <xml> & content"
     original = add_resume(db, tmp_path, source, "cv.txt", monkeypatch)
@@ -123,11 +123,12 @@ def test_docx_roundtrips_all_source_history_without_external_claims(db, tmp_path
     path = generate_resume(original, profile, vacancy, tmp_path / "artifacts", file_format="docx")
     assert path.suffix == ".docx"
     parsed = parse_resume(path.read_bytes(), path.name)
-    assert source in parsed.text
+    assert all(value in parsed.text for value in ["Acme 2018-2021", "Old Employer 2015-2018", "School 2010-2014", "Literal <xml> & content"])
+    assert "Built SQL reports." not in parsed.text
     assert "20 years" not in parsed.text
     assert "Google" not in parsed.text
     assert parsed.text.index("Acme 2018-2021") < parsed.text.index("Old Employer 2015-2018")
-    assert "Relevant skills\nPython" in parsed.text
+    assert "Technical Skills\nPython" in parsed.text
     with ZipFile(path) as archive:
         assert "_rels/.rels" in archive.namelist()
         assert "word/styles.xml" in archive.namelist()

@@ -1,7 +1,8 @@
 """Evidence-preserving selection and ATS-readable application documents.
 
 Vacancy text ranks candidate evidence only. It is never used as candidate facts.
-Source content, employers and dates are retained; PDF sections follow the owner's reference.
+Relevant source passages are selected while employers and dates are retained.
+PDF sections follow the owner's reference.
 """
 
 import re
@@ -213,33 +214,14 @@ def ats_plan(profile: Profile, job: Job | JobInput) -> dict[str, Any]:
 
 
 def resume_paragraphs(resume: Resume, profile: Profile, job: Job | JobInput) -> list[tuple[str, str]]:
-    """Create a plain DOCX with relevant proven skills and the complete source CV.
-
-    This conservative customization deliberately retains dates, employers and all
-    source sections verbatim. It does not let an LLM rewrite candidate history.
-    """
+    """Use the same vacancy-focused factual selection for the DOCX fallback."""
     if profile.active_resume_id != resume.id or not profile.resume_text.strip():
         raise NeedsAttention("Выбранное резюме не соответствует данным для генерации")
-    plan = ats_plan(profile, job)
-    paragraphs: list[tuple[str, str]] = []
-    if profile.full_name:
-        paragraphs.append((profile.full_name, "Title"))
-    contact = [profile.email, profile.phone, profile.location, profile.portfolio, profile.linkedin, profile.github]
-    if any(contact):
-        paragraphs.append((" | ".join(str(value) for value in contact if value), "Normal"))
-    if plan["matched"]:
-        paragraphs.extend([("Relevant skills", "Heading1"),
-                           (", ".join(row["term"] for row in plan["matched"]), "Normal")])
-    if plan["highlights"]:
-        paragraphs.append(("Selected experience", "Heading1"))
-        for item in plan["highlights"]:
-            if item["context"] and item["context"] != item["quote"]:
-                paragraphs.append((item["context"], "Normal"))
-            paragraphs.append((item["quote"], "Normal"))
-    paragraphs.append(("Resume", "Heading1"))
-    # Keep *every* source line, including qualifications unrelated to this job.
-    paragraphs.extend((line, "Normal") for line in profile.resume_text.splitlines())
-    return paragraphs
+    from .cv_pdf import cv_blocks
+    vacancy = _job_input(job)
+    styles = {"name": "Title", "heading": "Heading1"}
+    return [(block.text, styles.get(block.kind, "Normal"))
+            for block in cv_blocks(profile, vacancy, ats_plan(profile, vacancy))]
 
 
 def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, output_dir: Path, *,

@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type Source = {vacancy_id?: string; vacancy_url?: string; resume_id?: string | null};
 type Term = {skill: string; term: string; quote?: string; line?: number; requirement: string;
   modality: string; alternatives: string[]};
+type Project = {title: string; steps: string[]};
 type Report = {resume: {id: string; filename: string; reason: string}; filename: string;
   vacancy: {title: string; company: string}; matched: Term[]; missing: Term[];
   warnings: string[]; preview_text: string; document_sha256: string;
-  project_concept?: {title: string; steps: string[]} | null; concept_note?: string};
+  project_concept?: Project | null; project_cases?: Project[]; concept_note?: string;
+  selection?: {omitted_count: number; words: number; omitted: {section: string; context: string; text: string}[]}};
 
 export function VacancyCV({source, telegram = false, autoPrepare = false}: {
   source: Source; telegram?: boolean; autoPrepare?: boolean;
@@ -51,7 +53,8 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await request(telegram ? "/document" : "/file", {...source,
-        resume_id: report.resume.id, document_sha256: report.document_sha256, project_concept: report.project_concept || null});
+        resume_id: report.resume.id, document_sha256: report.document_sha256,
+        project_cases: report.project_cases || (report.project_concept ? [report.project_concept] : [])});
       if (telegram) {setMessage("CV отправлено вам в личный чат с ботом."); return;}
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -69,7 +72,10 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     {report && <section className="panel padded">
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
-      <p className="hint">{report.resume.reason} PDF по структуре вашего образца: Summary, Experience, Selected Projects, Technical Skills, Education, Languages. История работы и даты сохранены.</p>
+      <p className="hint">{report.resume.reason} PDF сокращён под требования вакансии: релевантные задачи и навыки выше, слабосвязанные подробности убраны. Работодатели, должности и даты сохранены.</p>
+      {report.selection && <details><summary>Сокращения: {report.selection.omitted_count} · Объём: {report.selection.words} слов</summary>
+        <ul>{report.selection.omitted.map((item, i) => <li key={i}><strong>{item.context || item.section}</strong><p>{item.text}</p></li>)}</ul>
+      </details>}
       <p role="status">Подтверждено ATS-терминов: {report.matched.length} из {report.matched.length + report.missing.length} распознанных.</p>
       <details><summary>Добавленные ключевые слова и подтверждения</summary>
         {report.matched.length ? <ul>{report.matched.map(term => <li key={term.skill}>
@@ -82,10 +88,9 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
             : term.modality === "required" ? " · требуется" : term.modality === "preferred" ? " · желательно" : " · упомянуто в вакансии"}
           <p>{term.requirement}</p></li>)}</ul>
       </details>}
-      {!report.project_concept && report.concept_note && <p className="hint">{report.concept_note}</p>}
-      {report.project_concept && <details><summary>{report.project_concept.title}</summary>
-        <ul>{report.project_concept.steps.map(step => <li key={step}>{step}</li>)}</ul>
-      </details>}
+      {!(report.project_cases?.length || report.project_concept) && report.concept_note && <p className="hint">{report.concept_note}</p>}
+      {(report.project_cases || (report.project_concept ? [report.project_concept] : [])).map(project =>
+        <details key={project.title}><summary>{project.title}</summary><ul>{project.steps.map(step => <li key={step}>{step}</li>)}</ul></details>)}
       <details><summary>Просмотреть текст CV</summary><p className="description">{report.preview_text}</p></details>
       {report.warnings.map(warning => <p className="hint" key={warning}>{warning}</p>)}
       <button type="button" className="button primary" disabled={busy} onClick={() => void download()}>
