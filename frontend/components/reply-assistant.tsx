@@ -1,4 +1,5 @@
 "use client";
+import { VacancyCV } from "./vacancy-cv";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, FileText } from "lucide-react";
 import { AssistantCapture } from "./assistant-capture";
@@ -200,6 +201,10 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
     {applicationView && <section className="panel padded"><h2>{source?.title || selected?.result.vacancy?.title || "Ответы по вакансии"}</h2><p>{source?.company || selected?.result.vacancy?.company} · {source?.location || selected?.result.vacancy?.location}</p>
       <p>Ответы на английском с учётом задач вакансии, выбранного резюме и подхода к решению. Предлагаемый план отделён от фактов об опыте.</p>
       <button type="button" className="text-button" onClick={() => {setMode("reply"); setSource(null); setAutoSource(null); setQuestion(""); setActive("new");}}>Обычное сообщение</button></section>}
+    {applicationView && (source?.vacancy_id || source?.vacancy_url || selected?.vacancy_id || selected?.vacancy_url) &&
+      <VacancyCV source={{vacancy_id: source?.vacancy_id || selected?.vacancy_id,
+        vacancy_url: source?.vacancy_url || selected?.vacancy_url,
+        resume_id: resume || selected?.result.resume?.id || source?.resume_id}} telegram={telegram} autoPrepare/>}
     {applicationView ? <details className="panel padded" onToggle={event => {
       if (event.currentTarget.open && selected?.mode === "application" && mode !== "application") loadDraft(selected);
     }}><summary>Добавить вопросы или изменить подготовку</summary>{requestForm}</details> : requestForm}
@@ -232,9 +237,9 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
           {selected.result.resume && (telegram
             ? <button className="button" disabled={busy} onClick={() => void act(async () => {
                 await request("/"+selected.id+"/document", {method:"POST"}); setFeedback("Резюме отправлено вам в личный чат с ботом.");
-              })}><FileText size={16}/> Получить резюме в боте</button>
+              })}><FileText size={16}/> Получить исходное резюме в боте</button>
             : <a className="button" download={selected.result.resume.filename} href={base+"/"+selected.id+"/file"}>
-              <FileText size={16}/> Скачать резюме</a>)}
+              <FileText size={16}/> Скачать исходное резюме</a>)}
         </div>
         <small>{selected.result.resume?.filename} · {selected.result.resume?.reason}</small>
         {Object.keys(selected.result.facts || {}).length > 0 && <details><summary>Факты, переданные модели</summary>

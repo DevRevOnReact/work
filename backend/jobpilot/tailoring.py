@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .answers import NeedsAttention
-from .domain import JobInput, Profile, _contains, evaluate
+from .domain import SKILL_ALIASES, JobInput, Profile, _contains, evaluate
 from .models import Candidate, Job, Resume
 from .resumes import verified_resume
 from .services import job_input
@@ -160,7 +160,59 @@ def _write_docx(path: Path, paragraphs: list[tuple[str, str]]) -> Path:
     return path
 
 
-def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, output_dir: Path) -> Path:
+def ats_plan(profile: Profile, job: Job | JobInput) -> dict[str, Any]:
+    """Match vacancy terminology to source spans, never to vacancy-derived facts."""
+    from .candidate_evidence import extract_evidence
+    from .requirements import extract_requirements
+
+    vacancy = _job_input(job)
+    evidence = extract_evidence(profile.resume_text, profile.resume_filename or "")
+    requirements = sorted(extract_requirements(vacancy.title, vacancy.description),
+                          key=lambda row: {"required": 0, "unclear": 1, "preferred": 2}[row["modality"]])
+    matched, missing = [], []
+    seen: set[str] = set()
+    for requirement in requirements:
+        if requirement["category"] != "technology":
+            continue
+        for skill in requirement["alternatives"]:
+            if skill in seen:
+                continue
+            seen.add(skill)
+            spans = evidence["skills"].get(skill, [])
+            aliases = SKILL_ALIASES.get(skill, (skill,))
+            # Include the employer's spelling only when it is a known synonym.
+            variants = []
+            for alias in aliases:
+                if _contains(alias, vacancy.title + "\n" + vacancy.description):
+                    pattern = re.compile(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", re.I)
+                    occurrence = pattern.search(vacancy.title + "\n" + vacancy.description)
+                    if occurrence and occurrence[0].casefold() != skill.casefold():
+                        variants.append(occurrence[0])
+            term = skill + (" (" + ", ".join(dict.fromkeys(variants)) + ")" if variants else "")
+            row = {"skill": skill, "term": term, "modality": requirement["modality"],
+                   "alternatives": requirement["alternatives"], "requirement": requirement["quote"]}
+            if spans:
+                row.update({"quote": spans[0]["quote"], "line": spans[0]["line"]})
+                matched.append(row)
+            else:
+                missing.append(row)
+    # Preserve project/employer boundaries: highlights are verbatim source spans.
+    ranked: dict[int, dict[str, Any]] = {}
+    for row in matched:
+        for span in evidence["skills"][row["skill"]]:
+            if span["kind"] != "project_task":
+                continue
+            item = ranked.setdefault(span["line"], {"quote": span["quote"], "line": span["line"],
+                "context": span["project_or_employer"] or "", "score": 0})
+            item["score"] += 1
+    highlights = sorted(ranked.values(), key=lambda item: (-item["score"], item["line"]))[:4]
+    warnings = ["Совпадение терминов не гарантирует прохождение ATS или соответствие всем требованиям."]
+    if not vacancy.description.strip() or vacancy.description_complete is False:
+        warnings.append("Описание вакансии неполное: проверьте требования на сайте работодателя.")
+    return {"matched": matched, "missing": missing, "highlights": highlights, "warnings": warnings}
+
+
+def resume_paragraphs(resume: Resume, profile: Profile, job: Job | JobInput) -> list[tuple[str, str]]:
     """Create a plain DOCX with relevant proven skills and the complete source CV.
 
     This conservative customization deliberately retains dates, employers and all
@@ -168,24 +220,31 @@ def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, outpu
     """
     if profile.active_resume_id != resume.id or not profile.resume_text.strip():
         raise NeedsAttention("Выбранное резюме не соответствует данным для генерации")
-    vacancy = _job_input(job)
-    context = vacancy.title + "\n" + vacancy.description
-    skills = sorted(dict.fromkeys(profile.skills), key=lambda value: not _contains(value, context))
-    relevant = [value for value in skills if _contains(value, context)]
-    russian = False
+    plan = ats_plan(profile, job)
     paragraphs: list[tuple[str, str]] = []
     if profile.full_name:
         paragraphs.append((profile.full_name, "Title"))
     contact = [profile.email, profile.phone, profile.location, profile.portfolio, profile.linkedin, profile.github]
     if any(contact):
         paragraphs.append((" | ".join(str(value) for value in contact if value), "Normal"))
-    if relevant:
-        paragraphs.extend([("Релевантные навыки" if russian else "Relevant skills", "Heading1"),
-                           (", ".join(relevant), "Normal")])
-    paragraphs.append(("Резюме" if russian else "Resume", "Heading1"))
+    if plan["matched"]:
+        paragraphs.extend([("Relevant skills", "Heading1"),
+                           (", ".join(row["term"] for row in plan["matched"]), "Normal")])
+    if plan["highlights"]:
+        paragraphs.append(("Selected experience", "Heading1"))
+        for item in plan["highlights"]:
+            if item["context"] and item["context"] != item["quote"]:
+                paragraphs.append((item["context"], "Normal"))
+            paragraphs.append((item["quote"], "Normal"))
+    paragraphs.append(("Resume", "Heading1"))
     # Keep *every* source line, including qualifications unrelated to this job.
     paragraphs.extend((line, "Normal") for line in profile.resume_text.splitlines())
-    return _write_docx(Path(output_dir) / "resume.docx", paragraphs)
+    return paragraphs
+
+
+def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, output_dir: Path) -> Path:
+    """Build the same evidence-preserving ATS document for preview and Auto Apply."""
+    return _write_docx(Path(output_dir) / "resume.docx", resume_paragraphs(resume, profile, job))
 
 
 def generate_cover_letter(profile: Profile, job: Job | JobInput, output_dir: Path) -> Path:

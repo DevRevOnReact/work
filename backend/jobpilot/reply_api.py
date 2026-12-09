@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .config import settings
+from .cv_api import CVDownloadInput, reviewed_cv, routes as cv_routes
 from .db import session
 from .http import authenticate
 from .models import Outbox, ReplyDraft, Resume, now
@@ -118,10 +119,18 @@ def document(draft_id: UUID, db: Database) -> Response:
     return resume_file(selected_resume(draft_id, db).id, db)
 
 
+routes.include_router(cv_routes)
+
 mini = APIRouter(dependencies=[Depends(authenticate_telegram)])
 web = APIRouter(dependencies=[Depends(authenticate)])
 mini.include_router(routes, prefix="/telegram-mini/assistant")
 web.include_router(routes, prefix="/assistant")
+
+
+@mini.post("/telegram-mini/assistant/cv/document")
+def send_cv(body: CVDownloadInput, db: Database) -> dict:
+    report, content = reviewed_cv(body, db)
+    return deliver_document(report["filename"], content)
 
 
 @mini.post("/telegram-mini/assistant/{draft_id}/document")
@@ -131,11 +140,15 @@ def send_document(draft_id: UUID, db: Database) -> dict:
         content = read_file(db, resume)
     except (ValueError, OSError):
         raise HTTPException(404, "Файл недоступен.") from None
+    return deliver_document(resume.filename, content)
+
+
+def deliver_document(filename: str, content: bytes) -> dict:
     config = settings()
     try:
         response = httpx.post(f"https://api.telegram.org/bot{config.telegram_bot_token.get_secret_value()}/sendDocument",
                               data={"chat_id": config.telegram_chat_id},
-                              files={"document": (resume.filename, content, "application/octet-stream")}, timeout=35)
+                              files={"document": (filename, content, "application/octet-stream")}, timeout=35)
         response.raise_for_status()
     except httpx.HTTPError:
         raise HTTPException(502, "Проверьте личный чат с ботом. Не удалось подтвердить доставку.") from None
