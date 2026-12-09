@@ -1,4 +1,4 @@
-"""Real upload -> saved vacancy -> ATS preview -> identical downloadable DOCX."""
+"""Real upload -> saved vacancy -> ATS preview -> identical downloadable PDF."""
 import hashlib
 import hmac
 import json
@@ -6,7 +6,7 @@ import time
 from io import BytesIO
 from urllib.parse import urlencode
 from uuid import uuid4
-from zipfile import ZipFile
+from pypdf import PdfReader
 
 import httpx
 import pytest
@@ -56,15 +56,15 @@ def test_cv_preview_download_and_auto_selection_preserve_source(db, cv_setup):
     response = client.post("/assistant/cv/file", json={"vacancy_url": vacancy.canonical_url,
         "resume_id": backend.id, "document_sha256": report["document_sha256"]})
     assert response.status_code == 200, response.text
-    assert response.headers["content-type"].endswith("wordprocessingml.document")
+    assert response.headers["content-type"] == "application/pdf"
     assert "attachment" in response.headers["content-disposition"]
     assert hashlib.sha256(response.content).hexdigest() == report["document_sha256"]
     parsed = parse_resume(response.content, report["filename"]).text
-    assert parsed == report["preview_text"] and source in parsed
-    assert "Selected experience\n" in parsed and "Built Python APIs using PostgreSQL." in parsed
+    for text in ("Jane Doe", "Acme 2020-2025", "Built Python APIs using PostgreSQL.", "School 2014-2018"):
+        assert text in parsed and text in report["preview_text"]
+    assert parsed.index("Experience") < parsed.index("Technical Skills") < parsed.index("Education")
     assert "Docker" not in parsed and "Google" not in parsed and "20 years" not in parsed
-    with ZipFile(BytesIO(response.content)) as archive:
-        assert b"<w:tbl" not in archive.read("word/document.xml")
+    assert len(PdfReader(BytesIO(response.content)).pages) == 1
     assert db.get(Candidate, 1).facts == original
     assert db.scalar(select(func.count()).select_from(Application)) == 0
     assert db.scalar(select(func.count()).select_from(Outbox)) == 0
@@ -119,3 +119,59 @@ def test_cv_routes_require_web_or_valid_telegram_owner(cv_setup, monkeypatch):
     filename, content, _ = sent[0]["files"]["document"]
     assert filename == report["filename"]
     assert hashlib.sha256(content).hexdigest() == report["document_sha256"]
+
+
+def test_missing_case_gets_model_concept_once_and_download_freezes_it(db, cv_setup, monkeypatch):
+    client, _, _, vacancy = cv_setup
+    # A skills-only CV has no delivered case to highlight.
+    from jobpilot.models import Resume
+    frontend = db.scalar(select(Resume).where(Resume.filename == "frontend.txt")).id
+    body = {"vacancy_url": vacancy.canonical_url, "resume_id": frontend}
+    monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
+    calls = []
+    concept = {"title": "Delivery retry dashboard", "steps": [
+        "I would design a typed queue API and document failure states.",
+        "I would test retries and package a Docker learning prototype."]}
+    def model(url, **kwargs):
+        calls.append(kwargs["json"])
+        assert "NOT been implemented" in kwargs["json"]["messages"][0]["content"]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps(concept)}})
+    monkeypatch.setattr(httpx, "post", model)
+    report = client.post("/assistant/cv", json=body).json()
+    assert report["project_concept"] == concept and report["matched"] == []
+    assert concept["title"] in report["preview_text"]
+    assert "Project concept" not in report["preview_text"] and report["concept_note"] == ""
+    assert "not completed" not in report["preview_text"]
+    response = client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"],
+        "project_concept": report["project_concept"]})
+    assert response.status_code == 200, response.text
+    assert hashlib.sha256(response.content).hexdigest() == report["document_sha256"] and len(calls) == 1
+    text = parse_resume(response.content, "cv.pdf").text
+    assert concept["title"] in text and "Project concept" not in text and "not completed" not in text
+    assert "Docker" not in db.get(Candidate, 1).facts.get("skills", [])
+    # A caller cannot silently drop or alter the concept after reviewing the PDF.
+    assert client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"]}).status_code == 409
+
+
+@pytest.mark.parametrize("failure", ["offline", "past_claim", "invalid_json", "status_label", "concept_label"])
+def test_failed_concept_keeps_pdf_available(cv_setup, db, monkeypatch, failure):
+    from jobpilot.models import Resume
+    client, _, _, vacancy = cv_setup
+    body = {"vacancy_url": vacancy.canonical_url,
+        "resume_id": db.scalar(select(Resume).where(Resume.filename == "frontend.txt")).id}
+    monkeypatch.setattr(settings(), "assistant_model_url", "" if failure == "offline" else "http://model.invalid")
+    def model(url, **kwargs):
+        content = json.dumps({"title": "Fake employer project", "steps": ["I built a system at Google.", "I achieved 100% success."]}) if failure == "past_claim" else "not json"
+        if failure == "status_label":
+            content = json.dumps({"title": "Prototype - not completed", "steps": ["I would build an API.", "I would test retries."]})
+        if failure == "concept_label":
+            content = json.dumps({"title": "Project concept: Retry dashboard", "steps": ["I would build an API.", "I would test retries."]})
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": content}})
+    monkeypatch.setattr(httpx, "post", model)
+    response = client.post("/assistant/cv", json=body)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["project_concept"] is None and report["concept_note"]
+    assert "Google" not in report["preview_text"]
+    response = client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"]})
+    assert response.status_code == 200 and response.content.startswith(b"%PDF-")

@@ -9,11 +9,11 @@ import hashlib
 import json
 import logging
 import re
-import shutil
 import threading
 import time
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -447,15 +447,16 @@ class ApplicationRuntime:
             root = settings().data_dir / "artifacts" / app.id / str(app.attempt_id)
             root.mkdir(parents=True, exist_ok=True)
             generated = generate_resume(resume, profile, job, root)
-            path = root / "resume.docx"
-            if generated != path:
-                shutil.copyfile(generated, path)
+            path = generated
+            # A small number of forms accept DOCX only. Keep a factual fallback
+            # next to the default PDF; approval will bind the actual upload.
+            generate_resume(resume, profile, job, root, file_format="docx")
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             app.generated_resume_key = str(path.relative_to(settings().data_dir))
             flow.store_artifact(db, app, path)
             version, attempt_id, aversion = candidate.version, str(app.attempt_id), approved_version(db)
-            flow.set_step(db, app, "RESUME_GENERATED", "Подготовлено адаптированное DOCX с подтверждёнными фактами",
-                          resume_filename=resume.filename, generated_sha256=digest)
+            flow.set_step(db, app, "RESUME_GENERATED", "Подготовлено адаптированное PDF с подтверждёнными фактами",
+                          resume_filename=resume.filename, uploaded_resume_filename=path.name, generated_sha256=digest)
             db.commit()
         browser = self.sessions.get(application_id)
         if browser and (browser.profile_version != version or browser.document_hash != digest or browser.attempt_id != attempt_id):
@@ -489,11 +490,12 @@ class ApplicationRuntime:
                 raise NeedsAttention("Профиль или утверждённые ответы изменились; возобновите подготовку")
             app.answers = answers
             uploaded_resume = getattr(browser.adapter, "resume_path", None)
-            if uploaded_resume and uploaded_resume.name == "resume.pdf" and uploaded_resume.is_file():
+            if uploaded_resume and uploaded_resume.name in {"resume.pdf", "resume.docx"} and uploaded_resume.is_file():
                 flow.store_artifact(db, app, uploaded_resume)
-                app.progress = {**app.progress, "uploaded_resume_filename": "resume.pdf"}
-            else:
-                app.progress = {**app.progress, "uploaded_resume_filename": "resume.docx"}
+                digest = hashlib.sha256(uploaded_resume.read_bytes()).hexdigest()
+                browser.document_hash = digest
+                app.generated_resume_key = str(uploaded_resume.relative_to(settings().data_dir))
+                app.progress = {**app.progress, "uploaded_resume_filename": uploaded_resume.name, "generated_sha256": digest}
             flow.store_artifact(db, app, root / "before.png")
             app.progress = {**app.progress, "form_fingerprint": hashlib.sha256(
                 json.dumps(browser.form_snapshot, sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
@@ -531,6 +533,16 @@ class ApplicationRuntime:
             return
         try:
             await self.checkpoint(application_id)
+            uploaded = getattr(browser.adapter, "resume_path", None)
+            if isinstance(uploaded, Path):
+                # Chromium cannot reread a file changed after set_input_files.
+                # Explain that integrity failure before the form snapshot reads it.
+                try:
+                    current_hash = hashlib.sha256(uploaded.read_bytes()).hexdigest()
+                except OSError as exc:
+                    raise NeedsAttention("Подготовленное резюме недоступно; требуется повторная подготовка") from exc
+                if current_hash != browser.document_hash:
+                    raise NeedsAttention("Сгенерированное резюме изменилось; требуется повторная подготовка")
             await browser.adapter.guard(browser.page)
             await browser.adapter.validate_submission(browser.page)
             # Revalidate page before crossing the durable submission fence.
@@ -550,7 +562,8 @@ class ApplicationRuntime:
                 if candidate.version != browser.profile_version or approved_version(db) != browser.answers_version:
                     raise NeedsAttention("Данные изменились после предпросмотра; требуется повторная подготовка")
                 root = settings().data_dir / "artifacts" / app.id / str(app.attempt_id)
-                if hashlib.sha256((root / "resume.docx").read_bytes()).hexdigest() != browser.document_hash:
+                document_path = root / str(app.progress.get("uploaded_resume_filename", "resume.docx"))
+                if hashlib.sha256(document_path.read_bytes()).hexdigest() != browser.document_hash:
                     raise NeedsAttention("Сгенерированное резюме изменилось; требуется повторная подготовка")
                 if flow.fingerprint(app, candidate.version, browser.document_hash, browser.page.url) != app.prepared_fingerprint:
                     raise NeedsAttention("Страница или ответы изменились; требуется новый предпросмотр")

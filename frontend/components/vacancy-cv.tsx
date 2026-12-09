@@ -6,7 +6,8 @@ type Term = {skill: string; term: string; quote?: string; line?: number; require
   modality: string; alternatives: string[]};
 type Report = {resume: {id: string; filename: string; reason: string}; filename: string;
   vacancy: {title: string; company: string}; matched: Term[]; missing: Term[];
-  warnings: string[]; preview_text: string; document_sha256: string};
+  warnings: string[]; preview_text: string; document_sha256: string;
+  project_concept?: {title: string; steps: string[]} | null; concept_note?: string};
 
 export function VacancyCV({source, telegram = false, autoPrepare = false}: {
   source: Source; telegram?: boolean; autoPrepare?: boolean;
@@ -50,7 +51,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await request(telegram ? "/document" : "/file", {...source,
-        resume_id: report.resume.id, document_sha256: report.document_sha256});
+        resume_id: report.resume.id, document_sha256: report.document_sha256, project_concept: report.project_concept || null});
       if (telegram) {setMessage("CV отправлено вам в личный чат с ботом."); return;}
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -68,23 +69,27 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     {report && <section className="panel padded">
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
-      <p className="hint">{report.resume.reason} История работы и даты сохранены. DOCX: одна колонка, обычный текст, без таблиц.</p>
+      <p className="hint">{report.resume.reason} PDF по структуре вашего образца: Summary, Experience, Selected Projects, Technical Skills, Education, Languages. История работы и даты сохранены.</p>
       <p role="status">Подтверждено ATS-терминов: {report.matched.length} из {report.matched.length + report.missing.length} распознанных.</p>
       <details><summary>Добавленные ключевые слова и подтверждения</summary>
         {report.matched.length ? <ul>{report.matched.map(term => <li key={term.skill}>
           <strong>{term.term}</strong><p>{term.quote} <small>— строка {term.line} исходного CV</small></p>
         </li>)}</ul> : <p>Подтверждённых совпадений технологий не найдено. Сохранён текст исходного CV.</p>}
       </details>
-      {report.missing.length > 0 && <details><summary>Не подтверждено в CV — не добавлено ({report.missing.length})</summary>
+      {report.missing.length > 0 && <details><summary>Не подтверждено в опыте ({report.missing.length})</summary>
         <ul>{report.missing.map(term => <li key={term.skill}><strong>{term.skill}</strong>
           {term.alternatives.length > 1 ? ` · альтернатива: ${term.alternatives.join(" / ")}`
             : term.modality === "required" ? " · требуется" : term.modality === "preferred" ? " · желательно" : " · упомянуто в вакансии"}
           <p>{term.requirement}</p></li>)}</ul>
       </details>}
+      {!report.project_concept && report.concept_note && <p className="hint">{report.concept_note}</p>}
+      {report.project_concept && <details><summary>{report.project_concept.title}</summary>
+        <ul>{report.project_concept.steps.map(step => <li key={step}>{step}</li>)}</ul>
+      </details>}
       <details><summary>Просмотреть текст CV</summary><p className="description">{report.preview_text}</p></details>
       {report.warnings.map(warning => <p className="hint" key={warning}>{warning}</p>)}
       <button type="button" className="button primary" disabled={busy} onClick={() => void download()}>
-        {telegram ? "Получить CV в боте" : "Скачать CV (DOCX)"}</button>
+        {telegram ? "Получить CV в боте" : "Скачать CV (PDF)"}</button>
     </section>}
   </div>;
 }

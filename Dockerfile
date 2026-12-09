@@ -8,6 +8,7 @@ RUN npm run build
 
 FROM python:3.12-slim-bookworm
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberation && rm -rf /var/lib/apt/lists/*
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
 COPY backend/requirements.runtime.lock /app/backend/requirements.runtime.lock
 RUN pip install --no-cache-dir -r backend/requirements.runtime.lock

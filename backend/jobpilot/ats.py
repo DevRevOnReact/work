@@ -169,6 +169,12 @@ class GenericFormAdapter:
         accepted = {item.strip().lower() for item in accept.split(",") if item.strip()}
         pdf = {".pdf", "application/pdf"}
         docx = {".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "*/*", "application/*"}
+        if resume.suffix.lower() == ".pdf" and accepted.intersection(docx - {"*/*", "application/*"}) and not (
+                accepted.intersection(pdf | {"*/*", "application/*"})):
+            fallback = resume.with_suffix(".docx")
+            if fallback.is_file():
+                return fallback
+            raise NeedsAttention("Форма принимает только DOCX. Подготовьте совместимое резюме.")
         if resume.suffix.lower() != ".docx" or not accepted.intersection(pdf) or accepted.intersection(docx):
             return resume
         from .resumes import parse_resume

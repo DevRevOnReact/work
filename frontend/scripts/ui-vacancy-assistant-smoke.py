@@ -49,18 +49,24 @@ def main():
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
                     cv_posts.append(body)
                     value = {"resume": {"id": resume_id, "filename": "Frontend.pdf", "reason": "Selected CV"},
-                        "vacancy": {"title": records[0]["title"], "company": "Fixture"}, "filename": "Fixture-Frontend.docx",
+                        "vacancy": {"title": records[0]["title"], "company": "Fixture"}, "filename": "Fixture-Frontend.pdf",
                         "document_sha256": "a" * 64, "preview_text": "Jane Doe\nReact TypeScript\nBuilt React components and forms.",
                         "warnings": ["Совпадение терминов не гарантирует прохождение ATS."],
                         "matched": [{"skill": "React", "term": "React (React.js)", "quote": "Built React components and forms.", "line": 3}],
                         "missing": [{"skill": "Kubernetes", "requirement": "Kubernetes preferred", "modality": "preferred", "alternatives": ["Kubernetes"]}]}
+                    if len(cv_posts) >= 2:
+                        value["project_concept"] = {"title": "Checkout validation",
+                            "steps": ["I would implement typed checkout requests.", "I would test retry and payment failure scenarios."]}
+                        value["concept_note"] = ""
                 elif path in {"/api/backend/assistant/cv/file", "/api/telegram-assistant/cv/document"}:
                     assert body["document_sha256"] == "a" * 64 and body["resume_id"] == resume_id
+                    if len(cv_posts) >= 2:
+                        assert body["project_concept"]["title"] == "Checkout validation"
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
                         value = {"ok": True}
                     else:
-                        route.fulfill(body=b"fixture-docx", content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                        route.fulfill(body=b"%PDF-fixture", content_type="application/pdf")
                         return
                 elif path in {"/api/backend/assistant", "/api/telegram-assistant"}:
                     if method == "POST":
@@ -110,21 +116,31 @@ def main():
             expect(page.get_by_role("link", name="Frontend Engineer Europe", exact=False)).to_have_count(0)
             page.get_by_role("button", name="Создать CV под вакансию", exact=True).click()
             expect(page.get_by_text("Подтверждено ATS-терминов: 1 из 2 распознанных.", exact=True)).to_be_visible()
-            page.get_by_text("Не подтверждено в CV — не добавлено (1)", exact=True).click()
+            page.get_by_text("Не подтверждено в опыте (1)", exact=True).click()
             expect(page.get_by_text("Kubernetes preferred", exact=True)).to_be_visible()
             if mini:
                 page.get_by_role("button", name="Получить CV в боте", exact=True).click()
                 expect(page.get_by_text("CV отправлено вам в личный чат с ботом.", exact=True)).to_be_visible()
             else:
                 with page.expect_download() as download_info:
-                    page.get_by_role("button", name="Скачать CV (DOCX)", exact=True).click()
+                    page.get_by_role("button", name="Скачать CV (PDF)", exact=True).click()
                 download = download_info.value
-                assert download.suggested_filename == "Fixture-Frontend.docx"
-                assert Path(download.path()).read_bytes() == b"fixture-docx"
+                assert download.suggested_filename == "Fixture-Frontend.pdf"
+                assert Path(download.path()).read_bytes() == b"%PDF-fixture"
             page.get_by_role("link", name="Подготовить сообщение").click()
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
             expect(page.get_by_text("Подтверждено ATS-терминов: 1 из 2 распознанных.", exact=True)).to_be_visible()
             assert len(cv_posts) >= 2, "opening the assistant must generate a CV automatically"
+            page.get_by_text("Checkout validation", exact=True).click()
+            expect(page.get_by_text("I would implement typed checkout requests.", exact=True)).to_be_visible()
+            expect(page.get_by_text("Концепция проекта", exact=True)).to_have_count(0)
+            if mini:
+                page.get_by_role("button", name="Получить CV в боте", exact=True).click()
+                expect(page.get_by_text("CV отправлено вам в личный чат с ботом.", exact=True)).to_be_visible()
+            else:
+                with page.expect_download():
+                    page.get_by_role("button", name="Скачать CV (PDF)", exact=True).click()
+            page.get_by_text("Checkout validation", exact=True).click()
             assert len(posts) == 1, "one click must enqueue one durable draft"
             page.get_by_role("button", name="Скопировать ответ 1", exact=True).click()
             assert page.evaluate("navigator.clipboard.readText()") == "I built React components and forms."

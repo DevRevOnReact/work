@@ -463,7 +463,7 @@ def test_stored_generated_resume_survives_local_file_loss_and_requires_authentic
     app = flow.request_application(db, workspace.job)
     db.commit()
     directory = workspace.root / "artifacts" / app.id / app.attempt_id
-    document = generate_resume(workspace.resume, workspace.profile, workspace.job, directory)
+    document = generate_resume(workspace.resume, workspace.profile, workspace.job, directory, file_format="docx")
     app.generated_resume_key = str(document.relative_to(workspace.root))
     expected = document.read_bytes()
     flow.store_artifact(db, app, document)
@@ -552,8 +552,9 @@ async def test_cancelled_queued_application_never_opens_browser(db, workspace, m
     assert adapter.prepare.await_count == adapter.submit.await_count == 0
 
 
-@pytest.mark.parametrize("mutate", [False, True])
-async def test_real_browser_preparation_approval_and_confirmation_no_external_requests(db, workspace, monkeypatch, mutate):
+@pytest.mark.parametrize("mutate", [None, "form", "document"])
+@pytest.mark.parametrize("accept, filename", [("", "resume.pdf"), (".docx", "resume.docx")])
+async def test_real_browser_preparation_approval_and_confirmation_no_external_requests(db, workspace, monkeypatch, mutate, accept, filename):
     """Run a real Chromium against an ATS URL entirely fulfilled by local HTML."""
     from playwright.async_api import async_playwright
 
@@ -569,6 +570,7 @@ async def test_real_browser_preparation_approval_and_confirmation_no_external_re
     <label>Resume<input id="resume" type="file" required></label>
     <label>Tell us about yourself<textarea required></textarea></label>
     <button type="submit">Submit application</button></form></body></html>'''
+    form = form.replace('type="file"', f'type="file" accept="{accept}"')
 
     async def open_browser(application_id, profile, version, document_hash, attempt_id, answers_version):
         pw = await async_playwright().start()
@@ -602,17 +604,22 @@ async def test_real_browser_preparation_approval_and_confirmation_no_external_re
         page = runtime.sessions[app.id].page
         assert await page.locator("#name").input_value() == "Jane Doe"
         assert await page.locator("#email").input_value() == "jane@example.invalid"
-        assert await page.locator("#resume").evaluate("el => el.files[0].name") == "resume.docx"
+        assert await page.locator("#resume").evaluate("el => el.files[0].name") == filename
+        uploaded = settings().data_dir / app.generated_resume_key
+        assert uploaded.name == filename and app.progress["uploaded_resume_filename"] == filename
+        assert hashlib.sha256(uploaded.read_bytes()).hexdigest() == runtime.sessions[app.id].document_hash
         assert observations == [] and app.submit_intent_at is None
-        if mutate:
+        if mutate == "form":
             await page.locator("#email").fill("unexpected@example.invalid")
+        elif mutate == "document":
+            uploaded.write_bytes(b"Changed after review")
         flow.command(db, app, "approve", app.prepared_fingerprint)
         db.commit()
         await runtime.tick()
         db.expire_all()
         app = db.get(Application, app.id)
         if mutate:
-            assert app.state == "NEEDS_HUMAN_ACTION" and app.submit_intent_at is None
+            assert app.state == "NEEDS_HUMAN_ACTION" and app.submit_intent_at is None, app.attention
             assert observations == []
         else:
             assert app.state == "SUBMITTED" and app.submitted_at and app.submit_intent_at

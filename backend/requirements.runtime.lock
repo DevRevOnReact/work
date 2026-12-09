@@ -4,6 +4,7 @@ annotated-types==0.8.0
 anyio==4.15.1
 beautifulsoup4==4.15.0
 certifi==2026.7.22
+charset-normalizer==3.5.3
 click==8.5.0
 fastapi==0.143.2
 h11==0.16.0
@@ -13,6 +14,7 @@ idna==3.20
 Mako==1.4.3
 MarkupSafe==3.0.4
 opentelemetry-api==1.45.1
+pillow==13.0.0
 psycopg==3.3.6
 psycopg-binary==3.3.6
 pydantic==2.14.1
@@ -22,6 +24,7 @@ pypdf==6.19.0
 python-dotenv==1.2.4
 python-multipart==0.0.32
 RapidFuzz==3.14.6
+reportlab==4.5.1
 soupsieve==3.0.3
 SQLAlchemy==2.1.4
 starlette==1.8.0

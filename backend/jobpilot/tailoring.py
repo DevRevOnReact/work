@@ -1,7 +1,7 @@
 """Evidence-preserving selection and ATS-readable application documents.
 
-Vacancy text ranks candidate evidence only. It is never used as candidate facts,
-and the source resume is retained in its entirety, in its original order.
+Vacancy text ranks candidate evidence only. It is never used as candidate facts.
+Source content, employers and dates are retained; PDF sections follow the owner's reference.
 """
 
 import re
@@ -242,9 +242,20 @@ def resume_paragraphs(resume: Resume, profile: Profile, job: Job | JobInput) -> 
     return paragraphs
 
 
-def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, output_dir: Path) -> Path:
-    """Build the same evidence-preserving ATS document for preview and Auto Apply."""
-    return _write_docx(Path(output_dir) / "resume.docx", resume_paragraphs(resume, profile, job))
+def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, output_dir: Path, *,
+                    file_format: str = "pdf") -> Path:
+    """PDF by default; DOCX remains available for employers requiring that format."""
+    if file_format == "docx":
+        return _write_docx(Path(output_dir) / "resume.docx", resume_paragraphs(resume, profile, job))
+    if profile.active_resume_id != resume.id or not profile.resume_text.strip():
+        raise NeedsAttention("Выбранное резюме не соответствует данным для генерации")
+    from .cv_pdf import cv_blocks, render_pdf
+    vacancy = _job_input(job)
+    content = render_pdf(cv_blocks(profile, vacancy, ats_plan(profile, vacancy)))
+    path = Path(output_dir) / "resume.pdf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
 
 
 def generate_cover_letter(profile: Profile, job: Job | JobInput, output_dir: Path) -> Path:

@@ -27,5 +27,7 @@ android/dist/
 frontend/public/downloads/*.apk
 debug.log
 outputs/
+output/pdf/
+tmp/pdfs/
 *.p12
 *.jks

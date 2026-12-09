@@ -1,6 +1,7 @@
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberation && rm -rf /var/lib/apt/lists/*
 COPY requirements.runtime.lock ./
 RUN pip install --no-cache-dir -r requirements.runtime.lock
 COPY pyproject.toml ./
