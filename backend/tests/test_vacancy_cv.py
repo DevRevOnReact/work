@@ -164,7 +164,7 @@ def test_two_cases_generated_even_with_relevant_experience_and_download_freezes_
     assert client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"]}).status_code == 409
 
 
-@pytest.mark.parametrize("failure", ["offline", "past_claim", "invalid_json", "status_label", "concept_label"])
+@pytest.mark.parametrize("failure", ["offline", "timeout", "past_claim", "invalid_json", "status_label", "concept_label"])
 def test_failed_concept_keeps_pdf_available(cv_setup, db, monkeypatch, failure):
     from jobpilot.models import Resume
     client, _, _, vacancy = cv_setup
@@ -172,6 +172,8 @@ def test_failed_concept_keeps_pdf_available(cv_setup, db, monkeypatch, failure):
         "resume_id": db.scalar(select(Resume).where(Resume.filename == "frontend.txt")).id}
     monkeypatch.setattr(settings(), "assistant_model_url", "" if failure == "offline" else "http://model.invalid")
     def model(url, **kwargs):
+        if failure == "timeout":
+            raise httpx.ReadTimeout("Model inference exceeded its deadline", request=httpx.Request("POST", url))
         content = json.dumps({"title": "Fake employer project", "steps": ["I built a system at Google.", "I achieved 100% success."]}) if failure == "past_claim" else "not json"
         if failure == "status_label":
             content = json.dumps({"title": "Prototype - not completed", "steps": ["I would build an API.", "I would test retries."]})

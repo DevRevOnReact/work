@@ -43,7 +43,7 @@ async function forward(req: NextRequest, context: { params: Promise<{parts?: str
     const api = process.env.API_INTERNAL_URL || "http://127.0.0.1:8000";
     const res = await fetch(api + "/telegram-mini/assistant" + (path ? "/" + path : "") + (params.size ? "?" + params.toString() : ""), {
       method: req.method, headers, body: chunks.length ? new Blob(chunks) : undefined,
-      signal: AbortSignal.timeout(media ? 130000 : 45000), cache: "no-store", redirect: "error",
+      signal: AbortSignal.timeout(media ? 130000 : path === "cv" ? 90000 : 45000), cache: "no-store", redirect: "error",
     });
     return new NextResponse(res.body, {status: res.status, headers: {
       "Content-Type": "application/json", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
