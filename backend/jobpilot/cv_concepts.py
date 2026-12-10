@@ -11,7 +11,7 @@ from .config import settings
 from .domain import SKILL_ALIASES, JobInput, Profile, _detected
 from .requirements import extract_requirements
 
-VERSION = "cv-cases-v9-reviewed-mechanisms"
+VERSION = "cv-cases-v10-reviewed-protocols"
 HEDGING = re.compile(r"\b(?:maybe|might|could|possibly|potentially|perhaps|consider|explore)\b|"
     r"\b(?:try|aim|hope) to\b", re.I)
 
@@ -88,6 +88,9 @@ def technical_issues(project: ProjectConcept, vacancy: JobInput) -> list[str]:
     if re.search(r"\bpgvector\b", content, re.I) and not re.search(
             r"\b(?:semantic|vector|embeddings?|retrieval|rag)\b", context, re.I):
         issues.append("Vector retrieval is unrelated to this vacancy")
+    if (re.search(r"Redis.{0,20}Pub.?Sub", content, re.I) and
+            re.search(r"acknowledg|\back\b|replay|redeliver|durab", content, re.I)):
+        issues.append("Redis Pub/Sub has no acknowledgments or replay. Use Redis Streams consumer groups; XACK follows the durable database commit and pending events can be reclaimed")
     for step in project.steps:
         if (re.search(r"\bliveness\b", step, re.I) and re.search(r"\brestart", step, re.I)
                 and re.search(r"latency|(?:request )?processing time", step, re.I)):
@@ -112,8 +115,10 @@ def mechanism_guidance(vacancy: JobInput) -> list[str]:
             re.search(r"\brag\b|retrieval|embedding|agentic|tool.call", text, re.I)):
         return ["Use versioned evaluation examples, document IDs and source citations; test unanswerable and conflicting-source queries against a fixed expected set.",
                 "Validate tool arguments and explicit authorization before execution; isolate tool permissions from retrieved text and test adversarial documents without executing unauthorized actions."]
+    delivery = ("For Redis use Streams consumer groups (XREADGROUP, XACK after database commit, reclaim pending events), not Pub/Sub. "
+                if re.search(r"\bredis\b", text, re.I) else "Use the existing delivery channel, without adding a broker. ")
     return ["Use a request idempotency key with a database uniqueness constraint and stored status; replay the same request after a timeout and reconcile ambiguous external results rather than blindly provisioning twice.",
-                "Generate a stable event ID before the transaction; commit job state and that outbox event atomically. The consumer acknowledges only after its durable commit. Crash the consumer after commit but before acknowledgment and verify idempotent redelivery."]
+            delivery + "Generate a stable event ID before the transaction; commit job state and that outbox event atomically. Crash the consumer after its database commit but before acknowledgment and verify idempotent redelivery."]
 
 
 def suggest_projects(profile: Profile, vacancy: JobInput) -> tuple[list[ProjectConcept], str]:
@@ -169,9 +174,9 @@ def suggest_projects(profile: Profile, vacancy: JobInput) -> tuple[list[ProjectC
             payload = json.loads(json.dumps(payload))
             payload["format"] = repair_schema
             payload["messages"].extend([{"role": "assistant", "content": raw["message"]["content"]},
-                {"role": "user", "content": "Repair only case " + str(index+1) + ". Return {title,steps}, not a projects array. "
+                {"role": "user", "content": "Repair only case " + str(index+1) + ". Return {title,steps}, not a projects array; exactly two steps, each under 260 characters. "
                  + "Keep the actual vacancy task and correct these errors: " + "; ".join(issues)}])
-            payload["options"]["num_predict"] = 350
+            payload["options"]["num_predict"] = 240
             repaired = httpx.post(base.rstrip("/") + "/api/chat", timeout=httpx.Timeout(remaining, connect=5), json=payload)
             repaired.raise_for_status()
             if repaired.json().get("done_reason") == "length":

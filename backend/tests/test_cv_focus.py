@@ -146,6 +146,21 @@ def test_technical_review_rejects_unrelated_retrieval_and_unsafe_liveness():
             technical_fit([case], job("Python FastAPI GPU provisioning required."))
 
 
+def test_redis_pubsub_cannot_be_claimed_to_acknowledge_or_replay_messages():
+    import pytest
+    from jobpilot.cv_concepts import ProjectConcept, technical_fit
+    invalid = ProjectConcept(title="Durable job delivery", steps=[
+        "Design a Redis Pub/Sub worker that acknowledges after the PostgreSQL commit.",
+        "Test redelivery after a worker crash."])
+    vacancy = job("Python Redis PostgreSQL job processing required.")
+    with pytest.raises(ValueError, match="Pub/Sub"):
+        technical_fit([invalid], vacancy)
+    valid = ProjectConcept(title="Durable job delivery", steps=[
+        "Design a Redis Streams consumer with a stable event ID and XACK after PostgreSQL commit.",
+        "Reclaim pending events after a crash and verify that the unique event ID prevents duplicate effects."])
+    technical_fit([valid], vacancy)
+
+
 def test_delivery_mechanisms_follow_the_role_instead_of_company_ai_keywords():
     from jobpilot.cv_concepts import mechanism_guidance
     backend = mechanism_guidance(job("Our company hosts LLM services. Build Python provisioning APIs.", "Backend Engineer"))
