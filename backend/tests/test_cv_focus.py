@@ -116,3 +116,80 @@ def test_cv_model_thinking_policy_uses_the_selected_cv_model(monkeypatch):
     from jobpilot.config import settings
     monkeypatch.setattr(settings(), "assistant_model_name", "gemma3:4b")
     assert model_options("qwen3.5:9b-q4_K_M") == {"model": "qwen3.5:9b-q4_K_M", "think": False}
+
+
+def test_case_context_does_not_prime_unrelated_resume_technologies(monkeypatch):
+    import json
+    import httpx
+    from jobpilot import cv_concepts
+    from jobpilot.config import settings
+    from test_cv_cache import CASES
+    monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
+    def respond(url, **kwargs):
+        payload = json.loads(kwargs["json"]["messages"][1]["content"])
+        assert payload["documented_relevant_skills"] == ["Python"]
+        assert "pgvector" not in payload["vacancy"]["description"]
+        return httpx.Response(200, request=httpx.Request("POST", url),
+            json={"message": {"content": json.dumps({"projects": [c.model_dump() for c in CASES]})}})
+    monkeypatch.setattr(httpx, "post", respond)
+    projects, note = cv_concepts.suggest_projects(Profile(skills=["Python", "pgvector", "RabbitMQ"]), job("Python FastAPI APIs required."))
+    assert len(projects) == 2 and not note
+
+
+def test_technical_review_rejects_unrelated_retrieval_and_unsafe_liveness():
+    import pytest
+    from jobpilot.cv_concepts import ProjectConcept, technical_fit
+    for step in ["Design a GPU provisioning service with pgvector for semantic search.",
+                 "Deploy a liveness probe to restart pods when request processing time exceeds 500ms."]:
+        case = ProjectConcept(title="GPU provisioning gateway", steps=[step, "Test duplicate provisioning against the allocation ledger."])
+        with pytest.raises(ValueError):
+            technical_fit([case], job("Python FastAPI GPU provisioning required."))
+
+
+def test_delivery_mechanisms_follow_the_role_instead_of_company_ai_keywords():
+    from jobpilot.cv_concepts import mechanism_guidance
+    backend = mechanism_guidance(job("Our company hosts LLM services. Build Python provisioning APIs.", "Backend Engineer"))
+    frontend = mechanism_guidance(job("Use LLM coding tools. Build React user interfaces.", "Frontend Engineer"))
+    assert "idempotency" in backend[0] and "source citations" not in " ".join(backend)
+    assert "UI state" in frontend[0]
+
+
+def test_technical_review_repairs_only_the_invalid_case_within_shared_budget(monkeypatch):
+    import json
+    import httpx
+    from jobpilot import cv_concepts
+    from jobpilot.config import settings
+    from test_cv_cache import CASES
+    monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
+    broken = {"title": "Atomic job delivery", "steps": [
+        "Design a transaction where the event ID is generated only after the database commit.",
+        "Test redelivery against the stored event ledger."]}
+    calls = []
+    def respond(url, **kwargs):
+        calls.append(kwargs)
+        content = {"projects": [CASES[0].model_dump(), broken]} if len(calls) == 1 else CASES[1].model_dump()
+        return httpx.Response(200, request=httpx.Request("POST", url),
+            json={"message": {"content": json.dumps(content)}})
+    monkeypatch.setattr(httpx, "post", respond)
+    projects, note = cv_concepts.suggest_projects(Profile(skills=["Python"]), job("Python APIs required."))
+    assert projects == CASES and not note and len(calls) == 2
+    assert 0 < calls[1]["timeout"].read <= 115
+
+
+def test_review_does_not_start_repair_after_the_shared_deadline(monkeypatch):
+    import json
+    import httpx
+    from jobpilot import cv_concepts
+    from jobpilot.config import settings
+    from test_cv_cache import CASES
+    monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
+    times = iter([0.0, 114.0]);monkeypatch.setattr(cv_concepts, "monotonic", lambda: next(times))
+    bad = {"title": "Unrelated retrieval", "steps": ["Design a pgvector retrieval pipeline.", "Test semantic query ranking."]}
+    calls = []
+    def respond(url, **kwargs):
+        calls.append(1)
+        return httpx.Response(200, request=httpx.Request("POST", url),
+            json={"message": {"content": json.dumps({"projects": [CASES[0].model_dump(), bad]})}})
+    monkeypatch.setattr(httpx, "post", respond)
+    projects, note = cv_concepts.suggest_projects(Profile(), job("Python APIs required."))
+    assert not projects and note and len(calls) == 1
