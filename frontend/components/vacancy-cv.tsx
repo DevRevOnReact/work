@@ -41,10 +41,10 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
   }, [base, telegram]);
   const prepare = useCallback(async () => {
     setBusy(true); setError(""); setMessage(""); setReport(null);
-    try {setReport(await (await request("", source)).json());}
+    try {setReport(await (await request("", {...source, refresh_cases: Boolean(report)})).json());}
     catch (e) {setError(e instanceof Error ? e.message : "Не удалось подготовить CV");}
     finally {setBusy(false);}
-  }, [source, request]);
+  }, [source, request, report]);
   useEffect(() => {
     if (autoPrepare && !started.current) {started.current = true; void prepare();}
   }, [autoPrepare, prepare]);
@@ -69,6 +69,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       {busy ? "Готовим CV…" : report ? "Создать CV заново" : "Создать CV под вакансию"}</button>
     {error && <p className="notice error" role="alert">{error}</p>}
     {message && <p className="notice" role="status">{message}</p>}
+    {busy && <p className="hint" role="status">Готовим CV и два подробных кейса. Первая подготовка может занять до двух минут.</p>}
     {report && <section className="panel padded">
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>

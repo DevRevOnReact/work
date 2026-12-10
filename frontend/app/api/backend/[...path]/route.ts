@@ -42,7 +42,7 @@ async function proxy(
         // On a populated installation this can legitimately take longer than
         // the old 45-second limit, which made a successful save look like a
         // backend outage to the user.
-        signal: AbortSignal.timeout(120000),
+        signal: AbortSignal.timeout(path.join("/") === "assistant/cv" ? 135000 : 120000),
         redirect: "error",
       },
     );

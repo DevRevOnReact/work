@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = ""
     assistant_model_url: str = ""
+    cv_model_threads: int = Field(default=4, ge=1, le=32)
+    cv_model_name: str = Field(default="", max_length=120, pattern=r"^[\w./:-]*$")
     assistant_model_name: str = Field(default="gemma3:4b", min_length=1, max_length=120, pattern=r"^[\w./:-]+$")
     assistant_media_url: str = ""
     llm_question_limit: int = Field(default=6, ge=0, le=50)

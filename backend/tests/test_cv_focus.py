@@ -75,3 +75,44 @@ def test_required_stated_tenure_remains_in_summary_without_inflation():
     blocks, _ = cv_document(profile, vacancy, ats_plan(profile, vacancy), [])
     text = " ".join(block.text for block in blocks)
     assert "5 years" in text and "I build Python APIs." in text and "brochures" not in text
+
+
+def test_projects_move_only_to_explicit_employer_and_approaches_stay_outside_history():
+    source = SOURCE.replace("Built React forms with TypeScript and validation.",
+                            "Built React forms with TypeScript and validation at Current Company.")
+    profile = Profile(full_name="Jane Doe", resume_text=source)
+    vacancy = job("React TypeScript Python reporting APIs required.", "Software Engineer")
+    cases = [{"title": "Replay-safe release", "steps": ["Design a replayable event log.", "Test duplicate events against stored invariants."]}]
+    blocks, report = cv_document(profile, vacancy, ats_plan(profile, vacancy), cases)
+    text = "\n".join(b.text for b in blocks)
+    assert "Selected Projects" not in text and "I would" not in text
+    experience = text.split("\nExperience\n")[1].split("\nTechnical Skills\n")[0]
+    current, previous = experience.split("Previous Company | Developer")
+    assert "Frontend forms" in current and "Frontend forms" not in previous
+    assert "Replay-safe release" not in experience and "Backend reporting" not in experience
+    assert text.index("Replay-safe release") > text.index("\nTechnical Skills\n")
+    assert any(p["project"] == "Frontend forms" and p["target"] == "Current Company" for p in report["project_placements"])
+
+
+def test_case_language_rejects_hedging_and_past_claims():
+    import pytest
+    from pydantic import ValidationError
+    from jobpilot.cv_concepts import ProjectConcept
+    for step in ["Maybe build an API.", "Consider adding retries.", "I built a platform for Google.", "Constructed a gateway for a client."]:
+        with pytest.raises(ValidationError):
+            ProjectConcept(title="API guardrails", steps=[step, "Test retries against duplicate events."])
+
+
+def test_quality_cases_accept_precise_technical_verbs_without_restricting_creativity():
+    from jobpilot.cv_concepts import ProjectConcept
+    project = ProjectConcept(title="Transactional event replay", steps=[
+        "Inject duplicate webhook events during an interrupted ledger transaction.",
+        "Introduce idempotency keys and verify ledger invariants after recovery."])
+    assert len(project.steps) == 2
+
+
+def test_cv_model_thinking_policy_uses_the_selected_cv_model(monkeypatch):
+    from jobpilot.assistant_model import model_options
+    from jobpilot.config import settings
+    monkeypatch.setattr(settings(), "assistant_model_name", "gemma3:4b")
+    assert model_options("qwen3.5:9b-q4_K_M") == {"model": "qwen3.5:9b-q4_K_M", "think": False}

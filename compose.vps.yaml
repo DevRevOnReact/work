@@ -11,8 +11,9 @@ services:
       OLLAMA_MAX_LOADED_MODELS: "1"
     volumes:
       - assistant-models:/root/.ollama
-    mem_limit: 6g
-    cpus: 3
+    mem_limit: 9g
+    memswap_limit: 9g
+    cpus: 4
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
@@ -60,6 +61,8 @@ services:
       STORE_RESUME_FILES_IN_DB: "true"
       EMBEDDED_SEARCHES: "true"
       ASSISTANT_MODEL_URL: http://assistant-model:11434
+      CV_MODEL_NAME: ${CV_MODEL_NAME:-qwen3.5:9b-q4_K_M}
+      CV_MODEL_THREADS: "4"
       ASSISTANT_MEDIA_URL: http://assistant-media:8090
       AUTOMATIC_SEARCH_SCHEDULE: "true"
       APPLICATION_BROWSER_HEADLESS: "true"
@@ -88,6 +91,7 @@ services:
     profiles: [setup]
     environment:
       ASSISTANT_MODEL_NAME: ${ASSISTANT_MODEL_NAME:-gemma3:4b}
+      CV_MODEL_NAME: ${CV_MODEL_NAME:-qwen3.5:9b-q4_K_M}
     volumes:
       - assistant-models:/root/.ollama
     entrypoint: ["/bin/sh", "-ec"]
@@ -97,6 +101,10 @@ services:
         for i in 1 2 3 4 5 6 7 8 9 10; do ollama list >/dev/null 2>&1 && break; sleep 1; done
         ollama pull "$$ASSISTANT_MODEL_NAME"
         ollama show "$$ASSISTANT_MODEL_NAME" >/dev/null
+        if [ "$$CV_MODEL_NAME" != "$$ASSISTANT_MODEL_NAME" ]; then
+          ollama pull "$$CV_MODEL_NAME"
+          ollama show "$$CV_MODEL_NAME" >/dev/null
+        fi
 
 networks:
   assistant-private:

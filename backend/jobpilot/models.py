@@ -62,6 +62,14 @@ class Resume(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class CVCaseCache(Base):
+    __tablename__ = "cv_case_cache"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    projects: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(Text, default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class Source(Base):
     __tablename__ = "sources"
     __table_args__ = (UniqueConstraint("provider", "board"),)

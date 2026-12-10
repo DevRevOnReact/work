@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from .answers import NeedsAttention
 from .application_assistant import resolve_listing
-from .cv_concepts import ProjectConcept, suggest_projects
+from .cv_concepts import ProjectConcept
+from .cv_cache import projects_for
 from .cv_pdf import cv_document, render_pdf
 from .db import session
 from .domain import Profile
@@ -30,6 +31,7 @@ class CVInput(BaseModel):
     resume_id: UUID | None = None
     project_concept: ProjectConcept | None = None
     project_cases: list[ProjectConcept] | None = Field(default=None, max_length=2)
+    refresh_cases: bool = False
 
 
 class CVDownloadInput(CVInput):
@@ -50,8 +52,9 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
         plan = ats_plan(profile, vacancy)
         projects = body.project_cases if body.project_cases is not None else ([body.project_concept] if body.project_concept else [])
         concept_note = ""
+        cache_hit = False
         if body.project_cases is None and not projects and generate_concept:
-            projects, concept_note = suggest_projects(profile, vacancy)
+            projects, concept_note, cache_hit = projects_for(db, profile, vacancy, refresh=body.refresh_cases)
         blocks, selection = cv_document(profile, vacancy, plan, [project.model_dump() for project in projects])
         content = render_pdf(blocks)
     except (AssistantError, NeedsAttention) as exc:
@@ -61,6 +64,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "vacancy": {"title": vacancy.title, "company": vacancy.company},
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
             "project_cases": [project.model_dump() for project in projects], "selection": selection,
+            "case_cache_hit": cache_hit,
             "project_concept": projects[0].model_dump() if projects else None, "concept_note": concept_note,
             "preview_text": "\n".join(block.text for block in blocks)}, content
 

@@ -18,8 +18,9 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 from .answers import NeedsAttention
 from .domain import JobInput, Profile
 from .cv_focus import VacancyFocus, sentences
+from .cv_concepts import direct_step
 
-SECTION_ORDER = ("Summary", "Experience", "Selected Projects", "Technical Skills", "Education", "Languages")
+SECTION_ORDER = ("Summary", "Experience", "Technical Skills", "Education", "Languages")
 HEADINGS = {
     "summary": "Summary", "profile": "Summary", "professional summary": "Summary", "about me": "Summary",
     "о себе": "Summary", "профиль": "Summary",
@@ -142,8 +143,55 @@ def cv_blocks(profile: Profile, job: JobInput, plan: dict[str, Any], concept: di
     return cv_document(profile, job, plan, [concept] if concept else [])[0]
 
 
+def experience_groups(blocks: list[Block]) -> list[list[Block]]:
+    groups: list[list[Block]] = []
+    for block in blocks:
+        if not groups or block.kind == "subheading":
+            groups.append([])
+        groups[-1].append(block)
+    return groups
+
+
+def employer_name(group: list[Block]) -> str:
+    header = next((b.text for b in group if b.kind == "subheading"), "")
+    parts = [part.strip() for part in header.split("|")]
+    return next((re.sub(r"\s*\b(?:19|20)\d{2}.*", "", part).strip(" -–—,")
+                 for part in parts if not ROLE.search(part)), "")
+
+
+def integrate_projects(focused: dict[str, list[Block]], projects: list[dict]) -> list[dict[str, str]]:
+    """Keep employer attribution proven and place delivery plans after factual experience."""
+    groups = experience_groups(focused["Experience"])
+    names = [employer_name(group) for group in groups]
+    placements: list[dict[str, str]] = []
+    for source in experience_groups(focused["Selected Projects"]):
+        title = source[0].text if source[0].kind == "subheading" else ""
+        details = " ".join(b.text for b in source if b.kind != "subheading")
+        content = " ".join(b.text for b in source)
+        owners = [i for i, name in enumerate(names) if len(name) >= 3 and
+                  re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", content, re.I)]
+        value = (title + ": " if title else "") + details
+        if len(owners) == 1:
+            group = groups[owners[0]]
+            if details and not any(details == b.text for b in group):
+                group.append(Block("bullet", value))
+            target = names[owners[0]]
+        else:
+            focused["Summary"].append(Block("text", "Additional experience | " + value))
+            target = "Summary"
+        placements.append({"project": title or details[:80], "target": target})
+    focused["Experience"] = [block for group in groups for block in group]
+    focused["Selected Projects"] = []
+    if projects:
+        focused["Technical Skills"].append(Block("subheading", "Delivery approach"))
+        for project in projects:
+            focused["Technical Skills"].append(Block("bullet", project["title"] + " | " +
+                " ".join(direct_step(step) for step in project["steps"])))
+    return placements
+
+
 def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects: list[dict]) -> tuple[list[Block], dict]:
-    sections: dict[str, list[str]] = {name: [] for name in SECTION_ORDER}
+    sections: dict[str, list[str]] = {name: [] for name in (*SECTION_ORDER, "Selected Projects")}
     header: list[str] = []
     current: str | None = None
     for raw in profile.resume_text.splitlines():
@@ -167,16 +215,13 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
     if contact:
         blocks.append(Block("contact", " | ".join(contact)))
     focused, report = focused_sections(sections, job, plan)
+    report["project_placements"] = integrate_projects(focused, projects)
     for section in SECTION_ORDER:
         source_blocks = focused[section]
-        if not source_blocks and not (section == "Selected Projects" and projects):
+        if not source_blocks:
             continue
         blocks.append(Block("heading", section))
         blocks.extend(source_blocks)
-        if section == "Selected Projects":
-            for project in projects:
-                blocks.append(Block("subheading", project["title"]))
-                blocks.extend(Block("bullet", step) for step in project["steps"])
     report["generated_projects"] = len(projects)
     report["words"] = len(" ".join(block.text for block in blocks).split())
     return blocks, report
@@ -240,7 +285,7 @@ def render_pdf(blocks: list[Block]) -> bytes:
         if block.kind == "heading":
             experience = block.text == "Experience"
         text = escape(re.sub(r"\s*\|\s*", " | ", block.text.replace("\u2011", "-").replace("\u00ad", "")))
-        if block.kind == "text" and " | " in text:
+        if block.kind in {"text", "bullet"} and " | " in text:
             label, rest = text.split(" | ", 1)
             text = "<b>" + label + "</b> | " + rest
         paragraph = Paragraph(text, styles[block.kind], bulletText="•" if block.kind == "bullet" else None)
