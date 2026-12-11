@@ -12,6 +12,7 @@ from .cv_concepts import VERSION, ProjectBatch, ProjectConcept, suggest_projects
 from .domain import JobInput, Profile
 from .models import CVCaseCache, now
 from .cv_experience import VERSION as EXPERIENCE_VERSION, ExperienceBatch, ExperienceEdit, suggest_experience, validate_edits
+from .cv_role import declared_skills
 
 _generation = RLock()
 
@@ -66,7 +67,7 @@ def reusable_experience(db: Session, key: str, profile: Profile, vacancy: JobInp
     if row:
         try:
             edits = ExperienceBatch.model_validate({"edits":row.projects}).edits if row.projects else []
-            validate_edits(edits,profile,vacancy)
+            validate_edits(edits,profile,vacancy,declared=declared_skills(vacancy))
             return edits,row.note,bool(edits)
         except ValueError:
             pass

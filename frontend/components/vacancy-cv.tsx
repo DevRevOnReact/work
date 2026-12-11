@@ -6,7 +6,7 @@ type Term = {skill: string; term: string; quote?: string; line?: number; require
   modality: string; alternatives: string[]};
 type ExperienceEdit = {source_id: string; employer: string; text: string};
 type Report = {resume: {id: string; filename: string; reason: string}; filename: string;
-  vacancy: {title: string; company: string}; matched: Term[]; missing: Term[];
+  vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
   selection?: {omitted_count: number; words: number; project_placements?: {project: string; target: string}[];
@@ -74,25 +74,15 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     {report && <section className="panel padded">
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
-      <p className="hint">{report.resume.reason} PDF сокращён под требования вакансии: релевантные задачи и навыки выше, слабосвязанные подробности убраны. Работодатели, должности и даты сохранены.</p>
+      <p className="hint">{report.resume.reason} Навыки и формулировки опыта адаптированы под требования вакансии. Работодатели, должности и даты сохранены.</p>
       {report.selection && <details><summary>Сокращения: {report.selection.omitted_count} · Объём: {report.selection.words} слов</summary>
         <ul>{report.selection.omitted.map((item, i) => <li key={i}><strong>{item.context || item.section}</strong><p>{item.text}</p></li>)}</ul>
       </details>}
-      <p role="status">Подтверждено ATS-терминов: {report.matched.length} из {report.matched.length + report.missing.length} распознанных.</p>
-      <details><summary>Добавленные ключевые слова и подтверждения</summary>
-        {report.matched.length ? <ul>{report.matched.map(term => <li key={term.skill}>
-          <strong>{term.term}</strong><p>{term.quote} <small>— строка {term.line} исходного CV</small></p>
-        </li>)}</ul> : <p>Подтверждённых совпадений технологий не найдено. Сохранён текст исходного CV.</p>}
+      <p role="status">В CV включено терминов вакансии: {(report.included || report.matched).length}.</p>
+      <details><summary>Навыки под вакансию</summary>
+        {(report.included || report.matched).length ? <ul>{(report.included || report.matched).map(term =>
+          <li key={term.skill}><strong>{term.term}</strong></li>)}</ul> : <p>CV адаптировано по описанию задач вакансии.</p>}
       </details>
-      {report.missing.length > 0 && <details><summary>Не подтверждено в опыте ({report.missing.length})</summary>
-        <ul>{report.missing.map(term => <li key={term.skill}><strong>{term.skill}</strong>
-          {term.alternatives.length > 1 ? ` · альтернатива: ${term.alternatives.join(" / ")}`
-            : term.modality === "required" ? " · требуется" : term.modality === "preferred" ? " · желательно" : " · упомянуто в вакансии"}
-          <p>{term.requirement}</p></li>)}</ul>
-      </details>}
-      {report.concept_note && <p className="hint">{report.concept_note}</p>}
-      {report.selection?.project_placements?.some(item => item.target.startsWith("Unassigned:")) &&
-        <p className="hint">Проект без указанной компании исключён из CV: сначала укажите его работодателя в исходном резюме.</p>}
       <details><summary>Просмотреть текст CV</summary><p className="description">{report.preview_text}</p></details>
       {report.warnings.map(warning => <p className="hint" key={warning}>{warning}</p>)}
       <button type="button" className="button primary" disabled={busy} onClick={() => void download()}>

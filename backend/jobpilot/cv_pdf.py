@@ -19,6 +19,7 @@ from .answers import NeedsAttention
 from .domain import JobInput, Profile
 from .cv_focus import VacancyFocus, sentences
 from .cv_experience import ExperienceEdit, experience_facts, validate_edits
+from .cv_role import complete_experience
 
 SECTION_ORDER = ("Summary", "Experience", "Technical Skills", "Education", "Languages")
 HEADINGS = {
@@ -129,8 +130,9 @@ def focused_sections(sections: dict[str, list[str]], job: JobInput, plan: dict[s
     for i in indices:
         selected_projects.extend(projects[i])
     output["Selected Projects"] = selected_projects
-    if plan["matched"]:
-        output["Technical Skills"] = [Block("text", ", ".join(row["term"] for row in plan["matched"]))]
+    included = plan.get("included", plan["matched"])
+    if included:
+        output["Technical Skills"] = [Block("text", ", ".join(row["term"] for row in included))]
     else:
         skills = output["Technical Skills"]
         selected = focus.select([b.text for b in skills], 2, 500, fallback=True)
@@ -216,7 +218,8 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
     focused, report = focused_sections(sections, job, plan)
     report["project_placements"] = integrate_projects(focused, profile.project_employers)
     edits = [ExperienceEdit.model_validate(value) for value in projects]
-    validate_edits(edits,profile,job)
+    declared = {row["skill"] for row in plan["included"]} if "included" in plan else None
+    validate_edits(edits,profile,job,declared=declared)
     facts = {fact.id:fact for fact in experience_facts(profile)}
     applied: set[str] = set()
     output: list[Block] = []
@@ -231,6 +234,15 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
     focused["Experience"]=output
     if applied!={e.source_id for e in edits}:
         raise NeedsAttention("Не найдена исходная строка опыта для безопасной адаптации CV")
+    if "included" in plan:
+        details = {i:block.text for i,block in enumerate(output) if block.kind in {"text","bullet"}}
+        if not details and plan["included"]:
+            index = next((i for i,block in enumerate(output[1:],1) if block.kind=="subheading"),len(output))
+            output.insert(index,Block("bullet","Delivered software applications and product features."))
+            details = {index:output[index].text}
+        covered = complete_experience(details,job)
+        focused["Experience"] = [Block(block.kind,covered.get(i,block.text)) for i,block in enumerate(output)]
+        report["role_requirements_in_experience"] = len(plan["included"])
     for section in SECTION_ORDER:
         source_blocks = focused[section]
         if not source_blocks:

@@ -1,5 +1,7 @@
 # CV writing research and learning plan
 
+Current CV generation follows the owner's subsequent standing declaration of role experience: see [Application-specific CV adaptation](cv-role-adaptation.md). The source-only gates and trial results below document the original baseline; they do not restrict inclusion of omitted role technologies in the current CV workflow.
+
 Research date: 11 December 2026. Scope: the owner's independent Frontend, Full Stack and Applied AI resumes. Generated application materials remain English; the application interface remains Russian.
 
 ## Method and limits

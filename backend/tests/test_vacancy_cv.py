@@ -51,7 +51,8 @@ def test_cv_preview_download_and_auto_selection_preserve_source(db, cv_setup):
     report = response.json()
     assert report["resume"]["id"] == backend.id
     assert {row["term"] for row in report["matched"]} >= {"Python", "PostgreSQL (Postgres)", "Kubernetes (K8s)"}
-    assert [row["skill"] for row in report["missing"]] == ["Docker"]
+    assert report["missing"] == []
+    assert {row["skill"] for row in report["included"]} >= {"Docker", "Python", "PostgreSQL", "Kubernetes"}
     for row in report["matched"]:
         assert source.splitlines()[row["line"] - 1] == row["quote"]
     response = client.post("/assistant/cv/file", json={"vacancy_url": vacancy.canonical_url,
@@ -64,7 +65,7 @@ def test_cv_preview_download_and_auto_selection_preserve_source(db, cv_setup):
     for text in ("Jane Doe", "Acme 2020-2025", "Built Python APIs using PostgreSQL.", "School 2014-2018"):
         assert text in parsed and text in report["preview_text"]
     assert parsed.index("Experience") < parsed.index("Technical Skills") < parsed.index("Education")
-    assert "Docker" not in parsed and "Google" not in parsed and "20 years" not in parsed
+    assert "Docker" in parsed and "Google" not in parsed and "20 years" not in parsed
     assert len(PdfReader(BytesIO(response.content)).pages) == 1
     assert db.get(Candidate, 1).facts == original
     assert db.scalar(select(func.count()).select_from(Application)) == 0
@@ -182,7 +183,8 @@ def test_failed_concept_keeps_pdf_available(cv_setup, db, monkeypatch, failure):
     response = client.post("/assistant/cv", json=body)
     assert response.status_code == 200, response.text
     report = response.json()
-    assert report["project_concept"] is None and report["concept_note"]
+    assert report["project_concept"] is None and report["concept_note"] == ""
+    assert "Docker" in report["preview_text"].split("Experience")[1].split("Technical Skills")[0]
     assert "Google" not in report["preview_text"]
     response = client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"]})
     assert response.status_code == 200 and response.content.startswith(b"%PDF-")

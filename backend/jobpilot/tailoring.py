@@ -220,10 +220,11 @@ def resume_paragraphs(resume: Resume, profile: Profile, job: Job | JobInput) -> 
     if profile.active_resume_id != resume.id or not profile.resume_text.strip():
         raise NeedsAttention("Выбранное резюме не соответствует данным для генерации")
     from .cv_pdf import cv_blocks
+    from .cv_role import role_plan
     vacancy = _job_input(job)
     styles = {"name": "Title", "heading": "Heading1"}
     return [(block.text, styles.get(block.kind, "Normal"))
-            for block in cv_blocks(profile, vacancy, ats_plan(profile, vacancy))]
+            for block in cv_blocks(profile, vacancy, role_plan(profile, vacancy))]
 
 
 def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, output_dir: Path, *,
@@ -234,8 +235,9 @@ def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, outpu
     if profile.active_resume_id != resume.id or not profile.resume_text.strip():
         raise NeedsAttention("Выбранное резюме не соответствует данным для генерации")
     from .cv_pdf import cv_blocks, render_pdf
+    from .cv_role import role_plan
     vacancy = _job_input(job)
-    content = render_pdf(cv_blocks(profile, vacancy, ats_plan(profile, vacancy)))
+    content = render_pdf(cv_blocks(profile, vacancy, role_plan(profile, vacancy)))
     path = Path(output_dir) / "resume.pdf"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)

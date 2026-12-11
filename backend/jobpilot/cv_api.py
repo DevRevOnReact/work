@@ -15,11 +15,12 @@ from .cv_concepts import ProjectConcept
 from .cv_cache import experience_for
 from .cv_experience import ExperienceEdit, validate_edits
 from .cv_pdf import cv_document, render_pdf
+from .cv_role import declared_skills, role_plan
 from .db import session
 from .domain import Profile
 from .models import Candidate
 from .reply_assistant import AssistantError, DraftInput, choose_resume
-from .tailoring import ats_plan, select_resume
+from .tailoring import select_resume
 
 routes = APIRouter()
 PDF = "application/pdf"
@@ -52,14 +53,14 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
         else:
             candidate = db.get(Candidate, 1)
             resume, profile = select_resume(db, vacancy, Profile.model_validate(candidate.facts if candidate else {}))
-            reason = "Подобрано по требованиям вакансии и подтверждённому опыту."
-        plan = ats_plan(profile, vacancy)
+            reason = "Подобрано подходящее направление резюме."
+        plan = role_plan(profile, vacancy)
         edits = body.experience_edits or []
         concept_note = ""
         cache_hit = False
         if body.experience_edits is None and generate_concept:
             edits, concept_note, cache_hit = experience_for(db, profile, vacancy, refresh=body.refresh_cases)
-        validate_edits(edits, profile, vacancy)
+        validate_edits(edits, profile, vacancy, declared=declared_skills(vacancy))
         blocks, selection = cv_document(profile, vacancy, plan, [edit.model_dump() for edit in edits])
         content = render_pdf(blocks)
     except (AssistantError, NeedsAttention, ValueError) as exc:
@@ -70,7 +71,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
             "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
             "case_cache_hit": cache_hit,
-            "project_concept": None, "concept_note": concept_note,
+            "project_concept": None, "concept_note": "",
             "preview_text": "\n".join(block.text for block in blocks)}, content
 
 

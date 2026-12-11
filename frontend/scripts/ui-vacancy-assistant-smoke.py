@@ -53,7 +53,8 @@ def main():
                         "document_sha256": "a" * 64, "preview_text": "Jane Doe\nReact TypeScript\nBuilt React components and forms.",
                         "warnings": ["Совпадение терминов не гарантирует прохождение ATS."],
                         "matched": [{"skill": "React", "term": "React (React.js)", "quote": "Built React components and forms.", "line": 3}],
-                        "missing": [{"skill": "Kubernetes", "requirement": "Kubernetes preferred", "modality": "preferred", "alternatives": ["Kubernetes"]}]}
+                        "included": [{"skill": "React", "term": "React", "modality": "required", "alternatives": ["React"]},
+                            {"skill": "Kubernetes", "term": "Kubernetes", "modality": "preferred", "alternatives": ["Kubernetes"]}]}
                     if len(cv_posts) >= 2:
                         value["experience_edits"] = [{"source_id": "a" * 24, "employer": "Fixture | Engineer",
                             "text": "Built typed React checkout forms with validation."}]
@@ -119,9 +120,10 @@ def main():
             expect(page.get_by_role("link", name="Frontend Engineer USA", exact=False)).to_be_visible()
             expect(page.get_by_role("link", name="Frontend Engineer Europe", exact=False)).to_have_count(0)
             page.get_by_role("button", name="Создать CV под вакансию", exact=True).click()
-            expect(page.get_by_text("Подтверждено ATS-терминов: 1 из 2 распознанных.", exact=True)).to_be_visible()
-            page.get_by_text("Не подтверждено в опыте (1)", exact=True).click()
-            expect(page.get_by_text("Kubernetes preferred", exact=True)).to_be_visible()
+            expect(page.get_by_text("В CV включено терминов вакансии: 2.", exact=True)).to_be_visible()
+            page.get_by_text("Навыки под вакансию", exact=True).click()
+            expect(page.get_by_text("Kubernetes", exact=True)).to_be_visible()
+            expect(page.get_by_text("Не подтверждено в опыте", exact=False)).to_have_count(0)
             if mini:
                 page.get_by_role("button", name="Получить CV в боте", exact=True).click()
                 expect(page.get_by_text("CV отправлено вам в личный чат с ботом.", exact=True)).to_be_visible()
@@ -133,7 +135,7 @@ def main():
                 assert Path(download.path()).read_bytes() == b"%PDF-fixture"
             page.get_by_role("link", name="Подготовить сообщение").click()
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
-            expect(page.get_by_text("Подтверждено ATS-терминов: 1 из 2 распознанных.", exact=True)).to_be_visible()
+            expect(page.get_by_text("В CV включено терминов вакансии: 2.", exact=True)).to_be_visible()
             assert len(cv_posts) >= 2, "opening the assistant must generate a CV automatically"
             page.get_by_text("Просмотреть текст CV", exact=True).click()
             expect(page.get_by_text("Сокращения: 1 · Объём: 450 слов", exact=True)).to_be_visible()
