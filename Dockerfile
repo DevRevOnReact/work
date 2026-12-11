@@ -21,6 +21,8 @@ COPY --from=web /build/.next/static /app/web/.next/static
 COPY --from=web /build/public /app/web/public
 COPY scripts/serve_cloud.py /app/scripts/serve_cloud.py
 COPY scripts/migrate_cloud_data.py /app/scripts/migrate_cloud_data.py
+COPY scripts/evaluate_cv_experience.py /app/scripts/evaluate_cv_experience.py
+COPY scripts/prepare_cv_learning.py /app/scripts/prepare_cv_learning.py
 RUN useradd --create-home --uid 10001 app && mkdir -p /app/data && chown -R app:app /app
 USER app
 ENV PYTHONUNBUFFERED=1 NEXT_TELEMETRY_DISABLED=1 NODE_ENV=production DATA_DIR=/app/data APPLICATION_BROWSER_HEADLESS=true

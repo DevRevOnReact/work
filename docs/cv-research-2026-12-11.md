@@ -64,6 +64,8 @@ No weights were trained in this release. No external GPU was rented and no priva
 5. Compare baseline and adapter on the **same unseen vacancies**, separately for all three directions. Human-score relevance, clarity, product specificity and faithfulness. Require zero critical new claims, unchanged metrics/employers/dates/links, no cross-variant leakage, no new section, no worse factuality, measured latency and genuine stylistic improvement. Synthetic adversarial tests supplement this review; they do not replace it or measure hiring success.
 6. Export the accepted adapter/merged model using the official export recipe, quantize for CPU inference, import under a **new** Ollama model name, rerun evaluation against that exact GGUF, then change only the CV model configuration. Preserve the current model for rollback. Never promote solely on training loss.
 
+The production image includes both preparation and evaluation scripts. On the VPS use `docker exec jobpilot-vps-app-1 python scripts/prepare_cv_learning.py --preflight` or `docker exec jobpilot-vps-app-1 python scripts/evaluate_cv_experience.py`. Approved dataset output under `/app/data/cv-learning` remains in the existing private persistent data volume.
+
 ## Verification
 
 Automated checks cover per-variant identifiers, exact employer replacement, source wrapping, altered numbers/units, new tools and names, unsupported leadership, hedging, target-employer fabrication, stale/corrupt caches, legacy proposal rejection, PDF byte identity, access control and web/mobile/Telegram UI download behavior. `scripts/evaluate_cv_experience.py` evaluates the actual three private sources on the VPS and prints aggregates only; it does not change candidate facts, apply for jobs or send messages.
