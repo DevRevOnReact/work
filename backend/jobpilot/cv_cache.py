@@ -84,7 +84,7 @@ def experience_for(db: Session, profile: Profile, vacancy: JobInput, *, refresh:
         db.execute(delete(CVCaseCache).where(CVCaseCache.expires_at<=now(),CVCaseCache.key!=key)
                    .execution_options(synchronize_session=False))
         db.merge(CVCaseCache(key=key,projects=[e.model_dump() for e in edits],note=note,
-                            expires_at=now()+(timedelta(days=1) if edits else timedelta(minutes=2))))
+                            expires_at=now()+(timedelta(days=1) if edits and not note else timedelta(minutes=2))))
         db.commit()
         return edits,note,False
 
