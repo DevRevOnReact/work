@@ -48,6 +48,8 @@ def resume_contexts(db: Session, profile: Profile) -> list[tuple[Resume, Profile
                 facts[field] = value
         facts.update(active_resume_id=resume.id, resume_text=parsed.text,
                      resume_filename=resume.filename, resume_parse_warnings=parsed.warnings)
+        record = records.get(resume.id, {})
+        facts["project_employers"] = record.get("project_employers", {}) if record.get("sha256") == resume.sha256 else {}
         context = Profile.model_validate(facts)
         contexts.append((resume, context))
     return contexts

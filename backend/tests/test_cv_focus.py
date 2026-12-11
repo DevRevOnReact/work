@@ -77,20 +77,23 @@ def test_required_stated_tenure_remains_in_summary_without_inflation():
     assert "5 years" in text and "I build Python APIs." in text and "brochures" not in text
 
 
-def test_projects_move_only_to_explicit_employer_and_approaches_stay_outside_history():
+def test_projects_move_only_to_explicit_employer_and_unassigned_are_reported():
     source = SOURCE.replace("Built React forms with TypeScript and validation.",
                             "Built React forms with TypeScript and validation at Current Company.")
     profile = Profile(full_name="Jane Doe", resume_text=source)
     vacancy = job("React TypeScript Python reporting APIs required.", "Software Engineer")
-    cases = [{"title": "Replay-safe release", "steps": ["Design a replayable event log.", "Test duplicate events against stored invariants."]}]
+    cases = []
     blocks, report = cv_document(profile, vacancy, ats_plan(profile, vacancy), cases)
     text = "\n".join(b.text for b in blocks)
     assert "Selected Projects" not in text and "I would" not in text
     experience = text.split("\nExperience\n")[1].split("\nTechnical Skills\n")[0]
     current, previous = experience.split("Previous Company | Developer")
-    assert "Frontend forms" in current and "Frontend forms" not in previous
+    assert "Built React forms with TypeScript and validation at Current Company." in current
+    assert "Built React forms with TypeScript and validation at Current Company." not in previous
+    assert "Frontend forms" not in text
     assert "Replay-safe release" not in experience and "Backend reporting" not in experience
-    assert text.index("Replay-safe release") > text.index("\nTechnical Skills\n")
+    assert "Delivery approach" not in text and "Replay-safe release" not in text
+    assert any(p["target"].startswith("Unassigned:") for p in report["project_placements"])
     assert any(p["project"] == "Frontend forms" and p["target"] == "Current Company" for p in report["project_placements"])
 
 

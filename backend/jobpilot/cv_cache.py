@@ -11,6 +11,7 @@ from .config import settings
 from .cv_concepts import VERSION, ProjectBatch, ProjectConcept, suggest_projects
 from .domain import JobInput, Profile
 from .models import CVCaseCache, now
+from .cv_experience import VERSION as EXPERIENCE_VERSION, ExperienceBatch, ExperienceEdit, suggest_experience, validate_edits
 
 _generation = RLock()
 
@@ -54,5 +55,37 @@ def projects_for(db: Session, profile: Profile, vacancy: JobInput, *, refresh: b
                             expires_at=now() + (timedelta(days=1) if cases else timedelta(minutes=2))))
         db.commit()
         return cases, note, False
+
+
+def experience_key(profile: Profile, vacancy: JobInput) -> str:
+    return hashlib.sha256((EXPERIENCE_VERSION + case_key(profile,vacancy)).encode()).hexdigest()
+
+
+def reusable_experience(db: Session, key: str, profile: Profile, vacancy: JobInput) -> tuple[list[ExperienceEdit],str,bool] | None:
+    row = cached(db,key)
+    if row:
+        try:
+            edits = ExperienceBatch.model_validate({"edits":row.projects}).edits if row.projects else []
+            validate_edits(edits,profile,vacancy)
+            return edits,row.note,bool(edits)
+        except ValueError:
+            pass
+    return None
+
+
+def experience_for(db: Session, profile: Profile, vacancy: JobInput, *, refresh: bool = False) -> tuple[list[ExperienceEdit],str,bool]:
+    key=experience_key(profile,vacancy)
+    result=None if refresh else reusable_experience(db,key,profile,vacancy)
+    if result is not None:return result
+    with _generation:
+        result=None if refresh else reusable_experience(db,key,profile,vacancy)
+        if result is not None:return result
+        edits,note=suggest_experience(profile,vacancy)
+        db.execute(delete(CVCaseCache).where(CVCaseCache.expires_at<=now(),CVCaseCache.key!=key)
+                   .execution_options(synchronize_session=False))
+        db.merge(CVCaseCache(key=key,projects=[e.model_dump() for e in edits],note=note,
+                            expires_at=now()+(timedelta(days=1) if edits else timedelta(minutes=2))))
+        db.commit()
+        return edits,note,False
 
 

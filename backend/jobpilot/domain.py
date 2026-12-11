@@ -27,6 +27,7 @@ class Profile(BaseModel):
     domains: list[str] = Field(default_factory=list)
     employment: list[dict[str, Any]] = Field(default_factory=list)
     projects: list[dict[str, Any]] = Field(default_factory=list)
+    project_employers: dict[str, str] = Field(default_factory=dict)
     education: list[dict[str, Any]] = Field(default_factory=list)
     languages: dict[str, str] = Field(default_factory=dict)
     work_authorization: dict[str, bool] = Field(default_factory=dict)

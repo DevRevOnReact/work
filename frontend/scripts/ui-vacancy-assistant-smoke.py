@@ -55,16 +55,17 @@ def main():
                         "matched": [{"skill": "React", "term": "React (React.js)", "quote": "Built React components and forms.", "line": 3}],
                         "missing": [{"skill": "Kubernetes", "requirement": "Kubernetes preferred", "modality": "preferred", "alternatives": ["Kubernetes"]}]}
                     if len(cv_posts) >= 2:
-                        value["project_cases"] = [{"title": "Checkout validation",
-                            "steps": ["I would implement typed checkout requests.", "I would test retry and payment failure scenarios."]},
-                            {"title": "Generation status dashboard", "steps": ["I would design progress events.", "I would test stale updates."]}]
+                        value["experience_edits"] = [{"source_id": "a" * 24, "employer": "Fixture | Engineer",
+                            "text": "Built typed React checkout forms with validation."}]
+                        value["preview_text"] = "Jane Doe\nExperience\nFixture | Engineer\nBuilt typed React checkout forms with validation.\nTechnical Skills\nReact TypeScript"
                         value["selection"] = {"omitted_count": 1, "words": 450,
                             "omitted": [{"section": "Experience", "context": "Earlier role", "text": "Maintained unrelated legacy scripts."}]}
                         value["concept_note"] = ""
                 elif path in {"/api/backend/assistant/cv/file", "/api/telegram-assistant/cv/document"}:
                     assert body["document_sha256"] == "a" * 64 and body["resume_id"] == resume_id
                     if len(cv_posts) >= 2:
-                        assert [item["title"] for item in body["project_cases"]] == ["Checkout validation", "Generation status dashboard"]
+                        assert body["experience_edits"][0]["employer"] == "Fixture | Engineer"
+                        assert "project_cases" not in body
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
                         value = {"ok": True}
@@ -134,10 +135,10 @@ def main():
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
             expect(page.get_by_text("Подтверждено ATS-терминов: 1 из 2 распознанных.", exact=True)).to_be_visible()
             assert len(cv_posts) >= 2, "opening the assistant must generate a CV automatically"
-            page.get_by_text("Checkout validation", exact=True).click()
-            expect(page.get_by_text("Generation status dashboard", exact=True)).to_be_visible()
+            page.get_by_text("Просмотреть текст CV", exact=True).click()
             expect(page.get_by_text("Сокращения: 1 · Объём: 450 слов", exact=True)).to_be_visible()
-            expect(page.get_by_text("I would implement typed checkout requests.", exact=True)).to_be_visible()
+            expect(page.locator(".vacancy-cv .description")).to_contain_text("Built typed React checkout forms with validation.")
+            expect(page.get_by_text("Delivery approach", exact=True)).to_have_count(0)
             expect(page.get_by_text("Концепция проекта", exact=True)).to_have_count(0)
             if mini:
                 page.get_by_role("button", name="Получить CV в боте", exact=True).click()
@@ -145,7 +146,6 @@ def main():
             else:
                 with page.expect_download():
                     page.get_by_role("button", name="Скачать CV (PDF)", exact=True).click()
-            page.get_by_text("Checkout validation", exact=True).click()
             assert len(posts) == 1, "one click must enqueue one durable draft"
             page.get_by_role("button", name="Скопировать ответ 1", exact=True).click()
             assert page.evaluate("navigator.clipboard.readText()") == "I built React components and forms."

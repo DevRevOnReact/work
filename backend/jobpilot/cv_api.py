@@ -1,4 +1,4 @@
-"""Vacancy-focused PDF CVs with reviewable pruning and optional project cases."""
+"""Vacancy-focused PDF CVs with employer-scoped, source-validated achievements."""
 import hashlib
 import re
 from uuid import UUID, uuid4
@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from .answers import NeedsAttention
 from .application_assistant import resolve_listing
 from .cv_concepts import ProjectConcept
-from .cv_cache import projects_for
+from .cv_cache import experience_for
+from .cv_experience import ExperienceEdit, validate_edits
 from .cv_pdf import cv_document, render_pdf
 from .db import session
 from .domain import Profile
@@ -31,6 +32,7 @@ class CVInput(BaseModel):
     resume_id: UUID | None = None
     project_concept: ProjectConcept | None = None
     project_cases: list[ProjectConcept] | None = Field(default=None, max_length=2)
+    experience_edits: list[ExperienceEdit] | None = Field(default=None, max_length=2)
     refresh_cases: bool = False
 
 
@@ -39,6 +41,8 @@ class CVDownloadInput(CVInput):
 
 
 def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tuple[dict, bytes]:
+    if body.project_cases or body.project_concept:
+        raise HTTPException(409, "Формат CV обновлён. Создайте CV заново для адаптации опыта по компаниям.")
     request = DraftInput(id=uuid4(), question="Prepare CV", mode="application",
                          **body.model_dump(include={"vacancy_id", "vacancy_url", "resume_id"}))
     try:
@@ -50,22 +54,23 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             resume, profile = select_resume(db, vacancy, Profile.model_validate(candidate.facts if candidate else {}))
             reason = "Подобрано по требованиям вакансии и подтверждённому опыту."
         plan = ats_plan(profile, vacancy)
-        projects = body.project_cases if body.project_cases is not None else ([body.project_concept] if body.project_concept else [])
+        edits = body.experience_edits or []
         concept_note = ""
         cache_hit = False
-        if body.project_cases is None and not projects and generate_concept:
-            projects, concept_note, cache_hit = projects_for(db, profile, vacancy, refresh=body.refresh_cases)
-        blocks, selection = cv_document(profile, vacancy, plan, [project.model_dump() for project in projects])
+        if body.experience_edits is None and generate_concept:
+            edits, concept_note, cache_hit = experience_for(db, profile, vacancy, refresh=body.refresh_cases)
+        validate_edits(edits, profile, vacancy)
+        blocks, selection = cv_document(profile, vacancy, plan, [edit.model_dump() for edit in edits])
         content = render_pdf(blocks)
-    except (AssistantError, NeedsAttention) as exc:
+    except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
     name = re.sub(r"[^\w.-]+", "-", f"{vacancy.company}-{vacancy.title}", flags=re.UNICODE).strip("-.")[:100]
     return {**plan, "resume": {"id": resume.id, "filename": resume.filename, "reason": reason},
             "vacancy": {"title": vacancy.title, "company": vacancy.company},
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
-            "project_cases": [project.model_dump() for project in projects], "selection": selection,
+            "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
             "case_cache_hit": cache_hit,
-            "project_concept": projects[0].model_dump() if projects else None, "concept_note": concept_note,
+            "project_concept": None, "concept_note": concept_note,
             "preview_text": "\n".join(block.text for block in blocks)}, content
 
 
@@ -83,7 +88,7 @@ def download_cv(body: CVDownloadInput, db: Session = Depends(session)) -> Respon
 
 
 def reviewed_cv(body: CVDownloadInput, db: Session) -> tuple[dict, bytes]:
-    # Download the reviewed concept exactly; never run stochastic inference twice.
+    # Download the reviewed achievements exactly; never run stochastic inference twice.
     report, content = build_cv(body, db, generate_concept=False)
     if report["document_sha256"] != body.document_sha256:
         raise HTTPException(409, "Резюме или вакансия изменились. Создайте CV заново перед скачиванием.")

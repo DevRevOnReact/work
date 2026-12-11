@@ -20,7 +20,7 @@ dev = ["pytest>=8,<10", "pytest-asyncio>=0.25,<2", "ruff>=0.9,<1", "mypy>=1.14,<
 include = ["jobpilot*"]
 
 [tool.setuptools.package-data]
-jobpilot = ["starter_catalog.json"]
+jobpilot = ["starter_catalog.json", "cv_research.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"

@@ -18,7 +18,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 from .answers import NeedsAttention
 from .domain import JobInput, Profile
 from .cv_focus import VacancyFocus, sentences
-from .cv_concepts import direct_step
+from .cv_experience import ExperienceEdit, experience_facts, validate_edits
 
 SECTION_ORDER = ("Summary", "Experience", "Technical Skills", "Education", "Languages")
 HEADINGS = {
@@ -106,7 +106,7 @@ def focused_sections(sections: dict[str, list[str]], job: JobInput, plan: dict[s
         headers = [b for b in group if b.kind in {"subheading", "meta"}]
         details = [b for b in group if b.kind not in {"subheading", "meta"}]
         indices = focus.select([b.text for b in details], 4 if i == 0 else 2, 2000 if i == 0 else 1200,
-                               fallback=not headers)
+                               fallback=True)
         experience.extend(headers)
         experience.extend(record("Experience", headers[0].text if headers else "", details, indices))
     output["Experience"] = experience
@@ -159,8 +159,8 @@ def employer_name(group: list[Block]) -> str:
                  for part in parts if not ROLE.search(part)), "")
 
 
-def integrate_projects(focused: dict[str, list[Block]], projects: list[dict]) -> list[dict[str, str]]:
-    """Keep employer attribution proven and place delivery plans after factual experience."""
+def integrate_projects(focused: dict[str, list[Block]], confirmed: dict[str, str]) -> list[dict[str, str]]:
+    """Move source projects only where the source explicitly names one employer."""
     groups = experience_groups(focused["Experience"])
     names = [employer_name(group) for group in groups]
     placements: list[dict[str, str]] = []
@@ -170,23 +170,22 @@ def integrate_projects(focused: dict[str, list[Block]], projects: list[dict]) ->
         content = " ".join(b.text for b in source)
         owners = [i for i, name in enumerate(names) if len(name) >= 3 and
                   re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", content, re.I)]
-        value = (title + ": " if title else "") + details
+        approved = confirmed.get(title, "")
+        if approved:
+            mapped = [i for i,name in enumerate(names) if name.casefold() == approved.casefold()]
+            if len(mapped) != 1 or (owners and owners != mapped):
+                raise NeedsAttention("Подтверждённая компания проекта не совпадает с исходным опытом")
+            owners = mapped
         if len(owners) == 1:
             group = groups[owners[0]]
             if details and not any(details == b.text for b in group):
-                group.append(Block("bullet", value))
+                group.append(Block("bullet", details))
             target = names[owners[0]]
         else:
-            focused["Summary"].append(Block("text", "Additional experience | " + value))
-            target = "Summary"
+            target = "Unassigned: employer evidence required"
         placements.append({"project": title or details[:80], "target": target})
     focused["Experience"] = [block for group in groups for block in group]
     focused["Selected Projects"] = []
-    if projects:
-        focused["Technical Skills"].append(Block("subheading", "Delivery approach"))
-        for project in projects:
-            focused["Technical Skills"].append(Block("bullet", project["title"] + " | " +
-                " ".join(direct_step(step) for step in project["steps"])))
     return placements
 
 
@@ -215,14 +214,31 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
     if contact:
         blocks.append(Block("contact", " | ".join(contact)))
     focused, report = focused_sections(sections, job, plan)
-    report["project_placements"] = integrate_projects(focused, projects)
+    report["project_placements"] = integrate_projects(focused, profile.project_employers)
+    edits = [ExperienceEdit.model_validate(value) for value in projects]
+    validate_edits(edits,profile,job)
+    facts = {fact.id:fact for fact in experience_facts(profile)}
+    applied: set[str] = set()
+    output: list[Block] = []
+    for group in experience_groups(focused["Experience"]):
+        employer=next((b.text for b in group if b.kind=="subheading"),"")
+        for block in group:
+            edit=next((e for e in edits if e.employer==employer and
+                       " ".join(facts[e.source_id].text.split())==" ".join(block.text.split())),None)
+            output.append(Block(block.kind,edit.text) if edit else block)
+            if edit:
+                applied.add(edit.source_id)
+    focused["Experience"]=output
+    if applied!={e.source_id for e in edits}:
+        raise NeedsAttention("Не найдена исходная строка опыта для безопасной адаптации CV")
     for section in SECTION_ORDER:
         source_blocks = focused[section]
         if not source_blocks:
             continue
         blocks.append(Block("heading", section))
         blocks.extend(source_blocks)
-    report["generated_projects"] = len(projects)
+    report["generated_projects"] = 0
+    report["experience_edits"] = len(edits)
     report["words"] = len(" ".join(block.text for block in blocks).split())
     return blocks, report
 

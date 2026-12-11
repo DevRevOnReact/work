@@ -26,7 +26,7 @@ MEDIA_TYPES = {
     ".txt": "text/plain",
 }
 PROVENANCE_FIELDS = {
-    "resumes", "active_resume_id", "resume_text", "resume_filename", "resume_parse_warnings", "evidence", "resume_links"
+    "resumes", "active_resume_id", "resume_text", "resume_filename", "resume_parse_warnings", "evidence", "resume_links", "project_employers"
 }
 
 # These are recognition terms, never default candidate skills.
@@ -408,16 +408,20 @@ def rescore_pending(db: Session) -> int:
 
 def activate_resume(db: Session, candidate: Candidate, resume: Resume, parsed: ParsedResume) -> int:
     records = dict(candidate.facts.get("resumes", {}))
+    previous = records.get(resume.id, {})
+    owners = previous.get("project_employers", {}) if previous.get("sha256") == resume.sha256 else {}
     records[resume.id] = {
         "filename": resume.filename, "sha256": resume.sha256,
         "parser_version": PARSER_VERSION,
         "media_type": MEDIA_TYPES[Path(resume.filename).suffix.lower()],
         "text": parsed.text, "facts": parsed.facts, "warnings": parsed.warnings,
+        "project_employers": owners,
     }
     candidate.facts = {
         **candidate.facts, **parsed.facts, "resumes": records,
         "active_resume_id": resume.id, "resume_text": parsed.text,
         "resume_filename": resume.filename, "resume_parse_warnings": parsed.warnings,
+        "project_employers": owners,
         "location": candidate.facts.get("location") or parsed.facts.get("location", ""),
         "relocation": candidate.facts.get("relocation", ""),
     }

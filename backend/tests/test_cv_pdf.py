@@ -46,7 +46,7 @@ English B2 | Russian native"""
     assert len(reader.pages) == 1
     text = reader.pages[0].extract_text()
     assert "Selected Projects" not in text
-    assert "Ticket classifier" in text and text.index("Experience") < text.index("Technical Skills")
+    assert "Ticket classifier" not in text and text.index("Experience") < text.index("Technical Skills")
     assert "Sep 2020 - Present" in text and "2020" in text
     assert float(reader.pages[0].mediabox.width) > 595
     font_resources = reader.pages[0]["/Resources"]["/Font"].get_object().values()

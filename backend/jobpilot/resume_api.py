@@ -1,6 +1,8 @@
 import hashlib
 from pathlib import Path
 from typing import Any
+from uuid import UUID
+from pydantic import BaseModel, ConfigDict, Field
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -30,6 +32,58 @@ from .services import (
 )
 
 router = APIRouter(dependencies=[Depends(authenticate)])
+
+
+class ProjectEmployerInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    resume_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    project: str = Field(min_length=1, max_length=250)
+    employer: str = Field(min_length=1, max_length=250)
+
+
+@router.put("/resumes/{resume_id}/project-employer")
+def confirm_project_employer(resume_id: UUID, body: ProjectEmployerInput, db: Session = Depends(session)) -> dict:
+    from .answers import NeedsAttention
+    from .cv_pdf import HEADINGS, employer_name, experience_groups, integrate_projects, section_blocks
+    resume = db.get(Resume, str(resume_id))
+    candidate = db.scalar(select(Candidate).where(Candidate.id == 1).with_for_update())
+    if not resume or not candidate:
+        raise HTTPException(404, "Резюме не найдено")
+    if body.resume_sha256 != resume.sha256:
+        raise HTTPException(409, "Исходное резюме изменилось. Подтвердите проект заново.")
+    records = dict(candidate.facts.get("resumes", {}))
+    try:
+        parsed = verified_resume(db, resume, records)
+    except (ValueError, OSError):
+        raise HTTPException(422, "Не удалось проверить исходный файл резюме") from None
+    sections: dict[str,list[str]] = {"Experience":[],"Selected Projects":[]}
+    current = ""
+    for raw in parsed.text.splitlines():
+        line = raw.strip()
+        if line.rstrip(":").casefold() in HEADINGS:
+            current = HEADINGS[line.rstrip(":").casefold()]
+        elif line and current in sections:
+            sections[current].append(line)
+    employers = [employer_name(group) for group in experience_groups(section_blocks("Experience",sections["Experience"]))]
+    projects = [block.text for block in section_blocks("Selected Projects",sections["Selected Projects"]) if block.kind=="subheading"]
+    if body.project not in projects or body.employer not in employers:
+        raise HTTPException(422, "Проект и компания должны присутствовать в выбранном исходном резюме")
+    try:
+        integrate_projects({name:section_blocks(name,lines) for name,lines in sections.items()}, {body.project:body.employer})
+    except NeedsAttention as exc:
+        raise HTTPException(422,str(exc)) from None
+    previous = records.get(resume.id, {})
+    owners = dict(previous.get("project_employers", {})) if previous.get("sha256") == resume.sha256 else {}
+    owners[body.project] = body.employer
+    records[resume.id] = {**previous,"sha256":resume.sha256,"project_employers":owners}
+    candidate.facts = {**candidate.facts,"resumes":records}
+    if candidate.facts.get("active_resume_id") == resume.id:
+        candidate.facts = {**candidate.facts,"project_employers":owners}
+    candidate.version += 1
+    audit(db,"resume_project_employer_confirmed",{"resume_id":resume.id,"sha256":resume.sha256,
+          "project":body.project,"employer":body.employer,"profile_version":candidate.version})
+    db.commit()
+    return {"resume_id":resume.id,"resume_sha256":resume.sha256,"project_employers":owners}
 
 
 @router.get("/resumes")

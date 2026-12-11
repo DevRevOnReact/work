@@ -122,46 +122,42 @@ def test_cv_routes_require_web_or_valid_telegram_owner(cv_setup, monkeypatch):
     assert hashlib.sha256(content).hexdigest() == report["document_sha256"]
 
 
-def test_two_cases_generated_even_with_relevant_experience_and_download_freezes_them(db, cv_setup, monkeypatch):
+def test_experience_generated_in_company_and_download_freezes_it(db, cv_setup, monkeypatch):
     client, backend, _, vacancy = cv_setup
     body = {"vacancy_url": vacancy.canonical_url, "resume_id": backend.id}
-    saved = db.scalar(select(SavedSearch))
-    stored = dict(saved.results[0])
-    stored["description"] += "\n" + "Company background. " * 300 + "\nRequirements:\nKubernetes is mandatory."
-    saved.results = [stored]
-    db.commit()
     monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
     calls = []
-    concept = {"title": "Delivery retry dashboard", "steps": [
-        "I would design a typed queue API and document failure states.",
-        "I would test retries and package a Docker learning prototype."]}
-    second = {"title": "API input validation", "steps": [
-        "I would define typed API contracts and reject invalid requests.", "I would test boundary values and response errors."]}
-    projects = [concept, second]
     def model(url, **kwargs):
         calls.append(kwargs["json"])
-        assert "NOT been implemented" in kwargs["json"]["messages"][0]["content"]
         payload = json.loads(kwargs["json"]["messages"][1]["content"])
-        assert any(row["requirement"] == "Kubernetes" and row["modality"] == "required"
-                   for row in payload["vacancy"]["priorities"])
-        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"projects": projects})}})
+        facts = payload["source_facts"]
+        assert len(facts) == 1 and facts[0]["employer"] == "Acme 2020-2025"
+        assert "not project proposals" in kwargs["json"]["messages"][0]["content"]
+        edit = {"source_id": facts[0]["id"], "employer": facts[0]["employer"],
+                "text": "Built PostgreSQL-backed Python APIs."}
+        return httpx.Response(200, request=httpx.Request("POST", url),
+            json={"message": {"content": json.dumps({facts[0]["output_key"]: edit["text"]})}})
     monkeypatch.setattr(httpx, "post", model)
-    report = client.post("/assistant/cv", json=body).json()
-    assert report["project_cases"] == projects and report["matched"]
-    assert report["selection"]["generated_projects"] == 2
-    assert concept["title"] in report["preview_text"]
-    assert "Project concept" not in report["preview_text"] and report["concept_note"] == ""
-    assert "not completed" not in report["preview_text"]
+    response = client.post("/assistant/cv", json=body)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert len(report["experience_edits"]) == 1 and report["concept_note"] == ""
+    assert report["project_cases"] == [] and report["project_concept"] is None
+    assert report["selection"]["experience_edits"] == 1
+    text = report["preview_text"]
+    assert "Built PostgreSQL-backed Python APIs." in text.split("Experience")[1].split("Technical Skills")[0]
+    assert all(heading not in text for heading in ["Delivery approach", "Selected Projects", "I would"])
     response = client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"],
-        "project_cases": report["project_cases"]})
+        "experience_edits": report["experience_edits"]})
     assert response.status_code == 200, response.text
     assert hashlib.sha256(response.content).hexdigest() == report["document_sha256"] and len(calls) == 1
-    text = parse_resume(response.content, "cv.pdf").text
-    assert concept["title"] in text and "Project concept" not in text and "not completed" not in text
-    assert second["title"] in text
-    assert "Docker" not in db.get(Candidate, 1).facts.get("skills", [])
-    # A caller cannot silently drop or alter the concept after reviewing the PDF.
+    assert "Built PostgreSQL-backed Python APIs." in parse_resume(response.content, "cv.pdf").text
+    # A caller cannot drop the reviewed edits or submit another resume's source IDs.
     assert client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"]}).status_code == 409
+    altered = [{**report["experience_edits"][0], "source_id": "b" * 24}]
+    assert client.post("/assistant/cv", json={**body, "experience_edits": altered}).status_code == 422
+    legacy = {"title": "Imagined project", "steps": ["Design a typed API.", "Test API input validation."]}
+    assert client.post("/assistant/cv", json={**body, "project_cases": [legacy]}).status_code == 409
 
 
 @pytest.mark.parametrize("failure", ["offline", "timeout", "past_claim", "invalid_json", "status_label", "concept_label"])

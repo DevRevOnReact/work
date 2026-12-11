@@ -63,7 +63,7 @@ async def test_selected_resume_drives_actual_form_answers_and_pdf_upload(db, tmp
 
     frontend = add_resume(db, tmp_path, "Jane Doe\nReact TypeScript CSS\n5 years experience",
                           "frontend.txt", monkeypatch)
-    backend_text = "Jane Doe\nPython PostgreSQL REST\n5 years experience\nProjects\nBuilt Python payment APIs using PostgreSQL."
+    backend_text = "Jane Doe\nPython PostgreSQL REST\n5 years experience\nWork experience\nAcme | Backend Developer\n2020 - 2025\n• Built Python payment APIs using PostgreSQL."
     backend = add_resume(db, tmp_path, backend_text, "backend.txt", monkeypatch)
     resume, context = select_resume(db, job(), Profile(active_resume_id=frontend.id,
         full_name="Jane Doe", email="jane@example.invalid", location="Georgia"))

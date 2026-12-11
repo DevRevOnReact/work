@@ -4,12 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type Source = {vacancy_id?: string; vacancy_url?: string; resume_id?: string | null};
 type Term = {skill: string; term: string; quote?: string; line?: number; requirement: string;
   modality: string; alternatives: string[]};
-type Project = {title: string; steps: string[]};
+type ExperienceEdit = {source_id: string; employer: string; text: string};
 type Report = {resume: {id: string; filename: string; reason: string}; filename: string;
   vacancy: {title: string; company: string}; matched: Term[]; missing: Term[];
   warnings: string[]; preview_text: string; document_sha256: string;
-  project_concept?: Project | null; project_cases?: Project[]; concept_note?: string;
-  selection?: {omitted_count: number; words: number; omitted: {section: string; context: string; text: string}[]}};
+  experience_edits?: ExperienceEdit[]; concept_note?: string;
+  selection?: {omitted_count: number; words: number; project_placements?: {project: string; target: string}[];
+    omitted: {section: string; context: string; text: string}[]}};
 
 export function VacancyCV({source, telegram = false, autoPrepare = false}: {
   source: Source; telegram?: boolean; autoPrepare?: boolean;
@@ -54,7 +55,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     try {
       const response = await request(telegram ? "/document" : "/file", {...source,
         resume_id: report.resume.id, document_sha256: report.document_sha256,
-        project_cases: report.project_cases || (report.project_concept ? [report.project_concept] : [])});
+        experience_edits: report.experience_edits || []});
       if (telegram) {setMessage("CV отправлено вам в личный чат с ботом."); return;}
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -69,7 +70,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       {busy ? "Готовим CV…" : report ? "Создать CV заново" : "Создать CV под вакансию"}</button>
     {error && <p className="notice error" role="alert">{error}</p>}
     {message && <p className="notice" role="status">{message}</p>}
-    {busy && <p className="hint" role="status">Готовим CV и два подробных кейса. Первая подготовка может занять до двух минут.</p>}
+    {busy && <p className="hint" role="status">Адаптируем достижения внутри опыта работы под вакансию. Первая подготовка может занять до двух минут.</p>}
     {report && <section className="panel padded">
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
@@ -89,9 +90,9 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
             : term.modality === "required" ? " · требуется" : term.modality === "preferred" ? " · желательно" : " · упомянуто в вакансии"}
           <p>{term.requirement}</p></li>)}</ul>
       </details>}
-      {!(report.project_cases?.length || report.project_concept) && report.concept_note && <p className="hint">{report.concept_note}</p>}
-      {(report.project_cases || (report.project_concept ? [report.project_concept] : [])).map(project =>
-        <details key={project.title}><summary>{project.title}</summary><ul>{project.steps.map(step => <li key={step}>{step}</li>)}</ul></details>)}
+      {report.concept_note && <p className="hint">{report.concept_note}</p>}
+      {report.selection?.project_placements?.some(item => item.target.startsWith("Unassigned:")) &&
+        <p className="hint">Проект без указанной компании исключён из CV: сначала укажите его работодателя в исходном резюме.</p>}
       <details><summary>Просмотреть текст CV</summary><p className="description">{report.preview_text}</p></details>
       {report.warnings.map(warning => <p className="hint" key={warning}>{warning}</p>)}
       <button type="button" className="button primary" disabled={busy} onClick={() => void download()}>
