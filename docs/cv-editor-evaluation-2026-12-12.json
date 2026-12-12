@@ -5,7 +5,7 @@
     {
       "direction": "Frontend",
       "pages": 1,
-      "words": 267,
+      "words": 273,
       "after": {
         "vacancy_fit": 10.0,
         "ats": 10.0,
@@ -24,7 +24,7 @@
     {
       "direction": "Full_Stack",
       "pages": 1,
-      "words": 313,
+      "words": 319,
       "after": {
         "vacancy_fit": 10.0,
         "ats": 10.0,
@@ -43,7 +43,7 @@
     {
       "direction": "Applied_AI",
       "pages": 1,
-      "words": 357,
+      "words": 363,
       "after": {
         "vacancy_fit": 10.0,
         "ats": 10.0,

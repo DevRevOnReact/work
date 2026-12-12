@@ -97,7 +97,10 @@ def summary(profile: Profile, vacancy: JobInput, experience: list[Block]) -> str
             "service APIs and data workflows" if re.search(r"back|python|platform",lower) and "full" not in lower
             else "web applications across the UI, API and data layers")
     stack = (tools[0] if len(tools)==1 else ", ".join(tools[:-1])+" and "+tools[-1]) if tools else "production software"
-    opening = f"{role} building {work} with {stack}."
+    tenure=re.search(r"\b(\d+(?:[.,]\d+)?\+?)\s+years?\s+(?:in|of)\s+software",profile.resume_text[:800],re.I)
+    amount=tenure[1] if tenure else f"{profile.years_experience:g}" if profile.years_experience else ""
+    qualification=f" with {amount} years in software engineering," if amount else ""
+    opening = f"{role}{qualification} building {work} with {stack}."
     outcomes = []
     for block in experience:
         if block.kind not in {"text","bullet"}:continue

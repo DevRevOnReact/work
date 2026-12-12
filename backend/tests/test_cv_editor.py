@@ -43,6 +43,14 @@ def test_summary_is_rewritten_for_each_position_and_all_terms_survive_pdf_wrappi
     assert "Containerized Development" in {t.skill for t in role_terms(front)}
 
 
+def test_summary_retains_selected_resume_general_tenure_without_turning_it_into_ai_tenure():
+    source=SOURCE.replace("I build React interfaces with TypeScript.","5+ years in software engineering. I build React interfaces with TypeScript.")
+    _,_,(blocks,_,_)=produce("Python LLM integration required.","Applied AI Engineer",source)
+    text="\n".join(b.text for b in blocks).split("Summary\n")[1].split("Experience\n")[0]
+    assert "5+ years in software engineering" in text
+    assert "5+ years in AI" not in text
+
+
 def test_polish_keeps_employers_dates_metrics_and_confident_english():
     messy=SOURCE.replace("Built React forms with TypeScript. Reduced render time by 35%.",
         "Successfully built React forms with TypeScript — seamlessly. Reduced render time by 35%.")
