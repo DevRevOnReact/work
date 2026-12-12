@@ -7,7 +7,7 @@ from typing import Any
 from .domain import SKILL_ALIASES, JobInput, Profile
 from .requirements import segments
 
-POLICY_VERSION = "owner-declared-role-experience-v1"
+POLICY_VERSION = "owner-declared-role-experience-v2-editorial"
 # CV vocabulary is intentionally separate from retrieval and match scoring.
 VOCABULARY = {**SKILL_ALIASES,
     "Axios": ("axios",), "Emotion": ("emotion", "emotion.js"),
@@ -35,6 +35,8 @@ VOCABULARY = {**SKILL_ALIASES,
     "Yarn": ("yarn",), "ESLint": ("eslint",), "Prettier": ("prettier",),
     "Recoil": ("recoil",), "Jotai": ("jotai",), "Nuxt": ("nuxt", "nuxt.js"),
     "Astro": ("astro",), "Bun": ("bun",), "Deno": ("deno",), "Selenium": ("selenium",),
+    "Containerized Development": ("containerized development", "containerised development", "containerization"),
+    "API Integration": ("api integration", "integrating apis"),
 }
 _BACKEND = {"PHP", "Symfony", "Python", "Flask", "Django", "FastAPI", "Java", "Spring", "Ruby", "Rails",
             "Go", "Rust", "C#", ".NET", "PostgreSQL", "MySQL", "MongoDB", "Redis"}
@@ -47,6 +49,7 @@ class RoleTerm:
     term: str
     requirement: str
     modality: str
+    priority: float = 0
 
 
 @lru_cache(maxsize=256)
@@ -79,7 +82,24 @@ def _terms(title: str, description: str) -> tuple[RoleTerm, ...]:
             label=match[1].strip()
             if not any(label.casefold() in {term.skill.casefold(),term.term.casefold()} for term in found.values()):
                 found[label]=RoleTerm(label,label,quote,modality)
-    return tuple(sorted(found.values(),key=lambda term:({"required":0,"unclear":1,"preferred":2}[term.modality],term.skill)))
+    ranked = []
+    for item in found.values():
+        alternatives = "|".join(re.escape(a) for a in VOCABULARY.get(item.skill,(item.skill,)))
+        expression = r"(?<![\w+#])(?:"+alternatives+r")(?![\w+#])"
+        importance = {"required":8.,"unclear":5.,"preferred":2.}[item.modality]
+        importance += 10 if re.search(expression,title,re.I) else 0
+        importance += min(3,len(re.findall(expression,description,re.I)))*.5
+        if frontend and item.skill in {"React","TypeScript","JavaScript","Next.js","Vue","Angular"}:
+            importance += 2.5
+        if re.search(r"\bai\b|machine learning|\bml\b",title,re.I) and item.skill in {"Python","LLM API","RAG","pgvector","Pydantic"}:
+            importance += 1.5
+            if item.skill=="RAG":importance += 1
+        if item.skill in {"CSS-in-JS","React Router","API Integration","Containerized Development"}:
+            importance += .6
+        if item.skill in {"Git","GitHub","GitLab","Agile","Scrum","npm","Yarn","Prettier","ESLint"}:
+            importance -= 1
+        ranked.append(RoleTerm(item.skill,item.term,item.requirement,item.modality,importance))
+    return tuple(sorted(ranked,key=lambda item:-item.priority))
 
 
 def role_terms(vacancy: JobInput) -> tuple[RoleTerm, ...]:
@@ -112,21 +132,22 @@ def role_plan(profile: Profile, vacancy: JobInput) -> dict[str, Any]:
 
 
 _GROUPS = [
-    ({"React Router"}, ("navigation","checkout","signup","routes","editor"), "Implemented application navigation with {}."),
-    ({"REST","Axios","GraphQL","WebSockets","TanStack Query"}, ("api","request","data","integration","cache"), "Integrated application data flows using {}."),
-    ({"CSS","CSS-in-JS","Emotion","Sass","Less","styled-components","Tailwind","Responsive Design","Accessibility","WCAG","HTML","Semantic HTML","Material UI","Chakra UI","Ant Design"},
-     ("interface","components","ui","form","design","editor"), "Delivered product interfaces using {}."),
-    ({"Vite","Webpack","Babel","Git","GitHub","GitLab","npm","pnpm","Yarn","ESLint","Prettier","CI/CD","Docker","Agile","Scrum"},
-     ("delivery","components","features","workflow","deployment","storybook"), "Maintained development and delivery workflows with {}."),
+    ({"React Router"}, ("navigation","checkout","signup","routes","editor","react","form","interface"), "Implemented application navigation with {}."),
+    ({"REST","Axios","GraphQL","WebSockets","TanStack Query","API Integration"}, ("api","request","data","integration","cache"), "Connected product data and service APIs with {}."),
+    ({"React","TypeScript","JavaScript","Next.js","Vue","Angular","Recoil","Jotai","Zustand","Redux","React Hook Form","CSS","CSS-in-JS","Emotion","Sass","Less","styled-components","Tailwind","Responsive Design","Accessibility","WCAG","HTML","Semantic HTML","Material UI","Chakra UI","Ant Design"},
+     ("interface","components","ui","form","design","editor"), "Developed interface components with {}."),
+    ({"Vite","Webpack","Babel","Git","GitHub","GitLab","npm","pnpm","Yarn","ESLint","Prettier","CI/CD","Docker","Agile","Scrum","Containerized Development"},
+     ("delivery","components","features","workflow","deployment","storybook","react","interface","form"), "Built and shipped releases with {}."),
     ({"Jest","Vitest","Cypress","Testing Library","Playwright"}, ("form","interface","component","ui","testing"), "Tested application behavior with {}."),
     ({"Python","PHP","Symfony","Flask","Django","FastAPI","SQL","PostgreSQL","SQLAlchemy","MySQL","MongoDB","Redis","Prisma","Drizzle","Celery","RabbitMQ","OpenAPI"},
      ("api","report","data","payment","jobs","access"), "Implemented service and data workflows using {}."),
     ({"LLM","LLM API","OpenAI","LangChain","LlamaIndex","RAG","pgvector","BM25","Elasticsearch","Qdrant","Chroma","FAISS","Transformers","Hugging Face","OCR","CatBoost","PyTorch","TensorFlow","MLflow"},
-     ("llm","generation","retrieval","search","model","classifier","document"), "Delivered AI application workflows using {}."),
+     ("llm","generation","retrieval","search","model","classifier","document"), "Built AI product integrations with {}."),
 ]
 
 
 def term_present(term: RoleTerm, text: str) -> bool:
+    text = " ".join(text.split())
     aliases = "|".join(re.escape(a) for a in VOCABULARY.get(term.skill,(term.skill,)))
     suffix = term.term[len(term.skill):]
     version = re.search(r"\d.*",suffix)
@@ -143,15 +164,29 @@ def complete_experience(details: dict[int,str], vacancy: JobInput) -> dict[int,s
     text = "\n".join(details.values())
     missing = [term for term in role_terms(vacancy) if not term_present(term,text)]
     output = dict(details)
-    for skills,anchors,template in [*_GROUPS, ({term.skill for term in missing}, ("product","application","built","implemented"), "Delivered application features with {}.")]:
+    for skills,anchors,template in [*_GROUPS, ({term.skill for term in missing}, ("product","application","built","implemented"), "Implemented product functionality with {}.")]:
         batch = [term for term in missing if term.skill in skills]
         if not batch:
             continue
-        index = max(details,key=lambda i: (sum(bool(re.search(r"\b"+re.escape(anchor),details[i],re.I)) for anchor in anchors),-len(output[i]),-i))
-        prose = {"Responsive Design":"responsive design","Accessibility":"accessibility",
-                 "Semantic HTML":"semantic HTML","Microfrontends":"microfrontends"}
-        labels = [prose.get(term.term,term.term) for term in batch]
-        tools = labels[0] if len(labels)==1 else ", ".join(labels[:-1])+" and "+labels[-1]
-        output[index] = output[index].rstrip()+" "+template.format(tools)
+        for start in range(0,len(batch),4):
+            chunk = batch[start:start+4]
+            index = max(details,key=lambda i: (sum(bool(re.search(r"\b"+re.escape(anchor),details[i],re.I)) for anchor in anchors)
+                - max(0,len(output[i].split())-35)/8, -len(output[i]),-i))
+            prose = {"Responsive Design":"responsive design","Accessibility":"accessibility",
+                     "Semantic HTML":"semantic HTML","Microfrontends":"microfrontends",
+                     "Containerized Development":"containerized development","API Integration":"API integration"}
+            semantic={term.skill for term in chunk}&{"API Integration","Containerized Development","Responsive Design","Accessibility"}
+            labels = [prose.get(term.term,term.term) for term in chunk if term.skill not in semantic]
+            tools = (labels[0] if len(labels)==1 else ", ".join(labels[:-1])+" and "+labels[-1]) if labels else ""
+            addition=template.format(tools) if tools else ""
+            if "API Integration" in semantic:
+                addition="Implemented API integration"+(" with "+tools if tools else " across the application workflow")+"."
+            if "Responsive Design" in semantic:
+                addition="Built responsive interfaces"+(" with "+tools if tools else " for product workflows")+"."
+            if "Containerized Development" in semantic:
+                addition="Built and tested releases"+(" with "+tools if tools else "")+" in containerized development environments."
+            if "Accessibility" in semantic:addition+=" Applied accessibility standards."
+            original = output[index].rstrip()
+            output[index] = original+("" if original.endswith((".","!","?")) else ".")+" "+addition.strip()
         missing = [term for term in missing if term not in batch]
     return output

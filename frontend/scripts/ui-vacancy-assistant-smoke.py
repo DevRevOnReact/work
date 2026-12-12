@@ -55,6 +55,11 @@ def main():
                         "matched": [{"skill": "React", "term": "React (React.js)", "quote": "Built React components and forms.", "line": 3}],
                         "included": [{"skill": "React", "term": "React", "modality": "required", "alternatives": ["React"]},
                             {"skill": "Kubernetes", "term": "Kubernetes", "modality": "preferred", "alternatives": ["Kubernetes"]}]}
+                    value["quality"] = {"pages": 1, "words": 450, "minimum": 9,
+                        "criteria": [{"key": key, "label": label, "score": score, "details": "Проверено по тексту PDF."}
+                            for key,label,score in [("vacancy_fit","Соответствие вакансии",9), ("ats","ATS-совместимость",10),
+                                ("technical","Техническая конкретика",9), ("readability","Читаемость и английский",10),
+                                ("structure","Структура и объём",10)]]}
                     if len(cv_posts) >= 2:
                         value["experience_edits"] = [{"source_id": "a" * 24, "employer": "Fixture | Engineer",
                             "text": "Built typed React checkout forms with validation."}]
@@ -121,6 +126,9 @@ def main():
             expect(page.get_by_role("link", name="Frontend Engineer Europe", exact=False)).to_have_count(0)
             page.get_by_role("button", name="Создать CV под вакансию", exact=True).click()
             expect(page.get_by_text("В CV включено терминов вакансии: 2.", exact=True)).to_be_visible()
+            page.get_by_text("Редакционная оценка CV · 1 стр.", exact=True).click()
+            expect(page.get_by_text("Соответствие вакансии: 9/10", exact=True)).to_be_visible()
+            expect(page.get_by_text("ATS-совместимость: 10/10", exact=True)).to_be_visible()
             page.get_by_text("Навыки под вакансию", exact=True).click()
             expect(page.get_by_text("Kubernetes", exact=True)).to_be_visible()
             expect(page.get_by_text("Не подтверждено в опыте", exact=False)).to_have_count(0)

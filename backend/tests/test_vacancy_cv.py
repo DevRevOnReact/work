@@ -49,6 +49,7 @@ def test_cv_preview_download_and_auto_selection_preserve_source(db, cv_setup):
     response = client.post("/assistant/cv", json={"vacancy_url": vacancy.canonical_url})
     assert response.status_code == 200, response.text
     report = response.json()
+    assert len(report["quality"]["criteria"]) == 5 and report["quality"]["pages"] <= 2
     assert report["resume"]["id"] == backend.id
     assert {row["term"] for row in report["matched"]} >= {"Python", "PostgreSQL (Postgres)", "Kubernetes (K8s)"}
     assert report["missing"] == []

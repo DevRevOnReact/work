@@ -56,6 +56,8 @@ def test_owner_declared_technologies_are_allowed_inside_employment_with_versions
     edit=ExperienceEdit(source_id=fact.id,employer=fact.employer,
         text="Reduced React dashboard API requests by 28% using TanStack Query caching and RESTful APIs through Axios, with React Router v7 navigation.")
     validate_edits([edit],p,v,declared=declared_skills(v))
+    scoped=edit.model_copy(update={"text":edit.text+" Implemented 3 workflow controls: validation, retries and callbacks."})
+    validate_edits([scoped],p,v,declared=declared_skills(v))
     with pytest.raises(ValueError):
         validate_edits([edit],p,v)  # Source-only tools such as training export keep their explicit contract.
     with pytest.raises(ValueError,match="metrics"):

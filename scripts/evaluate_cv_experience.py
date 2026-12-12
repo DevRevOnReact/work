@@ -21,22 +21,24 @@ def load_preview(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview-module-folder", type=Path)
+    parser.add_argument("--no-model",action="store_true")
     args = parser.parse_args()
     if args.preview_module_folder:
         load_preview(args.preview_module_folder)
     from pypdf import PdfReader
     from sqlalchemy import select
     from jobpilot import cv_experience
-    from jobpilot.cv_pdf import cv_document, render_pdf
+    from jobpilot.cv_pdf import prepare_pdf
+    from jobpilot.cv_role import role_plan
     from jobpilot.db import SessionLocal
     from jobpilot.domain import JobInput, Profile
     from jobpilot.models import Candidate, SavedSearch
     from jobpilot.tailoring import ats_plan, resume_contexts
     original_validate = cv_experience.validate_edits
     errors = []
-    def validate(*values):
+    def validate(*values,**kwargs):
         try:
-            original_validate(*values)
+            original_validate(*values,**kwargs)
         except ValueError as exc:
             errors.append(str(exc))
             raise
@@ -53,16 +55,17 @@ def main():
             row = next((r for r in rows if "motu" in r.get("company", "").lower()),rows[0])
             vacancy = JobInput.model_validate(row)
             before = len(errors);start=monotonic()
-            edits,note=cv_experience.suggest_experience(profile,vacancy)
-            blocks,selection=cv_document(profile,vacancy,ats_plan(profile,vacancy),[e.model_dump() for e in edits])
-            pdf=PdfReader(BytesIO(render_pdf(blocks)))
+            edits,note=([],"") if args.no_model else cv_experience.suggest_experience(profile,vacancy)
+            blocks,selection,content=prepare_pdf(profile,vacancy,role_plan(profile,vacancy),[e.model_dump() for e in edits])
+            pdf=PdfReader(BytesIO(content))
             text="\n".join(b.text for b in blocks)
             report={"direction":cv_experience.direction_for(profile),"seconds":round(monotonic()-start,2),
                 "source_facts":len(cv_experience.experience_facts(profile)),"adapted_achievements":len(edits),
                 "employers_adapted":len({e.employer for e in edits}),"fallback":bool(note),
                 "validation_errors":errors[before:],"pages":len(pdf.pages),"words":selection["words"],
                 "separate_cases_absent":not any(h in text for h in ["Selected Projects","Delivery approach","Additional experience"]),
-                "unassigned_source_projects":sum(p["target"].startswith("Unassigned:") for p in selection["project_placements"])}
+                "unassigned_source_projects":sum(p["target"].startswith("Unassigned:") for p in selection["project_placements"]),
+                "quality":{r["key"]:r["score"] for r in selection["quality"]["criteria"]}}
             reports.append(report)
             print(json.dumps(report),flush=True)
         db.rollback()

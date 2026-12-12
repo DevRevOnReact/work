@@ -1,0 +1,63 @@
+{
+  "method": "Same rule-based editorial rubric before/after; three private source resumes and synthetic role briefs. No inference, employer ATS decision or hiring-success measurement.",
+  "baseline_ref": "15c3c46c7930631123e3e7a61f3338a531ebdf5a",
+  "cases": [
+    {
+      "direction": "Frontend",
+      "pages": 1,
+      "words": 267,
+      "after": {
+        "vacancy_fit": 10.0,
+        "ats": 10.0,
+        "technical": 10.0,
+        "readability": 10.0,
+        "structure": 10.0
+      },
+      "before": {
+        "vacancy_fit": 6.0,
+        "ats": 10.0,
+        "technical": 10.0,
+        "readability": 8.0,
+        "structure": 10.0
+      }
+    },
+    {
+      "direction": "Full_Stack",
+      "pages": 1,
+      "words": 313,
+      "after": {
+        "vacancy_fit": 10.0,
+        "ats": 10.0,
+        "technical": 10.0,
+        "readability": 10.0,
+        "structure": 10.0
+      },
+      "before": {
+        "vacancy_fit": 6.0,
+        "ats": 10.0,
+        "technical": 10.0,
+        "readability": 8.0,
+        "structure": 10.0
+      }
+    },
+    {
+      "direction": "Applied_AI",
+      "pages": 1,
+      "words": 357,
+      "after": {
+        "vacancy_fit": 10.0,
+        "ats": 10.0,
+        "technical": 9.0,
+        "readability": 10.0,
+        "structure": 10.0
+      },
+      "before": {
+        "vacancy_fit": 6.0,
+        "ats": 10.0,
+        "technical": 9.0,
+        "readability": 9.0,
+        "structure": 10.0
+      }
+    }
+  ]
+}

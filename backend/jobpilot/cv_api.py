@@ -14,7 +14,7 @@ from .application_assistant import resolve_listing
 from .cv_concepts import ProjectConcept
 from .cv_cache import experience_for
 from .cv_experience import ExperienceEdit, validate_edits
-from .cv_pdf import cv_document, render_pdf
+from .cv_pdf import prepare_pdf
 from .cv_role import declared_skills, role_plan
 from .db import session
 from .domain import Profile
@@ -61,8 +61,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
         if body.experience_edits is None and generate_concept:
             edits, concept_note, cache_hit = experience_for(db, profile, vacancy, refresh=body.refresh_cases)
         validate_edits(edits, profile, vacancy, declared=declared_skills(vacancy))
-        blocks, selection = cv_document(profile, vacancy, plan, [edit.model_dump() for edit in edits])
-        content = render_pdf(blocks)
+        blocks, selection, content = prepare_pdf(profile, vacancy, plan, [edit.model_dump() for edit in edits])
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
     name = re.sub(r"[^\w.-]+", "-", f"{vacancy.company}-{vacancy.title}", flags=re.UNICODE).strip("-.")[:100]
@@ -70,6 +69,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "vacancy": {"title": vacancy.title, "company": vacancy.company},
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
             "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
+            "quality":selection["quality"],
             "case_cache_hit": cache_hit,
             "project_concept": None, "concept_note": "",
             "preview_text": "\n".join(block.text for block in blocks)}, content

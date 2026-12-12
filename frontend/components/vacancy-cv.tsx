@@ -9,6 +9,8 @@ type Report = {resume: {id: string; filename: string; reason: string}; filename:
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
+  quality?: {pages: number; words: number; minimum: number;
+    criteria: {key: string; label: string; score: number; details: string}[]};
   selection?: {omitted_count: number; words: number; project_placements?: {project: string; target: string}[];
     omitted: {section: string; context: string; text: string}[]}};
 
@@ -75,6 +77,12 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
       <p className="hint">{report.resume.reason} Навыки и формулировки опыта адаптированы под требования вакансии. Работодатели, должности и даты сохранены.</p>
+      {report.quality && <details className="cv-quality"><summary>Редакционная оценка CV · {report.quality.pages} стр.</summary>
+        <p className="hint">Пять проверок текста, структуры и соответствия вакансии перед выдачей PDF.</p>
+        <ul>{report.quality.criteria.map(criterion => <li key={criterion.key}>
+          <strong>{criterion.label}: {criterion.score}/10</strong><p>{criterion.details}</p>
+        </li>)}</ul>
+      </details>}
       {report.selection && <details><summary>Сокращения: {report.selection.omitted_count} · Объём: {report.selection.words} слов</summary>
         <ul>{report.selection.omitted.map((item, i) => <li key={i}><strong>{item.context || item.section}</strong><p>{item.text}</p></li>)}</ul>
       </details>}

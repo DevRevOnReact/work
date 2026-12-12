@@ -251,6 +251,9 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
         blocks.extend(source_blocks)
     report["generated_projects"] = 0
     report["experience_edits"] = len(edits)
+    if "included" in plan:
+        from .cv_editor import refine
+        blocks = refine(blocks,profile,job)
     report["words"] = len(" ".join(block.text for block in blocks).split())
     return blocks, report
 
@@ -275,9 +278,9 @@ def fonts() -> tuple[str, str]:
     raise NeedsAttention("Для PDF нужен шрифт Arial, Liberation Sans или DejaVu Sans. Установите fonts-liberation.")
 
 
-def render_pdf(blocks: list[Block]) -> bytes:
+def render_pdf(blocks: list[Block], *, compact: bool = False) -> bytes:
     regular, bold = fonts()
-    dense = len(blocks) > 30 and len(" ".join(block.text for block in blocks).split()) <= 600
+    dense = compact or (len(blocks) > 30 and len(" ".join(block.text for block in blocks).split()) <= 600)
     base = ParagraphStyle("body", fontName=regular, fontSize=10 if dense else 10.5,
                           leading=12.8 if dense else 14.2, spaceAfter=1 if dense else 2,
                           textColor=colors.HexColor("#171717"), allowWidows=0, allowOrphans=0,
@@ -328,3 +331,9 @@ def render_pdf(blocks: list[Block]) -> bytes:
         return Canvas(*args, **kwargs)
     document.build(story, canvasmaker=canvas_factory)
     return output.getvalue()
+
+
+def prepare_pdf(profile: Profile, job: JobInput, plan: dict[str, Any], edits: list[dict]) -> tuple[list[Block], dict, bytes]:
+    from .cv_editor import finish
+    blocks,report = cv_document(profile,job,plan,edits)
+    return finish(blocks,report,profile,job)

@@ -219,12 +219,12 @@ def resume_paragraphs(resume: Resume, profile: Profile, job: Job | JobInput) -> 
     """Use the same vacancy-focused factual selection for the DOCX fallback."""
     if profile.active_resume_id != resume.id or not profile.resume_text.strip():
         raise NeedsAttention("Выбранное резюме не соответствует данным для генерации")
-    from .cv_pdf import cv_blocks
+    from .cv_pdf import prepare_pdf
     from .cv_role import role_plan
     vacancy = _job_input(job)
     styles = {"name": "Title", "heading": "Heading1"}
     return [(block.text, styles.get(block.kind, "Normal"))
-            for block in cv_blocks(profile, vacancy, role_plan(profile, vacancy))]
+            for block in prepare_pdf(profile, vacancy, role_plan(profile, vacancy),[])[0]]
 
 
 def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, output_dir: Path, *,
@@ -234,10 +234,10 @@ def generate_resume(resume: Resume, profile: Profile, job: Job | JobInput, outpu
         return _write_docx(Path(output_dir) / "resume.docx", resume_paragraphs(resume, profile, job))
     if profile.active_resume_id != resume.id or not profile.resume_text.strip():
         raise NeedsAttention("Выбранное резюме не соответствует данным для генерации")
-    from .cv_pdf import cv_blocks, render_pdf
+    from .cv_pdf import prepare_pdf
     from .cv_role import role_plan
     vacancy = _job_input(job)
-    content = render_pdf(cv_blocks(profile, vacancy, role_plan(profile, vacancy)))
+    _,_,content = prepare_pdf(profile, vacancy, role_plan(profile, vacancy),[])
     path = Path(output_dir) / "resume.pdf"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
