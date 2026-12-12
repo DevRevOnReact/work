@@ -15,7 +15,7 @@ FILLER = re.compile(r"\b(?:highly motivated|results[- ]driven|passionate|detail[
                     r"cutting[- ]edge|seamlessly|successfully|state[- ]of[- ]the[- ]art|robust and scalable)\b",re.I)
 GENERIC = re.compile(r"Delivered application features with|Maintained development and delivery workflows|Delivered product interfaces using",re.I)
 HEDGE = re.compile(r"\b(?:maybe|possibly|potentially|might|could|would)\b",re.I)
-MEASURE = re.compile(r"\b\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(?:%|ms\b|s\b|seconds?\b|steps?\b|controls?\b|checks?\b|faster\b)")
+MEASURE = re.compile(r"\b\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(?:%|ms\b|s\b|seconds?\b|steps?\b|(?:workflow\s+)?controls?\b|checks?\b|faster\b)")
 ACTION = re.compile(r"^(?:[A-Z][a-z-]+ed|Built|Cut|Led|Ran|Wrote|Made|Taught|Grew|Kept)\b")
 
 

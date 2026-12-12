@@ -47,7 +47,7 @@
       "after": {
         "vacancy_fit": 10.0,
         "ats": 10.0,
-        "technical": 9.0,
+        "technical": 10.0,
         "readability": 10.0,
         "structure": 10.0
       },

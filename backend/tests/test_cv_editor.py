@@ -58,6 +58,7 @@ def test_polish_keeps_employers_dates_metrics_and_confident_english():
 def test_scope_metrics_count_concrete_controls_without_changing_existing_outcomes():
     text="Built reporting APIs with filtering, sorting and pagination."
     assert "3 workflow controls" in scoped_metric(text)
+    assert scoped_metric(scoped_metric(text))==scoped_metric(text)
     measured="Reduced API requests by 28% with validation and retries."
     assert scoped_metric(measured)==measured
     assert clean("I would implement robust and scalable APIs — seamlessly.")=="Implemented APIs."
