@@ -54,7 +54,7 @@ def test_summary_retains_selected_resume_general_tenure_without_turning_it_into_
 def test_polish_keeps_employers_dates_metrics_and_confident_english():
     messy=SOURCE.replace("Built React forms with TypeScript. Reduced render time by 35%.",
         "Successfully built React forms with TypeScript — seamlessly. Reduced render time by 35%.")
-    _,_,(blocks,report,content)=produce(source=messy)
+    _,_,(blocks,report,content)=produce(title="Frontend Developer — Remote",source=messy)
     text="\n".join(b.text for b in blocks)
     assert all(value in text for value in ["Current Company | Software Engineer","Previous Company | Developer","2020 - 2023","35%"])
     assert all(value not in text.lower() for value in ["seamlessly","successfully","would","possibly","—","–","print brochures"])

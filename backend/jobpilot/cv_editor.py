@@ -75,7 +75,8 @@ def scoped_metric(text: str) -> str:
 
 
 def target_role(vacancy: JobInput, profile: Profile) -> str:
-    title = re.split(r"\s*[|()]|\s+-\s+(?:Remote|Global|Flex|Full.Time|Part.Time)",vacancy.title,flags=re.I)[0].strip()
+    normalized_title=vacancy.title.translate(str.maketrans("—–‑","---"))
+    title = re.split(r"\s*[|()]|\s+-\s+(?:Remote|Global|Flex|Full.Time|Part.Time)",normalized_title,flags=re.I)[0].strip()
     title = re.sub(r"\b(?:Remote|Worldwide|Global|Flex[ -]Time)\b","",title,flags=re.I).strip(" ,-|")
     if re.search(r"engineer|developer|architect|specialist",title,re.I) and len(title.split())<=9:
         return title
