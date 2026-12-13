@@ -13,7 +13,7 @@ NOISE = set("build built develop developed implement implemented work working so
 
 
 class VacancyFocus:
-    def __init__(self, vacancy: JobInput):
+    def __init__(self, vacancy: JobInput, *, contextual: bool = True):
         self.skills: dict[str, float] = defaultdict(float)
         self.tasks: dict[str, float] = defaultdict(float)
         self.experience_required = False
@@ -29,9 +29,9 @@ class VacancyFocus:
                 self.experience_required = True
         query = " ".join(dict.fromkeys(row["quote"] for row in requirements)) or vacancy.description
         self.words = set(tokens(vacancy.title + " " + query)) - NOISE
-        self.ai = bool(re.search(r"\b(?:ai|llm|ml)\b|machine learning", vacancy.title, re.I))
-        self.api = bool(re.search(r"\bpython\b|back[ -]?end|full[ -]?stack|platform", vacancy.title, re.I))
-        self.frontend = bool(re.search(r"front[ -]?end|\breact\b", vacancy.title, re.I))
+        self.ai = contextual and bool(re.search(r"\b(?:ai|llm|ml)\b|machine learning", vacancy.title, re.I))
+        self.api = contextual and bool(re.search(r"\bpython\b|back[ -]?end|full[ -]?stack|platform", vacancy.title, re.I))
+        self.frontend = contextual and bool(re.search(r"front[ -]?end|\breact\b", vacancy.title, re.I))
 
     def score(self, text: str) -> float:
         skills = _detected(text, SKILL_ALIASES)

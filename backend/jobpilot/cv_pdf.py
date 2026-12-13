@@ -79,7 +79,9 @@ def section_blocks(section: str, lines: list[str]) -> list[Block]:
 
 
 def focused_sections(sections: dict[str, list[str]], job: JobInput, plan: dict[str, Any]) -> tuple[dict[str, list[Block]], dict]:
-    focus = VacancyFocus(job)
+    # Legacy ATS plans select literal matches only. Tailored CVs use the same
+    # contextual selection as the model's source-fact shortlist.
+    focus = VacancyFocus(job, contextual="included" in plan)
     output = {name: section_blocks(name, lines) for name, lines in sections.items()}
     omitted: list[dict[str, str]] = []
     kept = 0
