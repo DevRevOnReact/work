@@ -7,7 +7,7 @@ from typing import Any
 from .domain import SKILL_ALIASES, JobInput, Profile
 from .requirements import segments
 
-POLICY_VERSION = "role-skills-v7-complementary-evidence"
+POLICY_VERSION = "role-skills-v8-requirement-sections"
 # CV vocabulary is intentionally separate from retrieval and match scoring.
 VOCABULARY = {**SKILL_ALIASES,
     "Axios": ("axios",), "Emotion": ("emotion", "emotion.js"),
@@ -68,7 +68,17 @@ def _terms(title: str, description: str) -> tuple[RoleTerm, ...]:
     found: dict[str, RoleTerm] = {}
     frontend = bool(re.search(r"front[ -]?end|react developer", title, re.I))
     active_section = True
-    for quote,modality,section in [*segments(description), (title,"required","")]:
+    # Normalize standalone headings only. Keep quotes intact and leave search
+    # ranking independent of editorial priority for the CV.
+    normalized = re.sub(
+        r"(?im)^[ \t#]*(?:who you are|what we(?:['’]re| are) looking for|what you need(?:\s*:[ \t]*technical)?)[ \t:]*\r?$",
+        "Requirements:", description)
+    normalized = re.sub(
+        r"(?im)^[ \t#]*(?:what you get|what we offer|hiring process|what you need:[ \t]*non-technical)[ \t:]*\r?$",
+        "Benefits:", normalized)
+    normalized = re.sub(
+        r"(?im)^[ \t#]*what you(?:['’]ll| will)? do[ \t:]*\r?$", "Responsibilities:", normalized)
+    for quote,modality,section in [*segments(normalized), (title,"required","")]:
         if re.fullmatch(r"about [\w &.-]{1,48}|what we offer|hiring process|the company|our mission|the mission", quote, re.I):
             active_section = False
         if re.fullmatch(r"what you(?:['’]ll| will)? do|who you are|what we.re looking for|the role|your role|the opportunity",

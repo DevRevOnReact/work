@@ -231,3 +231,15 @@ def test_cleanup_keeps_specific_results_and_protects_operational_limits():
         with pytest.raises(ValueError):
             review_rewrite(original, changed)
 
+
+@pytest.mark.parametrize("heading", ["Who you are", "What We’re Looking For", "What You Need: Technical"])
+def test_candidate_sections_stop_at_preferences_and_benefits(heading):
+    role = job(f"What You Do\nBuild React interfaces.\n{heading}\nProficiency in TypeScript.\n"
+               "Git is optional.\nNice to have\nExperience with OAuth.\nWhat You Get\nFree AWS credits.",
+               "Software Engineer")
+    terms = {t.skill: t.modality for t in role_terms(role)}
+    assert terms["TypeScript"] == "required"
+    assert terms["React"] == "unclear"
+    assert terms["Git"] == terms["OAuth"] == "preferred"
+    assert "AWS" not in terms
+
