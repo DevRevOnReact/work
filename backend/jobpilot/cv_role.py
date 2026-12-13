@@ -7,9 +7,10 @@ from typing import Any
 from .domain import SKILL_ALIASES, JobInput, Profile
 from .requirements import segments
 
-POLICY_VERSION = "role-skills-v8-requirement-sections"
+POLICY_VERSION = "role-skills-v9-evidence-map"
 # CV vocabulary is intentionally separate from retrieval and match scoring.
 VOCABULARY = {**SKILL_ALIASES,
+    "Stripe": ("stripe",),
     "Axios": ("axios",), "Emotion": ("emotion", "emotion.js"),
     "CSS-in-JS": ("css-in-js", "css in js"), "Symfony": ("symfony",),
     "React Router": ("react router", "react-router"), "Webpack": ("webpack",),

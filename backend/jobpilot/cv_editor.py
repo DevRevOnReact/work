@@ -261,7 +261,10 @@ def practical_detail(text: str, vacancy: JobInput, used: set[str]) -> str:
     return text
 
 
-def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: bool = True) -> list[Block]:
+def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: bool = True,
+           protected: set[str] | None = None) -> list[Block]:
+    protected = protected or set()
+    grounded = bool(profile.evidence.get("cv_pipeline"))
     sections: dict[str, list[Block]] = {}
     header: list[Block] = []
     current = ""
@@ -270,7 +273,7 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
             current = block.text
             sections[current] = []
         else:
-            value = block.text.translate(str.maketrans("—–‑", "---"))
+            value = block.text if block.text in protected else block.text.translate(str.maketrans("—–‑", "---"))
             (sections[current] if current else header).append(Block(block.kind, value))
     employment: list[Block] = []
     for group in experience_groups(sections.get("Experience", [])):
@@ -279,12 +282,16 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
             if block.kind not in {"text", "bullet"}:
                 employment.append(block)
                 continue
+            if block.text in protected:
+                employment.append(Block("bullet",block.text))
+                _unique_sentences(block.text, seen)
+                continue
             text = _unique_sentences(reviewed_bullet(block.text, vacancy), seen)
             if text:
                 employment.append(Block("bullet", text))
     ordered: list[Block] = []
     overview = " ".join(b.text for b in sections.get("Summary", []))
-    if expand:
+    if expand and not grounded:
         employment = [Block(b.kind, contextual_detail(b.text, overview, vacancy))
                       if b.kind == "bullet" else b for b in employment]
     used = {term.skill for term in role_terms(vacancy)
@@ -293,7 +300,10 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
         ordered.extend(b for b in group if b.kind != "bullet")
         details = sorted((b for b in group if b.kind == "bullet"), key=lambda b: -relevance(b.text, vacancy))
         for detail in details:
-            text = practical_detail(detail.text, vacancy, used) if expand else detail.text
+            if detail.text in protected:
+                ordered.append(detail)
+                continue
+            text = practical_detail(detail.text, vacancy, used) if expand and not grounded else detail.text
             ordered.append(Block("bullet", action_first(text)))
     sections["Experience"] = ordered
     sections["Summary"] = [Block("text", summary(profile, vacancy, ordered, sections.get("Summary", [])))]
@@ -444,12 +454,13 @@ def finish(blocks: list[Block], report: dict[str,Any], profile: Profile, vacancy
             elif section=="Experience":
                 if block.kind=="subheading" or not groups:groups.append([])
                 if block.kind in {"text","bullet"}:groups[-1].append(i)
-        candidates=[i for group in groups if len(group)>1 for i in group]
+        protected = set(report.get("protected", []))
+        candidates=[i for group in groups if len(group)>1 for i in group if blocks[i].text not in protected]
         if not candidates:break
         remove=min(candidates,key=lambda i:(relevance(blocks[i].text,vacancy),-len(blocks[i].text)))
         blocks=blocks[:remove]+blocks[remove+1:]
         trimmed+=1
-        blocks=refine(blocks,profile,vacancy,expand=False)
+        blocks=refine(blocks,profile,vacancy,expand=False,protected=protected)
         content=render_pdf(blocks,compact=compact)
         if trimmed>=30:break
     quality = scorecard(blocks, vacancy, content)

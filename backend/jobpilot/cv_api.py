@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .answers import NeedsAttention
 from .application_assistant import resolve_listing
 from .cv_concepts import ProjectConcept
-from .cv_cache import experience_for
+from .cv_cache import cached, experience_for
 from .cv_experience import ExperienceEdit, validate_edits
 from .cv_pdf import prepare_pdf
 from .cv_role import declared_skills, role_plan
@@ -20,7 +20,9 @@ from .db import session
 from .domain import Profile
 from .models import Candidate
 from .reply_assistant import AssistantError, DraftInput, choose_resume
-from .tailoring import select_resume
+from .tailoring import resume_contexts, select_resume
+from .cv_pipeline import VERSION, prepare_context, final_review, save_trace
+from .config import settings
 
 routes = APIRouter()
 PDF = "application/pdf"
@@ -33,7 +35,7 @@ class CVInput(BaseModel):
     resume_id: UUID | None = None
     project_concept: ProjectConcept | None = None
     project_cases: list[ProjectConcept] | None = Field(default=None, max_length=2)
-    experience_edits: list[ExperienceEdit] | None = Field(default=None, max_length=2)
+    experience_edits: list[ExperienceEdit] | None = Field(default=None, max_length=4)
     refresh_cases: bool = False
 
 
@@ -54,14 +56,22 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             candidate = db.get(Candidate, 1)
             resume, profile = select_resume(db, vacancy, Profile.model_validate(candidate.facts if candidate else {}))
             reason = "Подобрано подходящее направление резюме."
+        contexts = resume_contexts(db, profile)
+        profile, trace = prepare_context(db, profile, vacancy, contexts,
+            online=bool(generate_concept and body.experience_edits is None and settings().cv_public_research
+                        and settings().assistant_model_url))
         plan = role_plan(profile, vacancy)
         edits = body.experience_edits or []
         concept_note = ""
         cache_hit = False
         if body.experience_edits is None and generate_concept:
-            edits, concept_note, cache_hit = experience_for(db, profile, vacancy, refresh=body.refresh_cases)
+            edits, concept_note, cache_hit = experience_for(db, profile, vacancy, refresh=body.refresh_cases,
+                                                           attempts=trace.setdefault("attempts", []))
         validate_edits(edits, profile, vacancy, declared=declared_skills(vacancy))
         blocks, selection, content = prepare_pdf(profile, vacancy, plan, [edit.model_dump() for edit in edits])
+        final_review(trace, profile, vacancy, blocks, edits, content)
+        trace.update(selection=selection, cache_hit=cache_hit, generation_note=concept_note)
+        run_id = save_trace(db, trace) if generate_concept else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
     name = re.sub(r"[^\w.-]+", "-", f"{vacancy.company}-{vacancy.title}", flags=re.UNICODE).strip("-.")[:100]
@@ -70,6 +80,9 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
             "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
             "quality":selection["quality"],
+            "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
+                        "review":trace["review"], "retrieved":len(trace["retrieved"]),
+                        "validation":trace["validation"]},
             "case_cache_hit": cache_hit,
             "project_concept": None, "concept_note": "",
             "preview_text": "\n".join(block.text for block in blocks)}, content
@@ -79,6 +92,15 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
 def preview_cv(body: CVInput, db: Session = Depends(session)) -> dict:
     report, _ = build_cv(body, db)
     return report
+
+
+@routes.get("/cv/runs/{run_id}")
+def review_run(run_id: str, db: Session = Depends(session)) -> Response:
+    from fastapi.responses import JSONResponse
+    row = cached(db, run_id) if re.fullmatch("[a-f0-9]{64}",run_id) else None
+    if not row or row.note != VERSION or not row.projects:
+        raise HTTPException(404, "Отчёт не найден или истёк срок хранения")
+    return JSONResponse(row.projects[0], headers={"Cache-Control":"private, no-store"})
 
 
 @routes.post("/cv/file")

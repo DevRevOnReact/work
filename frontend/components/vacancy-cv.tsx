@@ -9,6 +9,8 @@ type Report = {resume: {id: string; filename: string; reason: string}; filename:
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
+  pipeline?: {retrieved: number; matrix: {requirement: string; modality: string; demonstrated: boolean;
+    matches: {employer: string; bullet: string; sources: string[]; exact: boolean}[]}[]};
   quality?: {pages: number; words: number; minimum: number;
     criteria: {key: string; label: string; score: number; details: string}[]};
   selection?: {omitted_count: number; words: number; project_placements?: {project: string; target: string}[];
@@ -87,6 +89,16 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
         <ul>{report.selection.omitted.map((item, i) => <li key={i}><strong>{item.context || item.section}</strong><p>{item.text}</p></li>)}</ul>
       </details>}
       <p role="status">В CV включено терминов вакансии: {(report.included || report.matched).length}.</p>
+      {report.pipeline && <details>
+        <summary>Примеры в Experience · {report.pipeline.matrix.filter(r => r.demonstrated && r.modality === "required").length} из {report.pipeline.matrix.filter(r => r.modality === "required").length} обязательных технологий</summary>
+        <p className="hint">Учитываются только пункты с описанием реализации. Список Skills в расчёт не входит.</p>
+        <ul>{report.pipeline.matrix.map(row => <li key={row.requirement}>
+          <strong>{row.requirement}</strong> · {row.modality === "required" ? "Обязательно" : row.modality === "preferred" ? "Желательно" : "В описании"}
+          {row.demonstrated ? row.matches.filter(m => m.exact && m.sources.length).map(m =>
+            <p key={m.employer + m.bullet}><strong>{m.employer}</strong><br/>{m.bullet}</p>) :
+            <p className="hint">Отдельный пример реализации не найден.</p>}
+        </li>)}</ul>
+      </details>}
       <details><summary>Навыки под вакансию</summary>
         {(report.included || report.matched).length ? <ul>{(report.included || report.matched).map(term =>
           <li key={term.skill}><strong>{term.term}</strong></li>)}</ul> : <p>CV адаптировано по описанию задач вакансии.</p>}

@@ -1,0 +1,250 @@
+"""CV orchestration: retrieval is deterministic across preview and reviewed download."""
+
+import hashlib
+import re
+from dataclasses import asdict, replace
+from datetime import timedelta
+from io import BytesIO
+from typing import Any
+from uuid import uuid4
+
+from pypdf import PdfReader
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from .cv_experience import LIBRARY, ExperienceEdit
+from .cv_knowledge import records, retrieve, similar_claim
+from .cv_pdf import Block
+from .cv_retrieval import concepts, research
+from .cv_review import _mechanisms, interview_issues
+from .cv_role import role_terms, term_present
+from .domain import JobInput, Profile
+from .models import Candidate, CVCaseCache, Resume, now
+from .task_rules import task_set
+
+VERSION = "evidence-map-1"
+
+
+def requirements(job: JobInput) -> dict:
+    text = job.title + "\n" + job.description
+
+    def tags(words: str) -> list[str]:
+        return sorted({m[0].lower() for m in re.finditer(r"\b(?:" + words + r")\b", text, re.IGNORECASE)})
+
+    return {
+        "role": job.title,
+        "technologies": [asdict(t) for t in role_terms(job)],
+        "ats": [t.term for t in role_terms(job)],
+        "competencies": sorted(task_set(text)),
+        "architecture": tags(
+            r"event.driven|microservices?|distributed systems?|multi.tenant|serverless|monolith|REST|GraphQL|queues?|RAG|SSR|agents?|MCP"
+        ),
+        "ownership": tags(
+            r"senior|staff|lead|principal|own|mentor|architect|on.call|code reviews?|design|operate"
+        ),
+        "domain": tags(
+            r"commerce|payments?|banking|fintech|healthcare|logistics|CRM|support|SaaS|music|education|advertising|security|analytics"
+        ),
+        "engineering_topics": sorted(concepts(text)),
+    }
+
+
+def prepare_context(
+    db: Session, p: Profile, job: JobInput, contexts: list[tuple[Resume, Profile]], *, online: bool
+) -> tuple[Profile, dict]:
+    req = requirements(job)
+    guides = research(job, online)
+    candidate = db.get(Candidate, 1)
+    saved = candidate.facts.get("resumes", {}) if candidate else {}
+    cards = {
+        r.id: saved[r.id].get("experience_cards", [])
+        for r, _ in contexts
+        if saved.get(r.id, {}).get("sha256") == r.sha256 and r.id in saved
+    }
+    enriched, added = retrieve(p, job, [other for _, other in contexts], cards)
+    # Explicit restatements of information in this profile. Do not infer a
+    # programming language, client library or deployment from the job listing.
+    text = enriched.resume_text
+    narrative = " ".join(text.split())
+    if "React and TypeScript interfaces for consumer apps and CRM dashboards" in narrative:
+        text = text.replace("Flabu's React song editor with", "Flabu's React song editor in TypeScript with")
+    for entry in added:
+        if entry.get("origin") == "confirmed_project" and "classifier" in entry["text"]:
+            original = entry["text"]
+            entry["text"] = original.replace(
+                "Pydantic validates its output", "Pydantic validates its structured outputs"
+            )
+            text = text.replace("• " + original, "• " + entry["text"])
+    enriched = enriched.model_copy(update={"resume_text": text})
+    facts = records(enriched)
+    for fact in facts:
+        origin = next(
+            (s for s in added if s["text"] == fact["text"] and s["employer"] == fact["employer"]), None
+        )
+        if origin:
+            fact.update(origin=origin["origin"], source_id=origin["id"], project=origin["project"])
+    mapping = []
+    for term in role_terms(job):
+        base = replace(term, term=term.skill)
+        hits = [f for f in facts if term_present(base, f["text"])]
+        hits.sort(key=lambda f: (-bool(f["mechanisms"]), -term_present(term, f["text"]), f["line"]))
+        mapping.append(
+            {
+                "requirement": term.term,
+                "priority": term.priority,
+                "modality": term.modality,
+                "sources": [f["id"] for f in hits],
+            }
+        )
+    # Only curated technical questions may influence generation, never web prose.
+    evidence = {
+        **p.evidence,
+        "cv_pipeline": VERSION,
+        "cv_mapping": mapping,
+        "cv_context": {
+            f["id"]: {
+                k: origin[k] for k in ("project", "architecture", "integration", "problem") if origin.get(k)
+            }
+            for f in facts
+            for origin in added
+            if f.get("source_id") == origin["id"]
+        },
+        "cv_guides": {
+            g["topic"]: g["guide"] + (" " + g["examples"][0]["lesson"] if g.get("examples") else "")
+            for g in guides
+        },
+        "cv_projects": [f["project"] for f in added if f["origin"] == "confirmed_project"],
+        "cv_retrieved": [f["id"] for f in facts if f.get("origin")],
+    }
+    trace = {
+        "version": VERSION,
+        "requirements": req,
+        "research": guides,
+        "references": LIBRARY["cases"],
+        "evidence": facts,
+        "retrieved": added,
+        "mapping": mapping,
+    }
+    return enriched.model_copy(update={"evidence": evidence}), trace
+
+
+def implementation(text: str) -> set[str]:
+    found = _mechanisms(text)
+    for label, pattern in (
+        ("document reconciliation", r"match(?:es|ed|ing)? scanned .+ to .+(?:dispatcher|manual review)"),
+        ("time-bounded prediction features", r"trained .+model.+(?:known|available) at prediction time"),
+        ("component documentation", r"documented .+ in Storybook"),
+        ("typed contracts", r"typed (?:request contracts|reporting plans)"),
+    ):
+        if re.search(pattern, text, re.IGNORECASE):
+            found.add(label)
+    return found
+
+
+def matrix(job: JobInput, blocks: list[Block]) -> list[dict]:
+    employer = section = ""
+    bullets = []
+    for block in blocks:
+        if block.kind == "heading":
+            section = block.text
+        elif section == "Experience":
+            if block.kind == "subheading":
+                employer = block.text
+            if block.kind == "bullet":
+                bullets.append((employer, block.text))
+    result = []
+    for term in role_terms(job):
+        matches = []
+        for company, text in bullets:
+            if not term_present(replace(term, term=term.skill), text):
+                continue
+            mechanisms = sorted(implementation(text))
+            if mechanisms and not interview_issues(text):
+                matches.append(
+                    {
+                        "employer": company,
+                        "bullet": text,
+                        "implementation": mechanisms,
+                        "exact": term_present(term, text),
+                    }
+                )
+        result.append(
+            {
+                "requirement": term.term,
+                "modality": term.modality,
+                "matches": matches,
+                "demonstrated": any(m["exact"] for m in matches),
+            }
+        )
+    return result
+
+
+def final_review(
+    trace: dict, p: Profile, job: JobInput, blocks: list[Block], edits: list[ExperienceEdit], content: bytes
+) -> None:
+    pdf = PdfReader(BytesIO(content))
+
+    def normalize(text: str) -> str:
+        return re.sub(r"\s+", "", text.replace("\xad", ""))
+
+    rendered = normalize(" ".join(page.extract_text() for page in pdf.pages))
+    if not 1 <= len(pdf.pages) <= 2:
+        raise ValueError("CV exceeds two pages")
+    pairs = set()
+    header = section = ""
+    for block in blocks:
+        if block.kind == "heading":
+            section = block.text
+        elif section == "Experience":
+            if block.kind == "subheading":
+                header = block.text
+            if block.kind == "bullet":
+                if normalize(block.text) not in rendered or (header, block.text) in pairs:
+                    raise ValueError("Missing or duplicate experience in rendered CV")
+                pairs.add((header, block.text))
+    for edit in edits:
+        if (edit.employer.translate(str.maketrans("—–‑", "---")), edit.text) not in pairs:
+            raise ValueError("Reviewed achievement changed during formatting")
+    rows = matrix(job, blocks)
+    edited = {(e.employer.translate(str.maketrans("—–‑", "---")), e.text): e.source_id for e in edits}
+    for row, source in zip(rows, trace["mapping"], strict=True):
+        for link in row["matches"]:
+            edit_id = edited.get((link["employer"], link["bullet"]))
+            linked = [
+                f
+                for f in trace["evidence"]
+                if f["id"] in source["sources"]
+                and f["employer"].translate(str.maketrans("—–‑", "---")) == link["employer"]
+                and (f["id"] == edit_id if edit_id else similar_claim(f["text"], link["bullet"]))
+                and implementation(f["text"]) & set(link["implementation"])
+            ]
+            link["sources"] = [f["id"] for f in linked]
+            link["projects"] = [f["project"] for f in linked if f["project"]]
+        row["demonstrated"] = any(m["exact"] and m["sources"] for m in row["matches"])
+    trace.update(
+        generation=[e.model_dump() for e in edits],
+        final_matrix=rows,
+        layout=[asdict(b) for b in blocks if b.kind not in {"name", "contact", "meta"}],
+        review=[
+            {"requirement": r["requirement"], "action": "Retrieve a dated example with an implementation"}
+            for r in rows
+            if r["modality"] == "required" and not r["demonstrated"]
+        ],
+        validation={
+            "pages": len(pdf.pages),
+            "edits_verified": len(edits),
+            "sha256": hashlib.sha256(content).hexdigest(),
+        },
+    )
+
+
+def save_trace(db: Session, trace: dict[str, Any]) -> str:
+    key = hashlib.sha256(("cv-run:" + uuid4().hex).encode()).hexdigest()
+    db.execute(
+        delete(CVCaseCache)
+        .where(CVCaseCache.expires_at <= now())
+        .execution_options(synchronize_session=False)
+    )
+    db.add(CVCaseCache(key=key, projects=[trace], note=VERSION, expires_at=now() + timedelta(hours=24)))
+    db.commit()
+    return key

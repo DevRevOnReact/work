@@ -74,18 +74,20 @@ def reusable_experience(db: Session, key: str, profile: Profile, vacancy: JobInp
     return None
 
 
-def experience_for(db: Session, profile: Profile, vacancy: JobInput, *, refresh: bool = False) -> tuple[list[ExperienceEdit],str,bool]:
+def experience_for(db: Session, profile: Profile, vacancy: JobInput, *, refresh: bool = False,
+                   attempts: list[dict] | None = None) -> tuple[list[ExperienceEdit],str,bool]:
     key=experience_key(profile,vacancy)
     result=None if refresh else reusable_experience(db,key,profile,vacancy)
     if result is not None:return result
     with _generation:
         result=None if refresh else reusable_experience(db,key,profile,vacancy)
         if result is not None:return result
-        edits,note=suggest_experience(profile,vacancy)
+        edits,note=(suggest_experience(profile,vacancy,attempts=attempts) if attempts is not None
+                    else suggest_experience(profile,vacancy))
         db.execute(delete(CVCaseCache).where(CVCaseCache.expires_at<=now(),CVCaseCache.key!=key)
                    .execution_options(synchronize_session=False))
         db.merge(CVCaseCache(key=key,projects=[e.model_dump() for e in edits],note=note,
-                            expires_at=now()+(timedelta(days=1) if edits and not note else timedelta(minutes=2))))
+                            expires_at=now()+(timedelta(days=1) if edits else timedelta(minutes=2))))
         db.commit()
         return edits,note,False
 

@@ -415,6 +415,7 @@ def activate_resume(db: Session, candidate: Candidate, resume: Resume, parsed: P
         "parser_version": PARSER_VERSION,
         "media_type": MEDIA_TYPES[Path(resume.filename).suffix.lower()],
         "text": parsed.text, "facts": parsed.facts, "warnings": parsed.warnings,
+        "experience_cards": previous.get("experience_cards", []) if previous.get("sha256") == resume.sha256 else [],
         "project_employers": owners,
     }
     candidate.facts = {

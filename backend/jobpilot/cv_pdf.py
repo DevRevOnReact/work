@@ -218,7 +218,13 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
     if contact:
         blocks.append(Block("contact", " | ".join(contact)))
     focused, report = focused_sections(sections, job, plan)
+    promoted = profile.evidence.get("cv_projects", [])
+    if promoted:
+        focused["Selected Projects"] = [b for g in experience_groups(focused["Selected Projects"])
+                                        if g[0].text not in promoted for b in g]
     report["project_placements"] = integrate_projects(focused, profile.project_employers)
+    report["project_placements"].extend({"project":title,"target":profile.project_employers[title]}
+                                        for title in promoted)
     edits = [ExperienceEdit.model_validate(value) for value in projects]
     declared = {row["skill"] for row in plan["included"]} if "included" in plan else None
     validate_edits(edits,profile,job,declared=declared)
@@ -246,7 +252,12 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
     report["experience_edits"] = len(edits)
     if "included" in plan:
         from .cv_editor import refine
-        blocks = refine(blocks,profile,job)
+        protected = [e.text for e in edits] if profile.evidence.get("cv_pipeline") else []
+        blocks = refine(blocks,profile,job,protected=set(protected))
+        if profile.evidence.get("cv_pipeline"):
+            from .cv_pipeline import matrix
+            report["pre_render_matrix"] = matrix(job,blocks)
+            report["protected"] = protected
         experience = "\n".join(block.text for block in blocks if block.kind == "bullet")
         report["role_requirements_in_experience"] = sum(term_present(t, experience) for t in role_terms(job))
     report["words"] = len(" ".join(block.text for block in blocks).split())

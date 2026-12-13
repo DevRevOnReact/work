@@ -12,6 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
+from .cv_knowledge import EvidenceCard, records as evidence_records
+from .domain import Profile
 from .db import session
 from .http import authenticate, serialize
 from .models import (
@@ -32,6 +34,52 @@ from .services import (
 )
 
 router = APIRouter(dependencies=[Depends(authenticate)])
+
+
+class EvidenceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    resume_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    version: int
+    cards: list[EvidenceCard] = Field(max_length=60)
+
+
+@router.get("/resumes/{resume_id}/experience")
+def read_experience(resume_id: UUID, db: Session = Depends(session)) -> dict:
+    resume = db.get(Resume, str(resume_id))
+    candidate = db.get(Candidate, 1)
+    if not resume or not candidate:
+        raise HTTPException(404, "Резюме не найдено")
+    records = candidate.facts.get("resumes", {})
+    try:
+        parsed = verified_resume(db, resume, records)
+    except (ValueError, OSError):
+        raise HTTPException(422, "Не удалось проверить резюме") from None
+    profile = Profile(active_resume_id=resume.id, resume_text=parsed.text)
+    row = records.get(resume.id, {})
+    return {"anchors": evidence_records(profile), "resume_sha256": resume.sha256, "version": candidate.version,
+            "cards": row.get("experience_cards", []) if row.get("sha256") == resume.sha256 else []}
+
+
+@router.put("/resumes/{resume_id}/experience")
+def write_experience(resume_id: UUID, body: EvidenceInput, db: Session = Depends(session)) -> dict:
+    candidate = db.scalar(select(Candidate).where(Candidate.id == 1).with_for_update())
+    if not candidate:
+        raise HTTPException(404, "Профиль не найден")
+    current = read_experience(resume_id, db)
+    if body.version != candidate.version or body.resume_sha256 != current["resume_sha256"]:
+        raise HTTPException(409, "Обновите данные профиля перед сохранением")
+    allowed = {r["id"] for r in current["anchors"]}
+    if any(card.anchor not in allowed for card in body.cards):
+        raise HTTPException(422, "Запись относится к другому резюме")
+    records = dict(candidate.facts.get("resumes", {}))
+    key = str(resume_id)
+    records[key] = {**records.get(key, {}), "sha256": body.resume_sha256,
+                    "experience_cards": [c.model_dump() for c in body.cards]}
+    candidate.facts = {**candidate.facts, "resumes": records}
+    candidate.version += 1
+    audit(db, "resume_experience_updated", {"resume_id": key, "count": len(body.cards)})
+    db.commit()
+    return {"version": candidate.version, "count": len(body.cards)}
 
 
 class ProjectEmployerInput(BaseModel):
