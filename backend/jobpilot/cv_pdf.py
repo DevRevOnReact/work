@@ -236,11 +236,6 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
     focused["Experience"]=output
     if applied!={e.source_id for e in edits}:
         raise NeedsAttention("Не найдена исходная строка опыта для безопасной адаптации CV")
-    if "included" in plan:
-        details = {i:block.text for i,block in enumerate(output) if block.kind in {"text","bullet"}}
-        if not details and plan["included"]:
-            index = next((i for i,block in enumerate(output[1:],1) if block.kind=="subheading"),len(output))
-            output.insert(index, Block("bullet", ""))
     for section in SECTION_ORDER:
         source_blocks = focused[section]
         if not source_blocks:

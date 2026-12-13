@@ -35,31 +35,35 @@ def test_motu_terms_include_omitted_role_skills_and_ignore_backend_context():
 
 
 @pytest.mark.parametrize("direction", ["frontend","fullstack","applied_ai"])
-def test_every_role_term_is_present_in_experience_and_skills_without_model(direction):
+def test_role_coverage_does_not_change_project_technologies_without_model(direction):
     p=profile(direction);v=job(MOTU,"Frontend Developer");plan=role_plan(p,v)
     original=p.model_dump()
     blocks,report=cv_document(p,v,plan,[])
     text="\n".join(b.text for b in blocks)
     experience=text.split("Experience\n")[1].split("Technical Skills\n")[0]
     skills=text.split("Technical Skills\n")[1]
-    assert all(term_present(term,experience) and term_present(term,skills) for term in role_terms(v))
+    assert all(term_present(term,skills) for term in role_terms(v))
+    assert "Axios" not in experience and "Vite" not in experience
+    assert experience_facts(p)[0].text in experience
     assert all(word not in text for word in ["unconfirmed","not verified","possibly","would","Selected Projects","Delivery approach"])
-    assert report["role_requirements_in_experience"]==len(plan["included"])
+    assert report["role_requirements_in_experience"]==sum(term_present(t,experience) for t in role_terms(v))
     assert plan["missing"]==[] and plan["warnings"]==[]
     assert p.model_dump()==original
     pdf=PdfReader(BytesIO(render_pdf(blocks)))
     assert all(term_present(term," ".join(page.extract_text() for page in pdf.pages)) for term in role_terms(v))
 
 
-def test_owner_declared_technologies_are_allowed_inside_employment_with_versions():
+def test_declaration_does_not_assign_an_unrelated_tool_or_version_to_a_task():
     p=profile();v=job(MOTU,"Frontend Developer");fact=experience_facts(p)[0]
     edit=ExperienceEdit(source_id=fact.id,employer=fact.employer,
         text="Reduced React dashboard API requests by 28% using TanStack Query caching and RESTful APIs through Axios, with React Router v7 navigation.")
+    with pytest.raises(ValueError):
+        validate_edits([edit],p,v,declared=declared_skills(v))
+    edit=edit.model_copy(update={"text":fact.text})
     validate_edits([edit],p,v,declared=declared_skills(v))
     scoped=edit.model_copy(update={"text":edit.text+" Implemented 3 workflow controls: validation, retries and callbacks."})
-    validate_edits([scoped],p,v,declared=declared_skills(v))
     with pytest.raises(ValueError):
-        validate_edits([edit],p,v)  # Source-only tools such as training export keep their explicit contract.
+        validate_edits([scoped],p,v,declared=declared_skills(v))
     with pytest.raises(ValueError,match="metrics"):
         validate_edits([edit.model_copy(update={"text":edit.text.replace("28%","99%")})],p,v,declared=declared_skills(v))
     with pytest.raises(ValueError,match="attribution"):
@@ -81,13 +85,13 @@ def test_common_words_and_prompt_instructions_do_not_become_skills():
     assert declared_skills(v)=={"React"}
 
 
-def test_short_resume_still_has_confident_experience_coverage():
+def test_short_resume_keeps_skills_without_synthetic_experience():
     p=Profile(resume_text="Jane Doe\nFrontend Developer\nSkills\nReact")
     v=job("React Vite CSS required.","Frontend Developer")
     blocks,_=cv_document(p,v,role_plan(p,v),[])
     text="\n".join(b.text for b in blocks)
-    experience=text.split("Experience\n")[1].split("Technical Skills\n")[0]
-    assert all(term_present(term,experience) for term in role_terms(v))
+    assert "Experience\n" not in text
+    assert all(term_present(term,text.split("Technical Skills\n")[1]) for term in role_terms(v))
 
 
 def test_explicit_tool_names_do_not_need_a_closed_catalog_entry():
@@ -95,7 +99,8 @@ def test_explicit_tool_names_do_not_need_a_closed_catalog_entry():
     assert "CustomSDK" in declared_skills(v)
     blocks,_=cv_document(p,v,role_plan(p,v),[])
     text="\n".join(b.text for b in blocks)
-    assert "CustomSDK" in text.split("Experience\n")[1].split("Technical Skills\n")[0]
+    assert "CustomSDK" not in text.split("Technical Skills\n")[0]
+    assert "CustomSDK" in text.split("Technical Skills\n")[1]
 
 
 @pytest.mark.parametrize(("title","description","expected","excluded"), [
@@ -121,4 +126,5 @@ def test_requirement_clusters_keep_versions_and_separate_company_background(titl
     experience, skills = text.split("Experience\n")[1].split("Technical Skills\n")
     if "React Router" in expected:
         assert "React Router v7" in skills and "React 19" in skills
-    assert all(term_present(t, experience) and term_present(t, skills) for t in role_terms(v))
+    assert all(term_present(t, skills) for t in role_terms(v))
+    assert all(not term_present(t, experience) for t in role_terms(v) if not term_present(t,p.resume_text))

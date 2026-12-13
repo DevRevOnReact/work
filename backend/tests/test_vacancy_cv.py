@@ -185,7 +185,9 @@ def test_failed_concept_keeps_pdf_available(cv_setup, db, monkeypatch, failure):
     assert response.status_code == 200, response.text
     report = response.json()
     assert report["project_concept"] is None and report["concept_note"] == ""
-    assert "Docker" in report["preview_text"].split("Experience")[1].split("Technical Skills")[0]
+    assert "Docker" in report["preview_text"].split("Technical Skills")[1]
+    assert "Docker" not in report["preview_text"].split("Technical Skills")[0]
+    assert report["quality"]["reviewed_bullets"] == 0
     assert "Google" not in report["preview_text"]
     response = client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"]})
     assert response.status_code == 200 and response.content.startswith(b"%PDF-")

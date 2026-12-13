@@ -104,7 +104,9 @@ def test_grouped_skills_keep_related_source_tools_with_one_label_per_compound():
     assert all(key in skills for key in ["Frontend | React", "Next.js", "Storybook", "React Query",
                                         "CSS-in-JS (Emotion)", "REST API integration", "Axios"])
     assert not any(key in skills for key in ["Python", "PostgreSQL", "Photoshop", ", CSS,", ", Emotion,"])
-    assert all(term_present(t, experience) and term_present(t, skills) for t in role_terms(vacancy))
+    assert all(term_present(t, skills) for t in role_terms(vacancy))
+    assert "Axios" not in experience and "Vite" not in experience
+    assert report["quality"]["skills_only_terms"] > 0
     assert "workflow controls" not in experience
     assert report["quality"]["role_terms"] == report["quality"]["covered_role_terms"]
     assert "Technical Skills" in PdfReader(BytesIO(pdf)).pages[0].extract_text()
@@ -124,10 +126,12 @@ Python, PostgreSQL, pgvector"""
                                   "Applied AI Engineer", source)
     assert [b.text for b in blocks if b.kind == "role"] == ["Applied AI Engineer"]
     items = [b.text for b in blocks if b.kind == "bullet"]
-    assert any("RAG" in text and "pgvector" in text for text in items)
-    assert any("Pydantic" in text and "classifier" in text for text in items)
-    assert any("cached frequent reads in Redis" in text and "PostgreSQL" in text for text in items)
-    assert all("Pydantic" not in text for text in items if "PostgreSQL" in text)
+    assert any("retrieves procedures with pgvector" in text for text in items)
+    assert any("validates structured outputs" in text for text in items)
+    assert any("cached frequent reads" in text and "PostgreSQL" in text for text in items)
+    skills = "\n".join(b.text for b in blocks).split("Technical Skills\n")[1]
+    for tool in ("RAG", "Redis", "Pydantic"):
+        assert tool in skills and tool not in " ".join(items)
 
 
 def test_seven_checks_penalize_copied_instructions_invalid_technology_and_repetition():

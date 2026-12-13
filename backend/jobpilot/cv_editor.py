@@ -7,12 +7,13 @@ from pypdf import PdfReader
 
 from .cv_focus import VacancyFocus, sentences
 from .cv_pdf import Block, experience_groups
-from .cv_role import _join, complete_experience, role_terms, term_present
-from .cv_skills import DISPLAY, grouped_skills
-from .cv_experience import copied_from_vacancy, technical_error
+from .cv_role import _join, role_terms, term_present
+from .cv_skills import grouped_skills
+from .cv_experience import copied_from_vacancy
+from .cv_review import interview_issues, review_rewrite, technical_error, weak_sentence
 from .domain import JobInput, Profile
 
-VERSION = "cv-editor-v2"
+VERSION = "cv-editor-v3-interview"
 FILLER = re.compile(r"\b(?:highly motivated|results[- ]driven|passionate|detail[- ]oriented|"
                     r"cutting[- ]edge|seamlessly|successfully|state[- ]of[- ]the[- ]art|robust and scalable|world[- ]class|best[- ]in[- ]class|industry[- ]leading|innovative solutions|proven track record)\b",re.I)
 GENERIC = re.compile(r"Delivered application features with|Maintained development and delivery workflows|Delivered product interfaces using|Implemented product functionality with|Implemented service and data workflows|Built AI product integrations|Developed interface components with|Built responsive interfaces for product workflows",re.I)
@@ -21,7 +22,7 @@ MEASURE = re.compile(r"\b\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(?:%|
 ACTION = re.compile(r"^(?:[A-Z][a-z-]+ed|Built|Cut|Led|Ran|Wrote|Made|Taught|Grew|Kept)\b")
 
 
-MECHANISM = re.compile(r"\b(?:using|through|cach\w*|deduplicat\w*|validat\w*|retries|retry|idempotenc\w*|"
+MECHANISM = re.compile(r"\b(?:cach\w*|deduplicat\w*|validat\w*|retries|retry|idempotenc\w*|"
                        r"typed|version checks|role-based|parameterized|indexed|pagination|SSR|static generation|"
                        r"filtering|code splitting|mapping|rendering|query|retriev\w*|callbacks?)\b", re.I)
 OUTCOME = re.compile(r"\b(?:prevent\w*|without|faster|preserv\w*|recover\w*|resum\w*|protect\w*|"
@@ -29,12 +30,13 @@ OUTCOME = re.compile(r"\b(?:prevent\w*|without|faster|preserv\w*|recover\w*|resu
                      r"ranked first|exact \w+ match\w*|from four steps to two|can access|unreadable)\b", re.I)
 
 
-def clean(text: str) -> str:
+def clean(text: str, *, preserve_voice: bool = False) -> str:
     text = text.translate(str.maketrans("—–‑","---")).replace("\u00ad", "")
     text = FILLER.sub("",text)
     text = re.sub(r"\b(?:utilized|leveraged)\b","used",text,flags=re.I)
-    text = re.sub(r"^I (?:build|built)\b","Built",text)
-    text = re.sub(r"^I (?:develop|developed)\b","Developed",text)
+    if not preserve_voice:
+        text = re.sub(r"^I (?:build|built)\b","Built",text)
+        text = re.sub(r"^I (?:develop|developed)\b","Developed",text)
     text = re.sub(r"^(?:Responsible for|Played a key role in)\s+","Delivered ",text,flags=re.I)
     text = re.sub(r"\bI (?:would|could) implement\b","Implemented",text,flags=re.I)
     text = HEDGE.sub("",text)
@@ -55,23 +57,6 @@ def relevance(text: str, vacancy: JobInput) -> float:
             + VacancyFocus(vacancy).score(text)+ (5 if MEASURE.search(text) else 0))
 
 
-def concise(text: str, vacancy: JobInput, limit: int = 62) -> str:
-    parts = list(dict.fromkeys(sentences(clean(text))))
-    if len(" ".join(parts).split())<=limit:
-        return " ".join(parts)
-    ranked = sorted(range(len(parts)),key=lambda i:(-relevance(parts[i],vacancy),i))
-    chosen: list[int] = []
-    size = 0
-    for i in ranked:
-        if size+len(parts[i].split())<=limit:
-            chosen.append(i);size+=len(parts[i].split())
-    if chosen:
-        return " ".join(parts[i] for i in sorted(chosen))
-    # Oversized source paragraphs are cut at a clause, never by rasterizing or shrinking the font.
-    words = parts[0].split()[:limit]
-    return " ".join(words).rstrip(",;:")+"."
-
-
 def target_role(vacancy: JobInput, profile: Profile) -> str:
     normalized_title=vacancy.title.translate(str.maketrans("—–‑","---"))
     title = re.split(r"\s*[|()]|\s+-\s+(?:Remote|Global|Flex|Full.Time|Part.Time)",normalized_title,flags=re.I)[0].strip()
@@ -83,64 +68,90 @@ def target_role(vacancy: JobInput, profile: Profile) -> str:
     return "Frontend Engineer" if "front" in direction else "Applied AI Engineer" if "ai" in direction else "Full Stack Engineer"
 
 
-def _summary_tools(vacancy: JobInput) -> list[str]:
-    terms = role_terms(vacancy)
-    present = {t.skill for t in terms}
-    excluded = {"Git", "GitHub", "GitLab", "Agile", "Scrum", "Responsive Design", "Accessibility",
-                "API Integration", "Containerized Development", "Structured outputs", "SEO", "Microfrontends",
-                "OOP", "Code review", "State management", "ES6+", "Prompt injection", "Tool calling"}
-    if "LLM API" in present:
-        excluded.add("LLM")
-    if "CSS-in-JS" in present:
-        excluded.add("CSS")
-    if "TypeScript" in present:
-        excluded.add("JavaScript")
-    if re.search(r"\b(?:ai|ml|llm)\b", vacancy.title, re.I):
-        excluded.update({"Grok", "Gemini", "OpenRouter", "Anthropic"})
-    if re.search(r"\bpython\b", vacancy.title, re.I):
-        excluded.update({"Kubernetes", "Docker", "AWS", "Azure", "GCP"})
-    return [DISPLAY.get(t.term, t.term) for t in terms if t.skill not in excluded][:3]
-
-
-def summary(profile: Profile, vacancy: JobInput, experience: list[Block]) -> str:
+def summary(profile: Profile, vacancy: JobInput, experience: list[Block], original: list[Block]) -> str:
+    """Use the role for emphasis and the selected work for the actual description."""
     role = target_role(vacancy, profile)
-    lower = role.casefold()
-    tools = [t for t in _summary_tools(vacancy) if t.casefold() not in lower]
     tenure = re.search(r"\b(\d+(?:[.,]\d+)?\+?)\s+years?\s+(?:in|of)\s+software", profile.resume_text[:800], re.I)
     amount = tenure[1] if tenure else f"{profile.years_experience:g}" if profile.years_experience else ""
     qualification = f" with {amount} {'year' if amount == '1' else 'years'} in software engineering" if amount else ""
-    items = [b.text for b in experience if b.kind in {"text", "bullet"}]
-    # Synthesize cross-project context, leaving the specific result and mechanism in the bullet.
-    if re.search(r"\b(?:ai|ml|llm)\b|machine learning", lower):
-        domains = [(r"support assistant|tickets?", "customer support"), (r"generation jobs|provider callbacks", "content generation"),
-                   (r"mapping|imports?", "data imports"),
-                   (r"\bOCR\b|documents?|receipts", "document processing"), (r"shipments?", "shipment tracking"),
-                   (r"retriev|search", "search")]
-        work = "AI systems"
-    elif re.search(r"front|\bui\b", lower):
-        domains = [(r"dashboard|CRM", "CRM dashboards"), (r"song|lyrics", "a music editor"),
-                   (r"checkout|signup", "checkout flows"), (r"logistics|shipments", "logistics reporting"),
-                   (r"catalog", "product catalogs"), (r"forms?", "data entry"), (r"localized|multilingual", "multilingual sites")]
-        work = "web interfaces"
+    opening = f"{role}{qualification}."
+    items = [b.text for b in experience if b.kind == "bullet"]
+    if not items:
+        return opening
+    # Keep the candidate's own phrasing when it provides a short role-specific
+    # overview. Never synthesize a relationship between a stack and unrelated work.
+    focus = VacancyFocus(vacancy)
+    candidates = [clean(s, preserve_voice=True) for b in original for s in sentences(b.text)
+                  if re.match(r"^I (?:build|develop|design|maintain|write|work on|integrate)\b", s)]
+    candidates = [s for s in candidates if 7 <= len(s.split()) <= 26 and focus.score(s) > 0
+                  and not interview_issues(s) and not re.search(r"\byears?\b|[А-Яа-яЁё]", s)
+                  and s not in " ".join(items)]
+    if candidates:
+        best = max(candidates, key=lambda s: relevance(s, vacancy))
+        return opening + " " + best
+    # Pick two complementary product areas. Never attach the entire vacancy stack
+    # to a list of projects from different employers.
+    if re.search(r"\b(?:ai|ml|llm)\b|machine learning", role, re.I):
+        subjects = [
+            (r"support assistant|ticket classifier|classifier for .+ tickets", "customer support tools"),
+            (r"generation jobs|provider callbacks", "content generation pipelines"),
+            (r"LLM-assisted .{0,30}import", "LLM-assisted data imports"),
+            (r"\bOCR\b|scanned receipts", "document processing systems"),
+            (r"shipment.+(?:risk|late)|prediction time", "shipment delay models"),
+            (r"sales assistant", "reporting assistants"),
+            (r"catalog search", "catalog search engines"),
+        ]
+    elif re.search(r"front|\bui\b", role, re.I):
+        subjects = [
+            (r"CRM dashboard", "CRM dashboards"),
+            (r"song editor|editing lyrics", "music editing tools"),
+            (r"checkout|signup", "checkout flows"),
+            (r"logistics reporting", "logistics dashboards"),
+            (r"localized pages|multilingual", "multilingual sites"),
+            (r"React forms with TypeScript|TypeScript .{0,25}React forms", "React forms in TypeScript"),
+            (r"components?", "reusable UI components"),
+        ]
     else:
-        domains = [(r"payments?|Stripe", "payments"), (r"jobs?|callbacks?", "background processing"),
-                   (r"imports?", "data imports"), (r"CRM", "CRM reporting"), (r"search", "catalog search"),
-                   (r"logistics|shipments", "logistics"), (r"reporting", "reporting")]
-        work = "web applications" if "full" in lower else "service APIs"
-    contexts: list[str] = []
-    for pattern, name in sorted(domains, key=lambda row: not re.search(row[0], vacancy.description, re.I)):
-        if any(re.search(pattern, text, re.I) for text in items) and not any(name in c for c in contexts):
-            contexts.append(name)
-    subject = _join(contexts[:2])
-    if work == "web interfaces" and subject and "data entry" not in contexts[:2]:
-        work = subject
-    elif subject:
-        work += " for " + subject
-    if "full" in lower and "React" in tools and "Python" in role and set(tools) <= {"React","TypeScript","JavaScript"}:
-        sentence = "Built " + work + " with Python services and " + _join(tools) + " interfaces."
-    else:
-        sentence = f"Built {work}" + (" using " + _join(tools) if tools else "") + "."
-    return clean(f"{role}{qualification}. {sentence}")
+        subjects = [
+            (r"payments?|Stripe", "payment services"),
+            (r"generation jobs|background jobs|workers", "background job pipelines"),
+            (r"staged .+ imports?", "data import pipelines"),
+            (r"reporting APIs|FastAPI endpoints", "reporting and service APIs" if re.search(
+                r"reporting APIs", " ".join(items), re.I) else "service APIs"),
+            (r"catalog search", "catalog search engines"),
+            (r"support assistant", "customer support tools"),
+        ]
+    chosen: list[str] = []
+    used: set[int] = set()
+    for pattern, label in sorted(subjects, key=lambda item: not re.search(item[0], vacancy.description, re.I)):
+        match = next((i for i, text in enumerate(items) if i not in used and re.search(pattern, text, re.I)), None)
+        if match is not None:
+            chosen.append(label)
+            used.add(match)
+        if len(chosen) == 2:
+            break
+    if chosen:
+        return opening + " Recent work includes " + _join(chosen) + "."
+    return opening
+
+
+def reviewed_bullet(text: str, vacancy: JobInput) -> str:
+    """Drop unsound standalone claims, never truncate a mechanism mid-sentence."""
+    parts = list(dict.fromkeys(sentences(clean(text))))
+    kept: list[str] = []
+    for i, part in enumerate(parts):
+        if interview_issues(part) or GENERIC.match(part):
+            continue
+        if i and not kept and re.match(r"^(?:It|This|They|These|That)\b", part):
+            continue
+        kept.append(part)
+    # Keep the implementation together with its outcome even if the source is long.
+    if len(" ".join(kept).split()) > 62 and len(kept) > 2:
+        selected = {0, *(i for i, part in enumerate(kept) if MEASURE.search(part) or MECHANISM.search(part))}
+        if len(selected) == 1:
+            selected.add(max(range(1, len(kept)), key=lambda i: relevance(kept[i], vacancy)))
+        kept = [part for i, part in enumerate(kept) if i in selected]
+    return " ".join(kept)
 
 
 def _unique_sentences(text: str, seen: set[str]) -> str:
@@ -153,19 +164,25 @@ def _unique_sentences(text: str, seen: set[str]) -> str:
     return " ".join(kept)
 
 
-def _active_opening(text: str) -> str:
-    """Describe the specific action where a sequence of 'Built' bullets hides it."""
-    substitutions = (
-        (r"^Built (?:an? )?OCR workflow to match (.+?) to (.+?)\.", r"Matched \1 to \2 using OCR."),
+def action_first(text: str) -> str:
+    """Move the actual operation to the front. Keep the original on any technical drift."""
+    patterns = (
+        (r"^Built an OCR workflow to match ([^.]+)\.", r"Implemented an OCR workflow that matches \1."),
+        (r"^Built (an? .{1,35} classifier) for ([^.]+)\.", r"Developed \1 for \2."),
         (r"^Built (multilingual )?catalog search for ", r"Implemented \1catalog search for "),
+        (r"^Built shared (.+? components) and documented them in ", r"Created shared \1 and documented them in "),
+        (r"^Built (.+? reporting interfaces) with ", r"Developed \1 with "),
         (r"^Built (.+? reporting APIs) with ", r"Developed \1 with "),
-        (r"^Built shared (.+? components) and documented them in ", r"Created reusable \1 and documented them in "),
-        (r"^Built (.+? reporting interfaces) in ", r"Developed \1 in "),
-        (r"^Built a sales assistant that converts ", r"Developed a sales assistant that converts "),
+        (r"^Built (an? .+? import) with review of (.+?)\.", r"Implemented \1 with a review step for \2."),
     )
-    for pattern, replacement in substitutions:
-        if re.search(pattern, text):
-            return re.sub(pattern, replacement, text, count=1)
+    for pattern, replacement in patterns:
+        updated = re.sub(pattern, replacement, text, count=1)
+        if updated != text:
+            try:
+                review_rewrite(text, updated)
+            except ValueError:
+                return text
+            return updated
     return text
 
 
@@ -187,26 +204,17 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput) -> list[Blo
             if block.kind not in {"text", "bullet"}:
                 employment.append(block)
                 continue
-            text = _unique_sentences(concise(block.text, vacancy), seen)
-            if text or not block.text:
+            text = _unique_sentences(reviewed_bullet(block.text, vacancy), seen)
+            if text:
                 employment.append(Block("bullet", text))
-    covered = complete_experience({i: b.text for i, b in enumerate(employment) if b.kind == "bullet"}, vacancy)
-    employment = [Block(b.kind, covered.get(i, b.text).lstrip(". ")) for i, b in enumerate(employment)]
     ordered: list[Block] = []
     for group in experience_groups(employment):
         ordered.extend(b for b in group if b.kind != "bullet")
         details = sorted((b for b in group if b.kind == "bullet"), key=lambda b: -relevance(b.text, vacancy))
         for detail in details:
-            chunk = ""
-            for part in sentences(_active_opening(detail.text)):
-                if chunk and len((chunk + " " + part).split()) > 48:
-                    ordered.append(Block("bullet", chunk))
-                    chunk = ""
-                chunk = (chunk + " " + part).strip()
-            if chunk:
-                ordered.append(Block("bullet", chunk))
+            ordered.append(Block("bullet", action_first(detail.text)))
     sections["Experience"] = ordered
-    sections["Summary"] = [Block("text", summary(profile, vacancy, ordered))]
+    sections["Summary"] = [Block("text", summary(profile, vacancy, ordered, sections.get("Summary", [])))]
     skills = grouped_skills(profile, vacancy, "\n".join(b.text for b in ordered if b.kind == "bullet"))
     if skills:
         sections["Technical Skills"] = [Block("text", line) for line in skills]
@@ -239,12 +247,17 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
     pages = PdfReader(BytesIO(content)).pages
     extracted = [" ".join(page.extract_text().split()) for page in pages]
     pdf_text = " ".join(extracted)
-    coverage = sum(term_present(t, experience) and term_present(t, skills) for t in terms)
+    # Skills-only coverage is intentional. Never reward attaching the same term
+    # to an employer or repeating it in the Summary.
+    coverage = sum(term_present(t, experience) or term_present(t, skills) for t in terms)
+    in_experience = sum(term_present(t, experience) for t in terms)
+    skills_only = sum(term_present(t, skills) and not term_present(t, experience) for t in terms)
     total = len(terms)
     word_count = sum(len(b.text.split()) for b in blocks)
     measured = sum(bool(MEASURE.search(text)) and "workflow controls:" not in text for text in set(details))
     concrete = sum(bool(ACTION.match(text)) and len(text.split()) >= 7 for text in details)
-    mechanisms = sum(bool(MECHANISM.search(text)) for text in details)
+    reviews = [interview_issues(text) for text in details]
+    mechanisms = sum(bool(MECHANISM.search(text)) and not issues for text, issues in zip(details, reviews))
     outcomes = sum(bool(MEASURE.search(text) or OUTCOME.search(text)) and "workflow controls:" not in text
                    for text in set(details))
     long = sum(len(text.split()) > 52 for text in details)
@@ -253,15 +266,25 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
     boiler = sum(bool(FILLER.search(text) or GENERIC.search(text) or "workflow controls:" in text) for text in body)
     parts = [p.casefold() for text in body for p in sentences(text)]
     duplicates = len(parts) - len(set(parts))
+    starts = [text.split()[0].casefold() for text in details if text.strip()]
+    repeated_starts = sum(a == b == c for a, b, c in zip(starts, starts[1:], starts[2:]))
+    # A short independent stack claim tacked onto an unrelated result is worth
+    # reviewing even when the tool is technically possible in that environment.
+    appendages = sum(
+        len(part.split()) <= 11 and bool(re.match(r"^(?:Used|Integrated|Built|Managed|Configured|Applied|Handled) ", part))
+        and any(term_present(t, part) for t in terms) and not (MEASURE.search(part) or OUTCOME.search(part))
+        for text in details for part in sentences(text)[1:]
+    )
     stuffed = sum(any(sum(term_present(t, part) for t in terms if t.skill not in {"CSS", "LLM"}) > 5
                       for part in sentences(text)) for text in details)
     copied = sum(copied_from_vacancy(text, vacancy) for text in details)
+    weak = sum(any(weak_sentence(part) for part in sentences(text)) for text in details)
     technical_errors = sum(technical_error(text) for text in details)
     role = target_role(vacancy, Profile())
     headline = next((b.text for b in blocks if b.kind == "role"), "")
     role_fit = role in overview and headline == role
-    primary = _summary_tools(vacancy)
-    primary_fit = all(label.casefold() in overview.casefold() for label in primary[:2])
+    focus = VacancyFocus(vacancy)
+    related = sum(focus.score(text) > 0 and not issues for text, issues in zip(details, reviews))
     skills_grouped = bool(skills) and (len(skill_rows) == 1 and len(skills.split(",")) <= 9 or
                                       all(" | " in row for row in skill_rows))
     headings = ["Summary", "Experience", "Technical Skills"]
@@ -271,8 +294,8 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
     extracted_count = sum(term_present(t, pdf_text) for t in terms)
     employers = sum(b.kind == "subheading" for b in blocks)
     # A sparse role can have no named tools. In that case evaluate the task match directly.
-    fit = coverage / total if total else float(bool(details and VacancyFocus(vacancy).score(experience)))
-    fit_score = 6 * fit + 2 * role_fit + primary_fit + skills_grouped
+    fit = coverage / total if total else float(bool(related))
+    fit_score = 3 * fit + 2 * role_fit + min(4, 2 * related) + skills_grouped
     ats_score = 4 * selectable + 3 * standard + 3 * (extracted_count / total if total else bool(skills))
     technical = min(4, concrete) + min(3, mechanisms) + min(2, measured) + int(outcomes > 0)
     persuasive = 2 * bool(overview and headline) + 2 * bool(employers) + min(3, concrete) + min(3, outcomes)
@@ -283,22 +306,25 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
         criteria.append({"key": key, "label": label, "score": round(max(0., min(10., score)), 1), "details": note})
 
     add("vacancy_fit", "Соответствие вакансии", fit_score,
-        f"Терминов вакансии в опыте и навыках: {coverage}/{total}. Заголовок и Summary под роль: {'да' if role_fit else 'нет'}.")
+        f"Терминов в CV: {coverage}/{total}. Только в навыках: {skills_only}. Релевантных пунктов опыта: {related}.")
     add("ats", "ATS-совместимость", ats_score,
         f"Текст извлекается из PDF: {'да' if selectable else 'нет'}. Терминов в PDF: {extracted_count}/{total}.")
-    add("technical", "Техническая конкретика", technical - 3 * technical_errors,
-        f"Действий: {concrete}. Описаний реализации: {mechanisms}. Числовых результатов: {measured}. Технических противоречий: {technical_errors}.")
-    add("english", "Естественность английского", (10 if details else 0) - bad_english * 2 - long * .5,
-        f"Проверены пунктуация, повторы слов и уверенность формулировок. Замечаний: {bad_english}.")
+    add("technical", "Техническая конкретика", technical - 3 * technical_errors - weak,
+        f"Проверено пунктов опыта: {len(reviews)}. Описаний реализации: {mechanisms}. Числовых результатов: {measured}. Замечаний: {sum(map(len,reviews))}.")
+    add("english", "Естественность английского", (10 if details else 0) - bad_english * 2 - long * .5 - repeated_starts * .5,
+        f"Замечаний по формулировкам: {bad_english}. Серий одинаковых начал: {repeated_starts}.")
     add("persuasion", "Убедительность для рекрутера и технического руководителя", persuasive - copied - technical_errors,
         f"Работодателей: {employers}. Примеров с эффектом для пользователя, команды или системы: {outcomes}.")
-    add("originality", "Отсутствие шаблонных фраз и повторов", (10 if details else 0) - boiler - duplicates - stuffed - copied * 2,
-        f"Шаблонов: {boiler}. Повторов: {duplicates}. Перегруженных пунктов: {stuffed}. Совпадений с текстом вакансии: {copied}.")
+    add("originality", "Отсутствие шаблонных фраз и повторов",
+        (10 if details else 0) - boiler - duplicates - stuffed - copied * 2 - weak - appendages * .5 - repeated_starts * .5,
+        f"Шаблонов: {boiler + weak}. Повторов: {duplicates}. Перечней технологий: {stuffed}. Коротких вставок об инструментах: {appendages}. Совпадений с вакансией: {copied}.")
     add("structure", "Читаемость и структура", structure - long * .5,
         f"Страниц: {len(pages)}. Слов: {word_count}. Длинных пунктов: {long}.")
     return {"version": VERSION, "method": "Editorial heuristics on CV text and PDF, not an employer ATS decision",
             "criteria": criteria, "minimum": min(float(row["score"]) for row in criteria), "pages": len(pages),
-            "words": word_count, "target": 9, "role_terms": total, "covered_role_terms": coverage}
+            "words": word_count, "target": 9, "role_terms": total, "covered_role_terms": coverage,
+            "experience_terms": in_experience, "skills_only_terms": skills_only,
+            "reviewed_bullets": len(reviews), "bullet_issues": sum(map(len, reviews))}
 
 
 def finish(blocks: list[Block], report: dict[str,Any], profile: Profile, vacancy: JobInput) -> tuple[list[Block],dict,bytes]:
@@ -330,6 +356,7 @@ def finish(blocks: list[Block], report: dict[str,Any], profile: Profile, vacancy
         blocks=refine(blocks,profile,vacancy)
         content=render_pdf(blocks,compact=compact)
         if trimmed>=30:break
-    report={**report,"words":len(" ".join(b.text for b in blocks).split()),"layout_trimmed":trimmed,
-            "quality":scorecard(blocks,vacancy,content),"compact_layout":compact}
+    quality = scorecard(blocks, vacancy, content)
+    report={**report,"words":quality["words"],"layout_trimmed":trimmed,
+            "quality":quality,"compact_layout":compact,"role_requirements_in_experience":quality["experience_terms"]}
     return blocks,report,content

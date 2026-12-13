@@ -51,6 +51,8 @@ def main():
         _,selection,_=prepare_pdf(profile,vacancy,role_plan(profile,vacancy),[])
         quality=selection["quality"]
         result={"direction":direction,"pages":quality["pages"],"words":quality["words"],
+                "reviewed_bullets":quality["reviewed_bullets"], "review_issues":quality["bullet_issues"],
+                "skills_only_terms":quality["skills_only_terms"], "experience_terms":quality["experience_terms"],
                 "after":{r["key"]:r["score"] for r in quality["criteria"]}}
         if oldrole:
             plan=oldrole.role_plan(profile,vacancy)
@@ -61,6 +63,7 @@ def main():
                 content=oldpdf.render_pdf(blocks)
             before=scorecard(blocks,vacancy,content)
             result["before"]={r["key"]:r["score"] for r in before["criteria"]}
+            result["before_skills_only_terms"]=before["skills_only_terms"]
         results.append(result);print(json.dumps(result),flush=True)
     report={"method":"Same rule-based editorial rubric before/after; three private source resumes and synthetic role briefs. No inference, employer ATS decision or hiring-success measurement.",
             "baseline_ref":args.baseline_ref,"cases":results}

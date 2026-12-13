@@ -13,7 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from .assistant_model import model_options
 from .config import settings
 from .cv_focus import VacancyFocus
-from .cv_role import POLICY_VERSION, VOCABULARY, declared_skills, relevant_tools, role_terms, without_role_versions
+from .cv_role import POLICY_VERSION, VOCABULARY, declared_skills, relevant_tools
+from .cv_review import review_rewrite
+from .cv_review import technical_error as technical_error  # Public import used by earlier editorial evaluations.
 from .domain import JobInput, Profile, _detected
 from .evidence import tokens
 
@@ -134,15 +136,6 @@ def copied_from_vacancy(text: str, vacancy: JobInput) -> bool:
     return any(" " + " ".join(words[i:i+10]) + " " in brief for i in range(len(words)-9))
 
 
-def technical_error(text: str) -> bool:
-    """Reject specific tool/operation contradictions, not legitimate technology combinations."""
-    return bool(re.search(
-        r"Redis Pub/Sub[^.]{0,65}\b(?:replay\w*|acknowledg\w*|redeliver\w*|durab\w*)\b|"
-        r"\b(?:trained|fine-tuned)\s+(?:an? |the )?(?:pgvector|Elasticsearch|Pydantic|RAG)\s+model\b|"
-        r"\b(?:styled|rendered)\s+(?:the )?(?:CSS|layouts?|components?)\s+(?:with|using)\s+(?:Axios|PostgreSQL|Git)\b|"
-        r"\b(?:encrypted|hashed)\s+(?:the )?(?:passwords?|tokens?)\s+(?:with|using)\s+Base64\b", text, re.I))
-
-
 def validate_edits(edits: list[ExperienceEdit], profile: Profile, vacancy: JobInput, *, declared: set[str] | None = None) -> None:
     facts = {fact.id: fact for fact in experience_facts(profile)}
     seen = set()
@@ -153,34 +146,34 @@ def validate_edits(edits: list[ExperienceEdit], profile: Profile, vacancy: JobIn
         seen.add(edit.source_id)
         if re.search(r"[А-Яа-яЁё]|\b(?:would|could|might|maybe|possibly|potentially)\b|\bI\b|\bwe\b", edit.text, re.I):
             raise ValueError("Experience must be a concise English achievement, not a proposed plan")
-        if technical_error(edit.text):
-            raise ValueError("Check the technical mechanism against the original task")
         if edit.text != fact.text and copied_from_vacancy(edit.text, vacancy):
             raise ValueError("Describe the original work in your own words without copying vacancy sentences")
         if re.search(r"\b(?:you will|the candidate|must have|required to|responsibilities include)\b", edit.text, re.I):
             raise ValueError("Remove job instructions and describe the implementation")
-        edited = without_role_versions(edit.text,vacancy) if declared is not None else edit.text
-        original = without_role_versions(fact.text,vacancy) if declared is not None else fact.text
-        original_numbers = _numbers(original)
-        edited_numbers = _numbers(edited)
-        # Older reviewed edits could include a count of listed steps. No new result may be invented.
-        if declared is not None:
-            edited_numbers = _numbers(re.sub(r"Implemented \d+ workflow controls:[^.]*\.", "", edited))
-        if edited_numbers != original_numbers:
+        if _numbers(edit.text) != _numbers(fact.text):
             raise ValueError("Experience metrics must retain their exact source values and order")
-        allowed = _detected(fact.text, VOCABULARY) | (declared or set())
+        review_rewrite(fact.text, edit.text)
+        allowed = _detected(fact.text, VOCABULARY)
         if allowed & {"PostgreSQL", "MySQL", "SQLite"}: allowed.add("SQL")
         if allowed & {"React", "TypeScript", "Next.js", "Vue", "Node.js"}: allowed.add("JavaScript")
         if declared is None and _detected(edit.text, VOCABULARY) - allowed:
             raise ValueError("A technology cannot move from another employer or resume into this achievement")
-        source_terms = set(re.findall(r"[\w.]+",fact.text.casefold()))
+        source_terms = {name.rstrip(".") for name in re.findall(r"[\w.]+",fact.text.casefold())}
         for skill in _detected(edit.text, VOCABULARY) & allowed:
             source_terms.update(re.findall(r"[\w.]+",skill.casefold()))
             for alias in VOCABULARY[skill]:
                 source_terms.update(re.findall(r"[\w.]+",alias.casefold()))
         new_names = {term for term in re.findall(r"\b[A-Z][A-Za-z.]*\b",edit.text)[1:]
                      if term.casefold() not in source_terms and term.casefold().removesuffix("s") not in source_terms and term not in allowed}
-        if declared is None and new_names:
+        # In a production rewrite, permit a new sentence-opening verb but not a new
+        # named product, acronym or SDK. Training remains strictly source scoped.
+        if declared is not None:
+            new_names = {name for name in new_names if not re.search(
+                r"(?:^|[.!?]\s)" + re.escape(name) + r"\b", edit.text)}
+            invented = set(re.findall(r"\b(?:[A-Z]{2,}|[A-Z][a-z]+[A-Z]\w*|[A-Za-z]+\.[a-z]{2,4})\b", edit.text))
+            new_names.update(name for name in invented if name.casefold() not in fact.text.casefold()
+                             and name.casefold() not in source_terms)
+        if new_names:
             raise ValueError("Unsupported product, tool or proper name")
         for organization in re.findall(r"\bat\s+([A-Z][A-Za-z0-9]+)\b",edit.text):
             if organization.casefold() not in (fact.text+" "+fact.employer).casefold():
@@ -190,7 +183,7 @@ def validate_edits(edits: list[ExperienceEdit], profile: Profile, vacancy: JobIn
         source_words = set(tokens(fact.text));words = set(tokens(edit.text))
         if not words or (declared is None and len(words & source_words) / len(words) < .5):
             raise ValueError("Experience rewrite introduces too much unsupported content")
-        if declared is not None and source_words and not (words & source_words):
+        if declared is not None and source_words and len(words & source_words) / max(len(words), len(source_words)) < .4:
             raise ValueError("Retain the source product, task and outcome")
         if re.search(r"\b(?:led|managed|mentored|owned|architected)\b", edit.text, re.I) and not re.search(
                 r"\b(?:led|managed|mentored|owned|architected)\b", fact.text, re.I):
@@ -215,8 +208,13 @@ def suggest_experience(profile: Profile, vacancy: JobInput) -> tuple[list[Experi
         "These are completed source achievements, not project proposals. "
         "Write a strong, concise employment achievement per source fact: action, product/task, implementation and result. "
         "Preserve every metric and its direction exactly. Keep each original product and employer association. "
-        "The owner explicitly declares experience with all supplied role_skills, even when omitted from the short source CV. "
-        "Use the task-specific relevant_tools to explain an implementation decision. Use one to three compatible tools per task. "
+        "Technical accuracy and natural language take precedence over keyword coverage. "
+        "Keep each mechanism, named tool and result bound to the same task. Never add a tool, version or workflow. "
+        "Use the role only to decide what to emphasize. Other technologies belong in Technical Skills. "
+        "Never present basic language features, syntax or a list of tools as an achievement. "
+        "Review each bullet as a senior technical interviewer. What changed, how did it work, what improved? "
+        "Retain implementation ownership. Building a classifier is different from classifying tickets. "
+        "If a rewrite weakens the source, return its original wording. "
         "Describe what changed for the user or system. Retain exact results and units, never add numbers, feature counts, scale or leadership. "
         "Write as a senior engineer for a hiring manager. Use one or two short sentences per achievement, up to 42 words. "
         "Every sentence must add a distinct detail. No repeated outcomes, tool inventories, job-description quotes, generic praise or long dashes. "
@@ -237,8 +235,7 @@ def suggest_experience(profile: Profile, vacancy: JobInput) -> tuple[list[Experi
         payload = {**model_options(settings().cv_model_name or settings().assistant_model_name), "stream":False, "format":schema,
             "messages":[{"role":"system","content":system},{"role":"user","content":json.dumps({
                 "direction":direction,"writing_focus":guide["focus"],"fictional_style_example_only":guide["example"],
-                "vacancy":{"title":vacancy.title,"description":vacancy.description[:1600]},
-                "role_skills":[term.term for term in role_terms(vacancy)],
+                "vacancy":{"title":vacancy.title},
                 "source_facts":[{**f.__dict__,"output_key":key,"relevant_tools":relevant_tools(f.text,vacancy)}
                                 for key,f in pending.items()],
                 "previous_validation_errors":rejections},ensure_ascii=False)}],
