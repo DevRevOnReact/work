@@ -7,7 +7,7 @@ from typing import Any
 from .domain import SKILL_ALIASES, JobInput, Profile
 from .requirements import segments
 
-POLICY_VERSION = "role-skills-v4-technical-review"
+POLICY_VERSION = "role-skills-v5-practice"
 # CV vocabulary is intentionally separate from retrieval and match scoring.
 VOCABULARY = {**SKILL_ALIASES,
     "Axios": ("axios",), "Emotion": ("emotion", "emotion.js"),

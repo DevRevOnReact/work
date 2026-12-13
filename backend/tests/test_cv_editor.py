@@ -60,7 +60,7 @@ def test_polish_keeps_employers_dates_metrics_and_confident_english():
     assert all(value not in text.lower() for value in ["seamlessly","successfully","would","possibly","—","–","print brochures"])
     assert len(PdfReader(BytesIO(content)).pages)<=2
     assert [row["key"] for row in report["quality"]["criteria"]]==[
-        "vacancy_fit","ats","technical","english","persuasion","originality","structure"]
+        "vacancy_fit","ats","practice","technical","english","persuasion","originality","structure"]
 
 
 def test_no_synthetic_counts_or_repetition_of_the_same_controls():
@@ -130,7 +130,8 @@ Python, PostgreSQL, pgvector"""
     assert any("validates structured outputs" in text for text in items)
     assert any("cached frequent reads" in text and "PostgreSQL" in text for text in items)
     skills = "\n".join(b.text for b in blocks).split("Technical Skills\n")[1]
-    for tool in ("RAG", "Redis", "Pydantic"):
+    assert any("cached frequent reads in Redis" in b and "PostgreSQL" in b for b in items)
+    for tool in ("RAG", "Pydantic"):
         assert tool in skills and tool not in " ".join(items)
 
 
@@ -143,7 +144,7 @@ def test_seven_checks_penalize_copied_instructions_invalid_technology_and_repeti
               Block("bullet","Possibly built the the thing.")]
     quality = scorecard(blocks, vacancy, render_pdf(blocks))
     scores = {c["key"]: c["score"] for c in quality["criteria"]}
-    assert len(scores) == 7
+    assert len(scores) == 8
     assert all(scores[k] < 9 for k in ["technical","english","persuasion","originality","structure","ats"])
 
 
@@ -161,4 +162,16 @@ def test_same_technology_version_and_tenure_are_not_confused():
     assert terms["React"] == "React" and terms["TypeScript"] == "TypeScript"
     assert terms["React Router"] == "React Router v7"
     assert "React Router v7" in "\n".join(b.text for b in blocks)
+
+
+def test_practical_examples_preserve_boundaries_and_results():
+    from jobpilot.cv_editor import practical_detail
+    v = job("Redis, Python, Axios, TypeScript and React 19 required.")
+    source = "Cut requests by 28% with React Query caching and cancellation of stale HTTP requests."
+    assert practical_detail(source, v, set()) == source[:-1] + " through Axios."
+    local = "Tuned PostgreSQL queries and cached frequent reads in Memcached."
+    assert practical_detail(local, v, set()) == local
+    old = "Built React 17 forms with JavaScript."
+    assert practical_detail(old, v, set()) == old
+    assert practical_detail("Built React forms with validation.", v, set()) == "Built React forms in TypeScript with validation."
 

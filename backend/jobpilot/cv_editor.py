@@ -13,7 +13,7 @@ from .cv_experience import copied_from_vacancy
 from .cv_review import interview_issues, review_rewrite, technical_error, weak_sentence
 from .domain import JobInput, Profile
 
-VERSION = "cv-editor-v3-interview"
+VERSION = "cv-editor-v4-practice"
 FILLER = re.compile(r"\b(?:highly motivated|results[- ]driven|passionate|detail[- ]oriented|"
                     r"cutting[- ]edge|seamlessly|successfully|state[- ]of[- ]the[- ]art|robust and scalable|world[- ]class|best[- ]in[- ]class|industry[- ]leading|innovative solutions|proven track record)\b",re.I)
 GENERIC = re.compile(r"Delivered application features with|Maintained development and delivery workflows|Delivered product interfaces using|Implemented product functionality with|Implemented service and data workflows|Built AI product integrations|Developed interface components with|Built responsive interfaces for product workflows",re.I)
@@ -186,7 +186,55 @@ def action_first(text: str) -> str:
     return text
 
 
-def refine(blocks: list[Block], profile: Profile, vacancy: JobInput) -> list[Block]:
+def practical_detail(text: str, vacancy: JobInput, used: set[str]) -> str:
+    """Only expand a named implementation at its original location. Never attach a version."""
+    requested = {t.skill for t in role_terms(vacancy) if t.term == t.skill}
+    rules = (
+        ("Python", r"\b(FastAPI|Flask) endpoints with (?:input validation|typed request contracts)",
+         lambda m: m[0].replace(" endpoints with", " endpoints in Python with")),
+        ("TypeScript", r"\bReact (song editor|editor|forms|dashboard|components|interfaces) with (?!JavaScript)",
+         lambda m: f"React {m[1]} in TypeScript with "),
+        ("TypeScript", r"\bReact editor to generation jobs\b",
+         lambda m: "React editor to generation jobs through a TypeScript client"),
+        ("Redis", r"\bcached frequent reads\b(?! in| with| using)",
+         lambda m: m[0] + " in Redis"),
+        ("Pydantic", r"\binput validation\b", lambda m: "input validation through Pydantic models"),
+        ("Structured outputs", r"\bPydantic validates its output\b",
+         lambda m: "Pydantic validates its structured outputs"),
+        ("Tool calling", r"\breuses an idempotency key for each operator-approved retry\b",
+         lambda m: "reuses an idempotency key for retry tool calls approved by an operator"),
+        ("asyncio", r"\bprovider callbacks, and retries\b",
+         lambda m: "provider callbacks, and retries handled by asyncio tasks"),
+        ("React Hooks", r"\bDraft version checks prevent late responses from overwriting\b",
+         lambda m: "React Hooks track the draft version to prevent late responses from overwriting"),
+        ("Axios", r"\bcancellation of stale HTTP requests\b",
+         lambda m: "cancellation of stale HTTP requests through Axios"),
+    )
+    context = {
+        "Redis": r"SQLAlchemy|PostgreSQL|Flask",
+        "Pydantic": r"FastAPI",
+        "Tool calling": r"support assistant",
+        "asyncio": r"Python|FastAPI",
+        "React Hooks": r"React (song )?editor",
+        "Axios": r"React Query|TanStack Query",
+    }
+    for skill, pattern, expand in rules:
+        if skill not in requested or skill in used or not re.search(context.get(skill, "."), text, re.I):
+            continue
+        if skill == "Redis" and re.search(r"memcached|in.memory|local cache", text, re.I):
+            continue
+        if skill == "Axios" and re.search(r"\bfetch\b|XMLHttpRequest", text, re.I):
+            continue
+        if skill == "TypeScript" and re.search(r"\bJavaScript\b|\.jsx\b", text, re.I):
+            continue
+        updated = re.sub(pattern, expand, text, count=1)
+        if updated != text and not interview_issues(updated):
+            used.add(skill)
+            return updated
+    return text
+
+
+def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: bool = True) -> list[Block]:
     sections: dict[str, list[Block]] = {}
     header: list[Block] = []
     current = ""
@@ -208,11 +256,14 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput) -> list[Blo
             if text:
                 employment.append(Block("bullet", text))
     ordered: list[Block] = []
+    used = {term.skill for term in role_terms(vacancy)
+            if any(term_present(term, b.text) for b in employment if b.kind == "bullet")}
     for group in experience_groups(employment):
         ordered.extend(b for b in group if b.kind != "bullet")
         details = sorted((b for b in group if b.kind == "bullet"), key=lambda b: -relevance(b.text, vacancy))
         for detail in details:
-            ordered.append(Block("bullet", action_first(detail.text)))
+            text = practical_detail(detail.text, vacancy, used) if expand else detail.text
+            ordered.append(Block("bullet", action_first(text)))
     sections["Experience"] = ordered
     sections["Summary"] = [Block("text", summary(profile, vacancy, ordered, sections.get("Summary", [])))]
     skills = grouped_skills(profile, vacancy, "\n".join(b.text for b in ordered if b.kind == "bullet"))
@@ -309,6 +360,12 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
         f"Терминов в CV: {coverage}/{total}. Только в навыках: {skills_only}. Релевантных пунктов опыта: {related}.")
     add("ats", "ATS-совместимость", ats_score,
         f"Текст извлекается из PDF: {'да' if selectable else 'нет'}. Терминов в PDF: {extracted_count}/{total}.")
+    practical = [text for text, issues in zip(details, reviews)
+                 if not issues and ACTION.match(text) and MECHANISM.search(text)
+                 and any(term_present(t, text) for t in terms)]
+    effects = sum(bool(MEASURE.search(text) or OUTCOME.search(text)) for text in practical)
+    add("practice", "Практическое применение технологий", min(6, 3 * len(practical)) + min(4, 2 * effects),
+        f"Примеров с технологией вакансии и механизмом реализации: {len(practical)}. Из них с результатом: {effects}.")
     add("technical", "Техническая конкретика", technical - 3 * technical_errors - weak,
         f"Проверено пунктов опыта: {len(reviews)}. Описаний реализации: {mechanisms}. Числовых результатов: {measured}. Замечаний: {sum(map(len,reviews))}.")
     add("english", "Естественность английского", (10 if details else 0) - bad_english * 2 - long * .5 - repeated_starts * .5,
@@ -353,7 +410,7 @@ def finish(blocks: list[Block], report: dict[str,Any], profile: Profile, vacancy
         remove=min(candidates,key=lambda i:(relevance(blocks[i].text,vacancy),-len(blocks[i].text)))
         blocks=blocks[:remove]+blocks[remove+1:]
         trimmed+=1
-        blocks=refine(blocks,profile,vacancy)
+        blocks=refine(blocks,profile,vacancy,expand=False)
         content=render_pdf(blocks,compact=compact)
         if trimmed>=30:break
     quality = scorecard(blocks, vacancy, content)

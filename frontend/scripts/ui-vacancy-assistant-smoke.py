@@ -58,7 +58,7 @@ def main():
                     value["quality"] = {"pages": 1, "words": 450, "minimum": 9,
                         "criteria": [{"key": key, "label": label, "score": score, "details": "Проверено по тексту PDF."}
                             for key,label,score in [("vacancy_fit","Соответствие вакансии",9), ("ats","ATS-совместимость",10),
-                                ("technical","Техническая конкретика",9), ("english","Естественность английского",10),
+                                ("practice","Практическое применение технологий",9), ("technical","Техническая конкретика",9), ("english","Естественность английского",10),
                                 ("persuasion","Убедительность для рекрутера и технического руководителя",9),
                                 ("originality","Отсутствие шаблонных фраз и повторов",10),
                                 ("structure","Читаемость и структура",10)]]}
@@ -131,7 +131,7 @@ def main():
             page.get_by_text("Редакционная оценка CV · 1 стр.", exact=True).click()
             expect(page.get_by_text("Соответствие вакансии: 9/10", exact=True)).to_be_visible()
             expect(page.get_by_text("ATS-совместимость: 10/10", exact=True)).to_be_visible()
-            expect(page.locator(".cv-quality li")).to_have_count(7)
+            expect(page.locator(".cv-quality li")).to_have_count(8)
             expect(page.get_by_text("Отсутствие шаблонных фраз и повторов: 10/10", exact=True)).to_be_visible()
             page.get_by_text("Навыки под вакансию", exact=True).click()
             expect(page.get_by_text("Kubernetes", exact=True)).to_be_visible()
