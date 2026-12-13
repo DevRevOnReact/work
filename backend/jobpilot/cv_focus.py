@@ -1,11 +1,13 @@
 """Deterministic vacancy relevance; no generated candidate claims."""
 import re
+from dataclasses import replace
 from collections import defaultdict
 
 from .domain import SKILL_ALIASES, JobInput, _detected
 from .evidence import tokens
 from .requirements import extract_requirements
 from .task_rules import task_set
+from .cv_role import role_terms, term_present
 
 NOISE = set("build built develop developed implement implemented work working software engineer developer senior junior role "
             "required requirements responsibilities strong skills knowledge team company ability must candidate professional "
@@ -14,6 +16,7 @@ NOISE = set("build built develop developed implement implemented work working so
 
 class VacancyFocus:
     def __init__(self, vacancy: JobInput, *, contextual: bool = True):
+        self.required = [replace(t, term=t.skill) for t in role_terms(vacancy) if t.modality == "required"]
         self.skills: dict[str, float] = defaultdict(float)
         self.tasks: dict[str, float] = defaultdict(float)
         self.experience_required = False
@@ -48,6 +51,28 @@ class VacancyFocus:
                 + sum(weight for task, weight in self.tasks.items() if task in tasks)
                 + (6 if self.experience_required and re.search(r"\d[\d.+ ]*\s*(?:years?|лет|года?)", text, re.I) else 0)
                 + min(8, len(self.words & (set(tokens(text)) - NOISE))) * .25)
+
+    def select_experience(self, texts: list[str], limit: int, budget: int) -> list[int]:
+        """Favor complementary evidence within one employer, keeping stable ties."""
+        if not self.required:
+            return self.select(texts, limit, budget, fallback=True)
+        scores = [self.score(text) for text in texts]
+        matches = [{t.skill for t in self.required if term_present(t, text)} for text in texts]
+        remaining = set(range(len(texts)))
+        covered: set[str] = set()
+        selected: list[int] = []
+        while remaining and len(selected) < limit:
+            def priority(i: int) -> tuple[float, int]:
+                bonus = 8 * min(2, len(matches[i] - covered))
+                return scores[i] + bonus, -i
+            best = max(remaining, key=priority)
+            remaining.remove(best)
+            if selected and (len(texts[best]) > budget or (scores[best] <= 0 and not matches[best])):
+                continue
+            selected.append(best)
+            covered.update(matches[best])
+            budget -= len(texts[best])
+        return selected
 
     def select(self, texts: list[str], limit: int, budget: int, *, fallback: bool = False) -> list[int]:
         scores = [self.score(text) for text in texts]

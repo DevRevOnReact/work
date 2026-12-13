@@ -35,6 +35,9 @@ _MECHANISMS = {
     "database indexes": r"index(?:es|ed|ing)?",
     "queues": r"queu(?:e|es|ed|ing)",
     "streaming": r"stream(?:ing|ed|s)?",
+    "operator approval": r"operator[- ]approved|approved by (?:an? |the )?operator|operator approval",
+    "duplicate-free recovery": r"without (?:duplicates|duplicating (?:records|rows))|without creating duplicates",
+    "stale response protection": r"(?:late|stale|outdated) responses? from overwriting|ignore[ds]? (?:late|stale) responses?",
 }
 _PATTERNS = {key: re.compile(r"\b(?:" + value + r")\b", re.I) for key, value in _MECHANISMS.items()}
 
@@ -125,12 +128,25 @@ def _bindings(text: str) -> dict[str, set[str]]:
     return bindings
 
 
+_EMPTY_TAIL = re.compile(
+    r"(?<=\w) (?:to|in order to) (?:optimize performance|improve (?:efficiency|team consistency)"
+    r"|enhance user experience|ensure scalability)(?: for internal users)?(?=\.|$)", re.I)
+
+
+def trim_model_filler(text: str) -> str:
+    return _EMPTY_TAIL.sub("", text)
+
+
 def review_rewrite(source: str, edit: str) -> None:
     issues = interview_issues(edit)
     if issues:
         raise ValueError("Revise the achievement: " + ", ".join(sorted(issues)))
     if source == edit:
         return
+    if re.search(r"\b(?:increased|grew|raised|boosted)\b", source, re.I) and re.search(
+            r"\b(?:cut|reduced|decreased|lowered)\b", edit, re.I) and not re.search(
+            r"\b(?:cut|reduced|decreased|lowered)\b", source, re.I):
+        raise ValueError("Preserve the direction of the original result")
     if (re.match(r"^(Built|Created|Implemented|Developed)\b", source)
             and re.match(r"^(Used|Ran|Classified|Converted|Matched|Operated)\b", edit)):
         raise ValueError("Keep ownership of the implementation, not just its use")

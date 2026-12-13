@@ -206,3 +206,28 @@ def test_task_questions_require_both_source_and_role():
     questions = task_focus(source, role)
     assert questions and "revenue" not in str(questions)
 
+
+def test_required_skills_compete_for_space_within_one_employer():
+    from jobpilot.cv_focus import VacancyFocus
+    focus = VacancyFocus(job("Requirements:\nReact and PostgreSQL required.", "Software Engineer"))
+    rows = ["Built React forms.", "Built React forms for signup.", "Indexed PostgreSQL queries."]
+    chosen = focus.select_experience(rows, 2, 500)
+    assert 2 in chosen and len(chosen) == 2
+    assert focus.select_experience(rows, 2, 500) == chosen
+    assert focus.select_experience(rows, 2, len(rows[chosen[0]])) == chosen[:1]
+
+
+def test_cleanup_keeps_specific_results_and_protects_operational_limits():
+    from jobpilot.cv_review import review_rewrite, trim_model_filler
+    assert trim_model_filler("Cached reads to optimize performance for internal users.") == "Cached reads."
+    assert trim_model_filler("Reviewed code to improve team consistency.") == "Reviewed code."
+    real = "Tuned queries to improve efficiency by 23%."
+    assert trim_model_filler(real) == real
+    for original, changed in [
+        ("Built operator-approved retries.", "Built automatic retries."),
+        ("Increased throughput by 18%.", "Reduced throughput by 18%."),
+        ("Resumed imports without duplicates.", "Resumed imports."),
+    ]:
+        with pytest.raises(ValueError):
+            review_rewrite(original, changed)
+

@@ -108,8 +108,8 @@ def focused_sections(sections: dict[str, list[str]], job: JobInput, plan: dict[s
     for i, group in enumerate(groups):
         headers = [b for b in group if b.kind in {"subheading", "meta"}]
         details = [b for b in group if b.kind not in {"subheading", "meta"}]
-        indices = focus.select([b.text for b in details], 4 if i == 0 else 2, 2000 if i == 0 else 1200,
-                               fallback=True)
+        indices = focus.select_experience([b.text for b in details], 4 if i == 0 else 2,
+                                          2000 if i == 0 else 1200)
         experience.extend(headers)
         experience.extend(record("Experience", headers[0].text if headers else "", details, indices))
     output["Experience"] = experience

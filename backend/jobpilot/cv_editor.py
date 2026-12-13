@@ -11,7 +11,7 @@ from .cv_pdf import Block, experience_groups
 from .cv_role import _join, role_terms, term_present
 from .cv_skills import grouped_skills
 from .cv_experience import copied_from_vacancy, task_focus
-from .cv_review import interview_issues, review_rewrite, technical_error, weak_sentence
+from .cv_review import interview_issues, review_rewrite, technical_error, trim_model_filler, weak_sentence
 from .domain import JobInput, Profile
 
 VERSION = "cv-editor-v4-practice"
@@ -34,7 +34,7 @@ OUTCOME = re.compile(r"\b(?:prevent\w*|without|faster|preserv\w*|recover\w*|resu
 def clean(text: str, *, preserve_voice: bool = False) -> str:
     text = text.translate(str.maketrans("—–‑","---")).replace("\u00ad", "")
     text = FILLER.sub("",text)
-    text = re.sub(r"(?<=\w) to (?:optimize performance|improve efficiency|enhance user experience)(?=\.|$)", "", text)
+    text = trim_model_filler(text)
     text = re.sub(r"\b(?:utilized|leveraged)\b","used",text,flags=re.I)
     if not preserve_voice:
         text = re.sub(r"^I (?:build|built)\b","Built",text)
@@ -64,6 +64,7 @@ def target_role(vacancy: JobInput, profile: Profile) -> str:
     normalized_title=vacancy.title.translate(str.maketrans("—–‑","---"))
     title = re.split(r"\s*[|()]|\s+-\s+(?:Remote|Global|Flex|Full.Time|Part.Time)",normalized_title,flags=re.I)[0].strip()
     title = re.sub(r"\b(?:Remote|Worldwide|Global|Flex[ -]Time)\b","",title,flags=re.I).strip(" ,-|")
+    title = re.sub(r"\bSoftware (Python|Java|TypeScript|React) Engineer\b", r"\1 Software Engineer", title)
     if (re.search(r"engineer|developer|architect|specialist|scientist|analyst|lead|programmer|designer|manager",title,re.I)
             and len(title.split())<=9 and not re.search(r"ignore|instructions|[\n<>А-Яа-я]",title,re.I)):
         return title
@@ -397,8 +398,12 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
                  if not issues and ACTION.match(text) and MECHANISM.search(text)
                  and any(term_present(t, text) for t in technologies)]
     effects = sum(bool(MEASURE.search(text) or OUTCOME.search(text)) for text in practical)
+    required = [t for t in technologies if t.modality == "required"]
+    demonstrated = sum(any(term_present(t, text) for text in practical) for t in required)
+    required_note = (f" Обязательных технологий в примерах без учёта версии: {demonstrated}/{len(required)}."
+                     if required else "")
     add("practice", "Практическое применение технологий", min(6, 3 * len(practical)) + min(4, 2 * effects),
-        f"Примеров с технологией вакансии и механизмом реализации: {len(practical)}. Из них с результатом: {effects}.")
+        f"Примеров с технологией вакансии и механизмом реализации: {len(practical)}. Из них с результатом: {effects}." + required_note)
     add("technical", "Техническая конкретика", technical - 3 * technical_errors - weak,
         f"Проверено пунктов опыта: {len(reviews)}. Описаний реализации: {mechanisms}. Числовых результатов: {measured}. Замечаний: {sum(map(len,reviews))}.")
     add("english", "Естественность английского", (10 if details else 0) - bad_english * 2 - long * .5 - repeated_starts * .5,
@@ -414,6 +419,7 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
             "criteria": criteria, "minimum": min(float(row["score"]) for row in criteria), "pages": len(pages),
             "words": word_count, "target": 9, "role_terms": total, "covered_role_terms": coverage,
             "experience_terms": in_experience, "skills_only_terms": skills_only,
+            "required_technologies": len(required), "demonstrated_required": demonstrated,
             "reviewed_bullets": len(reviews), "bullet_issues": sum(map(len, reviews))}
 
 

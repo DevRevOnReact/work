@@ -14,7 +14,7 @@ from .assistant_model import model_options
 from .config import settings
 from .cv_focus import VacancyFocus
 from .cv_role import POLICY_VERSION, VOCABULARY, declared_skills, relevant_tools
-from .cv_review import review_rewrite
+from .cv_review import review_rewrite, trim_model_filler
 from .cv_review import technical_error as technical_error  # Public import used by earlier editorial evaluations.
 from .domain import JobInput, Profile, _detected
 from .evidence import tokens
@@ -109,8 +109,8 @@ def selected_facts(profile: Profile, vacancy: JobInput) -> list[ExperienceFact]:
         groups.setdefault(item.employer, []).append(item)
     facts: list[ExperienceFact] = []
     for i, group in enumerate(groups.values()):
-        indices = focus.select([item.text for item in group], 4 if i == 0 else 2,
-                               2000 if i == 0 else 1200, fallback=True)
+        indices = focus.select_experience([item.text for item in group], 4 if i == 0 else 2,
+                                          2000 if i == 0 else 1200)
         facts.extend(group[j] for j in indices)
     ranked = sorted(enumerate(facts), key=lambda pair: (
         -focus.score(pair[1].text) - 3 * bool(task_focus(pair[1].text, vacancy)), pair[0]))
@@ -266,7 +266,7 @@ def suggest_experience(profile: Profile, vacancy: JobInput) -> tuple[list[Experi
             rejections = {}
             for key,fact in pending.items():
                 try:
-                    edit = ExperienceEdit(source_id=fact.id,employer=fact.employer,text=rewrites[key])
+                    edit = ExperienceEdit(source_id=fact.id,employer=fact.employer,text=trim_model_filler(rewrites[key]))
                     validate_edits([edit],profile,vacancy,declared=declared)
                     accepted[key]=edit
                 except ValueError as exc:
