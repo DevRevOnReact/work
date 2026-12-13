@@ -128,7 +128,7 @@ def test_focused_docx_keeps_dates_and_employers_without_external_claims(db, tmp_
     assert "20 years" not in parsed.text
     assert "Google" not in parsed.text
     assert parsed.text.index("Acme 2018-2021") < parsed.text.index("Old Employer 2015-2018")
-    assert "Technical Skills\nPython" in parsed.text
+    assert "Technical Skills\nBackend | Python, Django\nData & search | SQL" in parsed.text
     with ZipFile(path) as archive:
         assert "_rels/.rels" in archive.namelist()
         assert "word/styles.xml" in archive.namelist()

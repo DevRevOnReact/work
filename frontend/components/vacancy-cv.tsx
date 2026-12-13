@@ -78,7 +78,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
       <p className="hint">{report.resume.reason} Навыки и формулировки опыта адаптированы под требования вакансии. Работодатели, должности и даты сохранены.</p>
       {report.quality && <details className="cv-quality"><summary>Редакционная оценка CV · {report.quality.pages} стр.</summary>
-        <p className="hint">Пять проверок текста, структуры и соответствия вакансии перед выдачей PDF.</p>
+        <p className="hint">JobPilot оценивает CV по {report.quality.criteria.length} критериям. Оценки не предсказывают решение работодателя.</p>
         <ul>{report.quality.criteria.map(criterion => <li key={criterion.key}>
           <strong>{criterion.label}: {criterion.score}/10</strong><p>{criterion.details}</p>
         </li>)}</ul>

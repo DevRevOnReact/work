@@ -29,11 +29,22 @@ class VacancyFocus:
                 self.experience_required = True
         query = " ".join(dict.fromkeys(row["quote"] for row in requirements)) or vacancy.description
         self.words = set(tokens(vacancy.title + " " + query)) - NOISE
+        self.ai = bool(re.search(r"\b(?:ai|llm|ml)\b|machine learning", vacancy.title, re.I))
+        self.api = bool(re.search(r"\bpython\b|back[ -]?end|full[ -]?stack|platform", vacancy.title, re.I))
+        self.frontend = bool(re.search(r"front[ -]?end|\breact\b", vacancy.title, re.I))
 
     def score(self, text: str) -> float:
         skills = _detected(text, SKILL_ALIASES)
         tasks = task_set(text)
-        return (sum(weight for skill, weight in self.skills.items() if skill in skills)
+        # Short vacancy descriptions often name the task without the exact tool in the resume.
+        domain = 0
+        if self.ai and re.search(r"\bLLM\b|\bRAG\b|assistant|classifier|provider callbacks|model output|generation jobs", text, re.I):
+            domain += 9
+        if self.frontend and re.search(r"dashboard|components?|render|checkout|editor|code reviews?", text, re.I):
+            domain += 3
+        if self.api and re.search(r"endpoints?|payment|transaction|retries|background jobs|request IDs?|query|queries", text, re.I):
+            domain += 3
+        return (domain + sum(weight for skill, weight in self.skills.items() if skill in skills)
                 + sum(weight for task, weight in self.tasks.items() if task in tasks)
                 + (6 if self.experience_required and re.search(r"\d[\d.+ ]*\s*(?:years?|лет|года?)", text, re.I) else 0)
                 + min(8, len(self.words & (set(tokens(text)) - NOISE))) * .25)

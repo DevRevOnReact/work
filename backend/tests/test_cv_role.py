@@ -96,3 +96,29 @@ def test_explicit_tool_names_do_not_need_a_closed_catalog_entry():
     blocks,_=cv_document(p,v,role_plan(p,v),[])
     text="\n".join(b.text for b in blocks)
     assert "CustomSDK" in text.split("Experience\n")[1].split("Technical Skills\n")[0]
+
+
+@pytest.mark.parametrize(("title","description","expected","excluded"), [
+    ("AI Engineer", "About Example\nWe use PHP and Vue.\nWhat you will do\n"
+     "Connect Anthropic and OpenAI APIs with TypeScript. Support MCP servers, tool calls and structured answers.\n"
+     "Experience with OAuth. Evaluation sets for prompt injection.",
+     {"TypeScript","MCP","Tool calling","Structured outputs","OpenAI","Anthropic","OAuth",
+      "LLM evaluation","Prompt injection"}, {"PHP","Vue"}),
+    ("Software Python Engineer", "Build asyncio workers using RabbitMQ, OpenStack and Kubernetes. "
+     "Use cloud providers such as AWS, Azure, Google Cloud, or others. Monitor services with Grafana and Prometheus.",
+     {"asyncio","Python","RabbitMQ","OpenStack","Kubernetes","AWS","Grafana","Prometheus"}, {"Azure","GCP"}),
+    ("Front-End Developer", "React interfaces. React fundamentals (components, hooks, router v7, state management, React 19). "
+     "TypeScript and modern JavaScript (ES6+). Code reviews.",
+     {"React","React Hooks","React Router","ES6+","JavaScript","Code review","State management"}, set()),
+])
+def test_requirement_clusters_keep_versions_and_separate_company_background(title,description,expected,excluded):
+    p = profile()
+    v = job(description,title)
+    assert expected <= declared_skills(v)
+    assert excluded.isdisjoint(declared_skills(v))
+    blocks, _ = cv_document(p, v, role_plan(p, v), [])
+    text = "\n".join(b.text for b in blocks)
+    experience, skills = text.split("Experience\n")[1].split("Technical Skills\n")
+    if "React Router" in expected:
+        assert "React Router v7" in skills and "React 19" in skills
+    assert all(term_present(t, experience) and term_present(t, skills) for t in role_terms(v))

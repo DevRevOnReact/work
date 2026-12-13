@@ -19,7 +19,7 @@ from .answers import NeedsAttention
 from .domain import JobInput, Profile
 from .cv_focus import VacancyFocus, sentences
 from .cv_experience import ExperienceEdit, experience_facts, validate_edits
-from .cv_role import complete_experience
+from .cv_role import role_terms, term_present
 
 SECTION_ORDER = ("Summary", "Experience", "Technical Skills", "Education", "Languages")
 HEADINGS = {
@@ -238,11 +238,7 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
         details = {i:block.text for i,block in enumerate(output) if block.kind in {"text","bullet"}}
         if not details and plan["included"]:
             index = next((i for i,block in enumerate(output[1:],1) if block.kind=="subheading"),len(output))
-            output.insert(index,Block("bullet","Delivered software applications and product features."))
-            details = {index:output[index].text}
-        covered = complete_experience(details,job)
-        focused["Experience"] = [Block(block.kind,covered.get(i,block.text)) for i,block in enumerate(output)]
-        report["role_requirements_in_experience"] = len(plan["included"])
+            output.insert(index, Block("bullet", ""))
     for section in SECTION_ORDER:
         source_blocks = focused[section]
         if not source_blocks:
@@ -254,6 +250,8 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
     if "included" in plan:
         from .cv_editor import refine
         blocks = refine(blocks,profile,job)
+        experience = "\n".join(block.text for block in blocks if block.kind == "bullet")
+        report["role_requirements_in_experience"] = sum(term_present(t, experience) for t in role_terms(job))
     report["words"] = len(" ".join(block.text for block in blocks).split())
     return blocks, report
 
@@ -282,7 +280,7 @@ def render_pdf(blocks: list[Block], *, compact: bool = False) -> bytes:
     regular, bold = fonts()
     dense = compact or (len(blocks) > 30 and len(" ".join(block.text for block in blocks).split()) <= 600)
     base = ParagraphStyle("body", fontName=regular, fontSize=10 if dense else 10.5,
-                          leading=12.8 if dense else 14.2, spaceAfter=1 if dense else 2,
+                          leading=12 if compact else 12.8 if dense else 14.2, spaceAfter=1 if dense else 2,
                           textColor=colors.HexColor("#171717"), allowWidows=0, allowOrphans=0,
                           splitLongWords=True)
     styles = {
@@ -302,8 +300,8 @@ def render_pdf(blocks: list[Block], *, compact: bool = False) -> bytes:
                                textColor=colors.HexColor("#444444"), keepWithNext=True),
     }
     output = BytesIO()
-    document = SimpleDocTemplate(output, pagesize=A4, leftMargin=46, rightMargin=46,
-                                 topMargin=38, bottomMargin=44, title="Curriculum Vitae", author="",
+    document = SimpleDocTemplate(output, pagesize=A4, leftMargin=42 if compact else 46, rightMargin=42 if compact else 46,
+                                 topMargin=34 if compact else 38, bottomMargin=36 if compact else 44, title="Curriculum Vitae", author="",
                                  pageCompression=1)
     story: list[Any] = []
     employer: list[Paragraph] = []

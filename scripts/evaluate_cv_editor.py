@@ -16,9 +16,14 @@ CASES=[
 
 
 def baseline(ref):
-    for name in ["cv_role","cv_pdf"]:
+    command = ["git","-c","safe.directory="+ROOT.as_posix()]
+    has_editor = subprocess.run(command+["cat-file","-e",ref+":backend/jobpilot/cv_editor.py"],
+                                cwd=ROOT,capture_output=True).returncode == 0
+    modules = ["cv_role","cv_pdf"] + (["cv_editor"] if has_editor else [])
+    for name in modules:
         code=subprocess.check_output(["git","-c","safe.directory="+ROOT.as_posix(),"show",ref+":backend/jobpilot/"+name+".py"],cwd=ROOT,text=True,encoding="utf-8")
-        if name=="cv_pdf":code=code.replace("from .cv_role import","from .cv_role_baseline import")
+        for module in modules:
+            code=code.replace(f"from .{module} import",f"from .{module}_baseline import")
         path=ROOT/".test-tmp"/(name+"_baseline.py")
         path.parent.mkdir(exist_ok=True)
         path.write_text(code,encoding="utf-8")
@@ -48,8 +53,13 @@ def main():
         result={"direction":direction,"pages":quality["pages"],"words":quality["words"],
                 "after":{r["key"]:r["score"] for r in quality["criteria"]}}
         if oldrole:
-            blocks,_=oldpdf.cv_document(profile,vacancy,oldrole.role_plan(profile,vacancy),[])
-            before=scorecard(blocks,vacancy,oldpdf.render_pdf(blocks))
+            plan=oldrole.role_plan(profile,vacancy)
+            if hasattr(oldpdf,"prepare_pdf"):
+                blocks,_,content=oldpdf.prepare_pdf(profile,vacancy,plan,[])
+            else:
+                blocks,_=oldpdf.cv_document(profile,vacancy,plan,[])
+                content=oldpdf.render_pdf(blocks)
+            before=scorecard(blocks,vacancy,content)
             result["before"]={r["key"]:r["score"] for r in before["criteria"]}
         results.append(result);print(json.dumps(result),flush=True)
     report={"method":"Same rule-based editorial rubric before/after; three private source resumes and synthetic role briefs. No inference, employer ATS decision or hiring-success measurement.",

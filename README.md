@@ -239,7 +239,7 @@ Click **Auto Apply** on a saved search result or top vacancy. The agent selects 
 
 Qwen3.5 9B runs on the VPS with a shared 115-second inference deadline and an optional repair of rejected model formatting/wording. Old drafts are invalidated through the cache policy version. Downloads reuse reviewed text and its PDF digest without another inference. Auth, same-origin protection, source ownership and employer attribution remain enforced. CV-specific role skills do not change source resumes or vacancy matching scores. [Research and weight-training requirements](docs/cv-research-2026-12-11.md) distinguish request-context customization from LoRA training; `scripts/prepare_cv_learning.py` prepares private, explicitly human-reviewed datasets without uploading or training them.
 
-CVs also pass a shared editorial review: a rewritten target-role Summary, priority-ordered skills and achievements, concise English, quantified scope, duplicate cleanup and a measured 1–2-page PDF layout. Web and Telegram previews show five scores with their checks. [Review method and before/after evaluation](docs/cv-editor-review-2026-12-12.md).
+JobPilot rewrites the target headline and Summary, connects tools to commercial work and groups relevant source skills by category. Web and Telegram previews display seven editorial checks before PDF download. [Review method and comparison](docs/cv-editor-review-2026-12-13.md).
 
 - **Manual:** prepare a selected vacancy, then wait for approval.
 - **Assisted:** periodically select compatible saved results above the threshold and prepare them for individual approval.

@@ -1,0 +1,75 @@
+{
+  "method": "Same rule-based editorial rubric before/after; three private source resumes and synthetic role briefs. No inference, employer ATS decision or hiring-success measurement.",
+  "baseline_ref": "8bf1725da5cff75593a0ddb62be5acd8481403ff",
+  "cases": [
+    {
+      "direction": "Frontend",
+      "pages": 1,
+      "words": 315,
+      "after": {
+        "vacancy_fit": 10.0,
+        "ats": 10.0,
+        "technical": 10.0,
+        "english": 10.0,
+        "persuasion": 10.0,
+        "originality": 10.0,
+        "structure": 10.0
+      },
+      "before": {
+        "vacancy_fit": 9.0,
+        "ats": 10.0,
+        "technical": 10.0,
+        "english": 10.0,
+        "persuasion": 10.0,
+        "originality": 8,
+        "structure": 8.0
+      }
+    },
+    {
+      "direction": "Full_Stack",
+      "pages": 1,
+      "words": 316,
+      "after": {
+        "vacancy_fit": 10.0,
+        "ats": 10.0,
+        "technical": 10.0,
+        "english": 10.0,
+        "persuasion": 10.0,
+        "originality": 10.0,
+        "structure": 10.0
+      },
+      "before": {
+        "vacancy_fit": 10.0,
+        "ats": 10.0,
+        "technical": 10.0,
+        "english": 10.0,
+        "persuasion": 10.0,
+        "originality": 8,
+        "structure": 10.0
+      }
+    },
+    {
+      "direction": "Applied_AI",
+      "pages": 1,
+      "words": 360,
+      "after": {
+        "vacancy_fit": 10.0,
+        "ats": 10.0,
+        "technical": 9,
+        "english": 10.0,
+        "persuasion": 10.0,
+        "originality": 10.0,
+        "structure": 10.0
+      },
+      "before": {
+        "vacancy_fit": 9.0,
+        "ats": 10.0,
+        "technical": 9,
+        "english": 10.0,
+        "persuasion": 10.0,
+        "originality": 5,
+        "structure": 8.0
+      }
+    }
+  ]
+}

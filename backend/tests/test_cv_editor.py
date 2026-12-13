@@ -1,10 +1,10 @@
-"""Editorial review covers actual PDF text, five distinct criteria and the reviewed download contract."""
+"""Review the actual PDF text, seven distinct criteria and the reviewed download contract."""
 from io import BytesIO
 
 import pytest
 from pypdf import PdfReader
 
-from jobpilot.cv_editor import clean, scorecard, scoped_metric
+from jobpilot.cv_editor import clean, scorecard
 from jobpilot.cv_pdf import Block, prepare_pdf, render_pdf
 from jobpilot.cv_role import role_plan, role_terms, term_present
 from jobpilot.domain import Profile
@@ -59,16 +59,15 @@ def test_polish_keeps_employers_dates_metrics_and_confident_english():
     assert all(value in text for value in ["Current Company | Software Engineer","Previous Company | Developer","2020 - 2023","35%"])
     assert all(value not in text.lower() for value in ["seamlessly","successfully","would","possibly","—","–","print brochures"])
     assert len(PdfReader(BytesIO(content)).pages)<=2
-    assert len(report["quality"]["criteria"])==5
-    assert {row["key"] for row in report["quality"]["criteria"]}=={"vacancy_fit","ats","technical","readability","structure"}
+    assert [row["key"] for row in report["quality"]["criteria"]]==[
+        "vacancy_fit","ats","technical","english","persuasion","originality","structure"]
 
 
-def test_scope_metrics_count_concrete_controls_without_changing_existing_outcomes():
+def test_no_synthetic_counts_or_repetition_of_the_same_controls():
     text="Built reporting APIs with filtering, sorting and pagination."
-    assert "3 workflow controls" in scoped_metric(text)
-    assert scoped_metric(scoped_metric(text))==scoped_metric(text)
+    assert clean(text+" Implemented 3 workflow controls: filtering, sorting and pagination.")==text
     measured="Reduced API requests by 28% with validation and retries."
-    assert scoped_metric(measured)==measured
+    assert clean(measured)==measured
     assert clean("I would implement robust and scalable APIs — seamlessly.")=="Implemented APIs."
 
 
@@ -92,4 +91,70 @@ def test_long_source_is_reviewed_into_two_readable_pages_without_dropping_role_t
     text="\n".join(b.text for b in blocks)
     assert all(f"Company {i} | Software Engineer" in text for i in range(5))
     assert all(term_present(term,text) for term in role_terms(v))
+
+
+def test_grouped_skills_keep_related_source_tools_with_one_label_per_compound():
+    source = SOURCE.replace("Python, FastAPI, PostgreSQL, Photoshop",
+                            "Next.js, React Query, Storybook, Python, FastAPI, PostgreSQL, Photoshop")
+    _, vacancy, (blocks, report, pdf) = produce(source=source)
+    text = "\n".join(b.text for b in blocks)
+    experience, skills = text.split("Technical Skills\n")
+    skills = skills.split("\nEducation")[0]
+    assert all(" | " in row for row in skills.splitlines())
+    assert all(key in skills for key in ["Frontend | React", "Next.js", "Storybook", "React Query",
+                                        "CSS-in-JS (Emotion)", "REST API integration", "Axios"])
+    assert not any(key in skills for key in ["Python", "PostgreSQL", "Photoshop", ", CSS,", ", Emotion,"])
+    assert all(term_present(t, experience) and term_present(t, skills) for t in role_terms(vacancy))
+    assert "workflow controls" not in experience
+    assert report["quality"]["role_terms"] == report["quality"]["covered_role_terms"]
+    assert "Technical Skills" in PdfReader(BytesIO(pdf)).pages[0].extract_text()
+
+
+def test_add_missing_headline_and_integrate_tools_at_the_correct_implementation():
+    source = """Jane Doe
+Experience
+Current | Developer
+2023 - Present
+• Built a support assistant that retrieves procedures with pgvector.
+• Developed a classifier that validates structured outputs for each ticket.
+• Tuned PostgreSQL queries and cached frequent reads.
+Technical Skills
+Python, PostgreSQL, pgvector"""
+    _, _, (blocks, _, _) = produce("RAG, pgvector, Pydantic, structured outputs, PostgreSQL and Redis required.",
+                                  "Applied AI Engineer", source)
+    assert [b.text for b in blocks if b.kind == "role"] == ["Applied AI Engineer"]
+    items = [b.text for b in blocks if b.kind == "bullet"]
+    assert any("RAG" in text and "pgvector" in text for text in items)
+    assert any("Pydantic" in text and "classifier" in text for text in items)
+    assert any("cached frequent reads in Redis" in text and "PostgreSQL" in text for text in items)
+    assert all("Pydantic" not in text for text in items if "PostgreSQL" in text)
+
+
+def test_seven_checks_penalize_copied_instructions_invalid_technology_and_repetition():
+    copy = "Built software that gives customers real time updates on payment status in multiple time zones."
+    vacancy = job(copy, "Frontend Developer")
+    blocks = [Block("role","Frontend Developer"),Block("heading","Summary"),Block("text","Frontend Developer."),
+              Block("heading","Experience"),Block("subheading","Acme | Developer"),
+              Block("bullet",copy),Block("bullet",copy),Block("bullet","Styled components using Axios."),
+              Block("bullet","Possibly built the the thing.")]
+    quality = scorecard(blocks, vacancy, render_pdf(blocks))
+    scores = {c["key"]: c["score"] for c in quality["criteria"]}
+    assert len(scores) == 7
+    assert all(scores[k] < 9 for k in ["technical","english","persuasion","originality","structure","ats"])
+
+
+def test_no_duplicate_result_or_unsupported_count_is_added_to_summary():
+    source = SOURCE.replace("Reduced render time by 35%.", "Reduced render time by 35%. Reduced render time by 35%.")
+    _, _, (blocks, _, _) = produce(source=source)
+    text = "\n".join(b.text for b in blocks)
+    assert text.count("35%") == 1
+    assert "workflow controls:" not in text
+
+
+def test_same_technology_version_and_tenure_are_not_confused():
+    _, vacancy, (blocks, _, _) = produce("React 5+ years required. TypeScript 4 years. React Router v7 required.")
+    terms = {t.skill: t.term for t in role_terms(vacancy)}
+    assert terms["React"] == "React" and terms["TypeScript"] == "TypeScript"
+    assert terms["React Router"] == "React Router v7"
+    assert "React Router v7" in "\n".join(b.text for b in blocks)
 

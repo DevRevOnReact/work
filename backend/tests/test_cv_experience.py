@@ -164,3 +164,25 @@ def test_model_timeout_does_not_queue_second_inference(monkeypatch):
     edits,note=cv_experience.suggest_experience(profile(),job("React dashboard API requests required."))
     assert not edits and note and len(calls)==1
 
+
+def test_model_only_rewrites_details_that_survive_vacancy_selection():
+    p = Profile(resume_text="Jane\nExperience\nAcme | Developer\n2023 - Present\n"
+                "• Built React forms with TypeScript.\n• Maintained office spreadsheets.\nSkills\nReact")
+    vacancy = job("React and TypeScript forms required.", "Frontend Developer")
+    facts = selected_facts(p, vacancy)
+    assert len(facts) == 1 and "React" in facts[0].text
+
+
+@pytest.mark.parametrize("tail", [
+    " Reduced costs by 75%.",
+    " Styled components using Axios.",
+    " You will maintain React components.",
+    " Built payment interfaces supporting international customers across multiple languages and time zones.",
+])
+def test_owner_skills_do_not_authorize_job_quotes_invalid_implementations_or_new_metrics(tail):
+    p = profile()
+    vacancy = job("React and Axios required." + tail)
+    edit = edit_for(p, experience_facts(p)[0].text + tail)
+    with pytest.raises(ValueError):
+        validate_edits([edit], p, vacancy, declared={"React","Axios"})
+
