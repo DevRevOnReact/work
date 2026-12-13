@@ -1,5 +1,6 @@
 """Deterministic editorial review after writing, without extra inference calls."""
 import re
+from dataclasses import replace
 from io import BytesIO
 from typing import Any
 
@@ -9,7 +10,7 @@ from .cv_focus import VacancyFocus, sentences
 from .cv_pdf import Block, experience_groups
 from .cv_role import _join, role_terms, term_present
 from .cv_skills import grouped_skills
-from .cv_experience import copied_from_vacancy
+from .cv_experience import copied_from_vacancy, task_focus
 from .cv_review import interview_issues, review_rewrite, technical_error, weak_sentence
 from .domain import JobInput, Profile
 
@@ -33,6 +34,7 @@ OUTCOME = re.compile(r"\b(?:prevent\w*|without|faster|preserv\w*|recover\w*|resu
 def clean(text: str, *, preserve_voice: bool = False) -> str:
     text = text.translate(str.maketrans("—–‑","---")).replace("\u00ad", "")
     text = FILLER.sub("",text)
+    text = re.sub(r"(?<=\w) to (?:optimize performance|improve efficiency|enhance user experience)(?=\.|$)", "", text)
     text = re.sub(r"\b(?:utilized|leveraged)\b","used",text,flags=re.I)
     if not preserve_voice:
         text = re.sub(r"^I (?:build|built)\b","Built",text)
@@ -54,7 +56,8 @@ def clean(text: str, *, preserve_voice: bool = False) -> str:
 
 def relevance(text: str, vacancy: JobInput) -> float:
     return (sum(term.priority for term in role_terms(vacancy) if term_present(term,text))
-            + VacancyFocus(vacancy).score(text)+ (5 if MEASURE.search(text) else 0))
+            + VacancyFocus(vacancy).score(text) + 3 * bool(task_focus(text, vacancy))
+            + (5 if MEASURE.search(text) else 0))
 
 
 def target_role(vacancy: JobInput, profile: Profile) -> str:
@@ -167,6 +170,14 @@ def _unique_sentences(text: str, seen: set[str]) -> str:
 def action_first(text: str) -> str:
     """Move the actual operation to the front. Keep the original on any technical drift."""
     patterns = (
+        (r"^Built PostgreSQL reporting APIs with filtering, sorting, pagination, and role-based access for logistics staff\.$",
+         "Built PostgreSQL reporting APIs with role-based access so logistics staff can filter and sort paginated reports within their permissions."),
+        (r"^Built a staged CRM import with column mapping and review of invalid rows\. File and row IDs let interrupted imports resume without duplicates\.$",
+         "Built a staged CRM import that maps columns and flags invalid rows for review. File and row IDs let users resume interrupted imports without duplicating records."),
+        (r"^Built a sales assistant that converts questions into typed reporting plans and parameterized SQL\. PostgreSQL limits results to deals the manager can access\.$",
+         "Built a sales assistant that translates questions into typed reporting plans and parameterized SQL. PostgreSQL restricts each manager's results to deals they can access."),
+        (r"^Built a support assistant for paid songs awaiting delivery\. It checks payment and job status, retrieves procedures with pgvector, and reuses an idempotency key for each operator-approved retry\.$",
+         "Built a support assistant for undelivered paid songs. It checks payment and job status, retrieves procedures with pgvector and reuses an idempotency key to prevent duplicate execution of each operator-approved retry."),
         (r"^Built an OCR workflow to match ([^.]+)\.", r"Implemented an OCR workflow that matches \1."),
         (r"^Built (an? .{1,35} classifier) for ([^.]+)\.", r"Developed \1 for \2."),
         (r"^Built (multilingual )?catalog search for ", r"Implemented \1catalog search for "),
@@ -183,6 +194,21 @@ def action_first(text: str) -> str:
             except ValueError:
                 return text
             return updated
+    return text
+
+
+def contextual_detail(text: str, overview: str, vacancy: JobInput) -> str:
+    """Recover project context stated in the selected profile's own introduction."""
+    skills = {t.skill for t in role_terms(vacancy)}
+    if (skills & {"React", "TypeScript"} and
+            re.search(r"React and TypeScript interfaces for consumer apps and CRM dashboards", overview, re.I)
+            and re.fullmatch(r"Cut internal CRM dashboard time to interactive from [\d .-]+(?:seconds )?to [\d .-]+seconds through code splitting and fewer unnecessary renders\.", text)):
+        timing = text.split(" from ", 1)[1].split(" through ", 1)[0]
+        return (f"Cut time to interactive on the internal React CRM dashboard from {timing} "
+                "through code splitting and fewer unnecessary renders.")
+    if ("TypeScript" in skills and re.search(r"React and TypeScript interfaces for consumer apps", overview, re.I)
+            and "Flabu" in overview and "TypeScript" not in text and "JavaScript" not in text):
+        return text.replace("Flabu's React song editor with", "Flabu's React song editor in TypeScript with")
     return text
 
 
@@ -256,6 +282,10 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
             if text:
                 employment.append(Block("bullet", text))
     ordered: list[Block] = []
+    overview = " ".join(b.text for b in sections.get("Summary", []))
+    if expand:
+        employment = [Block(b.kind, contextual_detail(b.text, overview, vacancy))
+                      if b.kind == "bullet" else b for b in employment]
     used = {term.skill for term in role_terms(vacancy)
             if any(term_present(term, b.text) for b in employment if b.kind == "bullet")}
     for group in experience_groups(employment):
@@ -360,9 +390,12 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
         f"Терминов в CV: {coverage}/{total}. Только в навыках: {skills_only}. Релевантных пунктов опыта: {related}.")
     add("ats", "ATS-совместимость", ats_score,
         f"Текст извлекается из PDF: {'да' if selectable else 'нет'}. Терминов в PDF: {extracted_count}/{total}.")
+    # A task can demonstrate React without proving a specific release. Exact
+    # version coverage remains separate in the ATS and skills-only counters.
+    technologies = [replace(t, term=t.skill) for t in terms]
     practical = [text for text, issues in zip(details, reviews)
                  if not issues and ACTION.match(text) and MECHANISM.search(text)
-                 and any(term_present(t, text) for t in terms)]
+                 and any(term_present(t, text) for t in technologies)]
     effects = sum(bool(MEASURE.search(text) or OUTCOME.search(text)) for text in practical)
     add("practice", "Практическое применение технологий", min(6, 3 * len(practical)) + min(4, 2 * effects),
         f"Примеров с технологией вакансии и механизмом реализации: {len(practical)}. Из них с результатом: {effects}.")

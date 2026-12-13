@@ -1,5 +1,21 @@
 {
-  "version": "resume-research-technical-review-v1",
+  "version": "resume-research-task-review-v2",
+  "cases": [
+    {"url":"https://mrericsir.github.io/resume/","lesson":"Connect database changes to the workload and the constraint removed."},
+    {"url":"https://anuradhahariharan.github.io/Anu-portfolio/","lesson":"Identify the user journey and distinguish observed results from goals."},
+    {"url":"https://react.dev/reference/react/useEffect","lesson":"Describe which response can become stale and what state it must not overwrite."},
+    {"url":"https://stripe.com/blog/idempotency","lesson":"Specify which operation can be retried and how duplicates are prevented."},
+    {"url":"https://www.anthropic.com/research/building-effective-agents","lesson":"Separate retrieval, model decisions, validation and permission to act."},
+    {"url":"https://feeds.simonwillison.net/2026/Nov/3/datasette-agent/","lesson":"Explain the end-user action and the tools the assistant invokes."}
+  ],
+  "task_guides": [
+    ["React|TypeScript|front.end|state management|UI","draft|editor|late responses","Explain which user edits survive a late response and why."],
+    ["React|performance|latency|frontend|caching|optimization","dashboard|renders|stale requests|caching","Link the slow interaction to the specific rendering or network change and its measured effect."],
+    ["API|payment|reliability|retry|backend|distributed","retry|retries|payment|idempotenc","Name the failing operation and the safeguard that makes recovery safe."],
+    ["SQL|database|API|reporting|backend","queries|filtering|pagination|role-based","Describe the query workload or access boundary and who uses the result."],
+    ["LLM|AI engineer|agents?|tool calling|RAG|MCP","assistant|classifier|model output|provider callbacks","Distinguish what the model returns from what code validates or a human approves."],
+    ["import|validation|processing|pipeline|OCR|structured outputs","import|invalid rows|scanned|validation","Show what happens to invalid input or an interrupted run."]
+  ],
   "selection_method": "Primary university career guidance and public software-engineering examples; no claim of verified hiring outcomes or universal best resumes.",
   "sources": [
     {"id":"harvard","url":"https://careerservices.fas.harvard.edu/resources/create-a-strong-resume/","kind":"university_guide","principles":["Specific action and factual results","Concise reverse chronology","Tailor skills to the target position"]},

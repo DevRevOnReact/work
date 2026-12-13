@@ -93,6 +93,13 @@ def direction_for(profile: Profile) -> str:
     return value if value in LIBRARY["directions"] else "fullstack"
 
 
+def task_focus(text: str, vacancy: JobInput) -> list[str]:
+    """Only pass curated questions shared by this task and the target role."""
+    role = vacancy.title + " " + vacancy.description
+    return [question for target, evidence, question in LIBRARY["task_guides"]
+            if re.search(target, role, re.I) and re.search(evidence, text, re.I)][:2]
+
+
 def selected_facts(profile: Profile, vacancy: JobInput) -> list[ExperienceFact]:
     focus = VacancyFocus(vacancy)
     # Only rewrite bullets retained by the PDF selection. A second sentence outside
@@ -105,7 +112,8 @@ def selected_facts(profile: Profile, vacancy: JobInput) -> list[ExperienceFact]:
         indices = focus.select([item.text for item in group], 4 if i == 0 else 2,
                                2000 if i == 0 else 1200, fallback=True)
         facts.extend(group[j] for j in indices)
-    ranked = sorted(enumerate(facts), key=lambda pair: (-focus.score(pair[1].text), pair[0]))
+    ranked = sorted(enumerate(facts), key=lambda pair: (
+        -focus.score(pair[1].text) - 3 * bool(task_focus(pair[1].text, vacancy)), pair[0]))
     selected: list[ExperienceFact] = []
     for _, fact in ranked:
         if fact.employer not in {f.employer for f in selected} and focus.score(fact.text) > 0:
@@ -215,6 +223,9 @@ def suggest_experience(profile: Profile, vacancy: JobInput) -> tuple[list[Experi
         "Review each bullet as a senior technical interviewer. What changed, how did it work, what improved? "
         "Retain implementation ownership. Building a classifier is different from classifying tickets. "
         "If a rewrite weakens the source, return its original wording. "
+        "Use task_focus only when answered by this source fact. Lead with the specific change. "
+        "Recruiter: identify the product. Engineer: retain the mechanism. CTO: show the operational consequence. "
+        "Never turn a goal into an observed result. Avoid empty endings like 'to optimize performance'. "
         "Describe what changed for the user or system. Retain exact results and units, never add numbers, feature counts, scale or leadership. "
         "Write as a senior engineer for a hiring manager. Use one or two short sentences per achievement, up to 42 words. "
         "Every sentence must add a distinct detail. No repeated outcomes, tool inventories, job-description quotes, generic praise or long dashes. "
@@ -236,7 +247,8 @@ def suggest_experience(profile: Profile, vacancy: JobInput) -> tuple[list[Experi
             "messages":[{"role":"system","content":system},{"role":"user","content":json.dumps({
                 "direction":direction,"writing_focus":guide["focus"],"fictional_style_example_only":guide["example"],
                 "vacancy":{"title":vacancy.title},
-                "source_facts":[{**f.__dict__,"output_key":key,"relevant_tools":relevant_tools(f.text,vacancy)}
+                "source_facts":[{**f.__dict__,"output_key":key,"relevant_tools":relevant_tools(f.text,vacancy),
+                                 "task_focus":task_focus(f.text,vacancy)}
                                 for key,f in pending.items()],
                 "previous_validation_errors":rejections},ensure_ascii=False)}],
             "options":{"num_ctx":4096,"num_predict":550,"num_thread":settings().cv_model_threads,"temperature":.25},"keep_alive":"10m"}
