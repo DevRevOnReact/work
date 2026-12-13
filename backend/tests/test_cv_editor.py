@@ -1,4 +1,4 @@
-"""Review the actual PDF text, seven distinct criteria and the reviewed download contract."""
+"""Review the actual PDF text, eight distinct criteria and the reviewed download contract."""
 from io import BytesIO
 
 import pytest
@@ -174,4 +174,13 @@ def test_practical_examples_preserve_boundaries_and_results():
     old = "Built React 17 forms with JavaScript."
     assert practical_detail(old, v, set()) == old
     assert practical_detail("Built React forms with validation.", v, set()) == "Built React forms in TypeScript with validation."
+
+
+def test_editor_version_guard_survives_practical_rewrite():
+    from jobpilot.cv_editor import MECHANISM, OUTCOME, practical_detail
+    source = "Built a React song editor. Draft version checks prevent late responses from overwriting newer lyrics."
+    vacancy = job("React 19 and React Hooks required.")
+    result = practical_detail(source, vacancy, set())
+    assert "React Hooks" in result and "React 19" not in result
+    assert MECHANISM.search(result) and OUTCOME.search(result)
 

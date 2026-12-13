@@ -23,7 +23,7 @@ ACTION = re.compile(r"^(?:[A-Z][a-z-]+ed|Built|Cut|Led|Ran|Wrote|Made|Taught|Gre
 
 
 MECHANISM = re.compile(r"\b(?:cach\w*|deduplicat\w*|validat\w*|retries|retry|idempotenc\w*|"
-                       r"typed|version checks|role-based|parameterized|indexed|pagination|SSR|static generation|"
+                       r"typed|version checks|track the draft version|role-based|parameterized|indexed|pagination|SSR|static generation|"
                        r"filtering|code splitting|mapping|rendering|query|retriev\w*|callbacks?)\b", re.I)
 OUTCOME = re.compile(r"\b(?:prevent\w*|without|faster|preserv\w*|recover\w*|resum\w*|protect\w*|"
                      r"avoid\w*|persist\w*|only|limits?|restrict\w*|reject\w*|investigat\w*|"
