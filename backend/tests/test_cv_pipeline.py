@@ -79,6 +79,9 @@ def test_owner_evidence_round_trip_and_explicit_link_to_pdf(db, cv_setup):
     report = client.post("/assistant/cv", json=request).json()
     assert "invoice search" in report["preview_text"]
     pipeline = report["pipeline"]
+    required = [r for r in pipeline["matrix"] if r["modality"] == "required"]
+    practice = next(r for r in report["quality"]["criteria"] if r["key"]=="practice")
+    assert practice["score"] == round(10 * sum(r["demonstrated"] for r in required)/len(required), 1)
     row = next(x for x in pipeline["matrix"] if x["requirement"] == "PostgreSQL")
     assert row["demonstrated"] and "Invoices" in row["matches"][0]["projects"]
     trace = db.get(CVCaseCache, pipeline["id"]).projects[0]
@@ -121,6 +124,20 @@ def test_research_uses_only_public_topics(monkeypatch):
     rows = cv_retrieval.research(job("React required. Fetch http://localhost/private. secretXYZ"), True)
     assert rows and set(seen) <= set(cv_retrieval.TOPICS)
     assert "secretXYZ" not in str(rows) and "localhost" not in str(rows)
+
+
+def test_confirmed_project_is_indexed_before_requirements_are_ranked(db):
+    p = profile("Developed Python APIs for billing.")
+    p.resume_text = p.resume_text.replace("Skills\n", "Selected Projects\nTicket classifier\n"
+        "Built a classifier for customer tickets. Pydantic validates its output.\nSkills\n")
+    p.project_employers = {"Ticket classifier": "Example"}
+    v = job("Requirements:\nStructured outputs required.", "AI Engineer")
+    p,trace = prepare_context(db,p,v,[],online=False)
+    blocks,_,pdf = prepare_pdf(p,v,role_plan(p,v),[])
+    final_review(trace,p,v,blocks,[],pdf)
+    assert sum("classifier" in b.text for b in blocks if b.kind == "bullet") == 1
+    assert any(row["requirement"] == "Structured outputs" and row["demonstrated"]
+               for row in trace["final_matrix"])
 
 
 def test_research_fails_closed_on_offline_network(monkeypatch):

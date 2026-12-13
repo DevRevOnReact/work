@@ -151,10 +151,15 @@ def review_rewrite(source: str, edit: str) -> None:
             and re.match(r"^(Used|Ran|Classified|Converted|Matched|Operated)\b", edit)):
         raise ValueError("Keep ownership of the implementation, not just its use")
     if _tools(source) != _tools(edit):
-        raise ValueError("Keep the original task's technologies. Leave other tools in Technical Skills.")
+        missing, extra = _tools(source) - _tools(edit), _tools(edit) - _tools(source)
+        raise ValueError("Keep the original task's technologies. " +
+                         ("Restore " + ", ".join(sorted(missing)) + ". " if missing else "") +
+                         ("Remove " + ", ".join(sorted(extra)) + "." if extra else ""))
     old, new = _mechanisms(source), _mechanisms(edit)
     if old != new:
-        raise ValueError("Keep the original engineering mechanisms: " + ", ".join(sorted(old)))
+        raise ValueError("Keep the original engineering mechanisms. " +
+                         ("Restore " + ", ".join(sorted(old-new)) + ". " if old-new else "") +
+                         ("Remove " + ", ".join(sorted(new-old)) + "." if new-old else ""))
     original_bindings = _bindings(source)
     for mechanism, tools in _bindings(edit).items():
         if mechanism in original_bindings and not tools <= original_bindings[mechanism]:

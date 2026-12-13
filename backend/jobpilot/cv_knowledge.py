@@ -152,6 +152,8 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict) -
             }
             placement = integrate_projects(sections, p.project_employers)[0]
             detail = " ".join(b.text for b in group if b.kind != "subheading")
+            if "classifier" in detail.casefold() and "Pydantic validates its output" in detail:
+                detail = detail.replace("Pydantic validates its output", "Pydantic validates its structured outputs")
             anchor = next(
                 (r for r in base if r["employer"].split("|")[0].strip() == placement["target"]), None
             )

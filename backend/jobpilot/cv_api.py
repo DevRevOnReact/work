@@ -70,6 +70,16 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
         validate_edits(edits, profile, vacancy, declared=declared_skills(vacancy))
         blocks, selection, content = prepare_pdf(profile, vacancy, plan, [edit.model_dump() for edit in edits])
         final_review(trace, profile, vacancy, blocks, edits, content)
+        required = [r for r in trace["final_matrix"] if r["modality"] == "required"]
+        if required:
+            demonstrated = sum(bool(r["demonstrated"]) for r in required)
+            quality = selection["quality"]
+            quality["demonstrated_required"] = demonstrated
+            practice = next(r for r in quality["criteria"] if r["key"] == "practice")
+            practice["score"] = round(10 * demonstrated / len(required), 1)
+            practice["details"] = (f"Реализация в Experience с привязкой к источнику: "
+                                   f"{demonstrated}/{len(required)} обязательных технологий.")
+            quality["minimum"] = min(r["score"] for r in quality["criteria"])
         trace.update(selection=selection, cache_hit=cache_hit, generation_note=concept_note)
         run_id = save_trace(db, trace) if generate_concept else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
@@ -82,7 +92,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "quality":selection["quality"],
             "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
                         "review":trace["review"], "retrieved":len(trace["retrieved"]),
-                        "validation":trace["validation"]},
+                        "validation":trace["validation"], "generation_note":concept_note},
             "case_cache_hit": cache_hit,
             "project_concept": None, "concept_note": "",
             "preview_text": "\n".join(block.text for block in blocks)}, content

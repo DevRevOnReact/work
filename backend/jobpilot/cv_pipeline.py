@@ -22,7 +22,7 @@ from .domain import JobInput, Profile
 from .models import Candidate, CVCaseCache, Resume, now
 from .task_rules import task_set
 
-VERSION = "evidence-map-1"
+VERSION = "evidence-map-2"
 
 
 def requirements(job: JobInput) -> dict:
@@ -68,13 +68,6 @@ def prepare_context(
     narrative = " ".join(text.split())
     if "React and TypeScript interfaces for consumer apps and CRM dashboards" in narrative:
         text = text.replace("Flabu's React song editor with", "Flabu's React song editor in TypeScript with")
-    for entry in added:
-        if entry.get("origin") == "confirmed_project" and "classifier" in entry["text"]:
-            original = entry["text"]
-            entry["text"] = original.replace(
-                "Pydantic validates its output", "Pydantic validates its structured outputs"
-            )
-            text = text.replace("• " + original, "• " + entry["text"])
     enriched = enriched.model_copy(update={"resume_text": text})
     facts = records(enriched)
     for fact in facts:
