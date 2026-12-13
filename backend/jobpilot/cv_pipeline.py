@@ -22,7 +22,7 @@ from .domain import JobInput, Profile
 from .models import Candidate, CVCaseCache, Resume, now
 from .task_rules import task_set
 
-VERSION = "evidence-map-2"
+VERSION = "evidence-map-3"
 
 
 def requirements(job: JobInput) -> dict:
@@ -61,7 +61,8 @@ def prepare_context(
         for r, _ in contexts
         if saved.get(r.id, {}).get("sha256") == r.sha256 and r.id in saved
     }
-    enriched, added = retrieve(p, job, [other for _, other in contexts], cards)
+    diagnostics: dict = {}
+    enriched, added = retrieve(p, job, [other for _, other in contexts], cards, diagnostics=diagnostics)
     # Explicit restatements of information in this profile. Do not infer a
     # programming language, client library or deployment from the job listing.
     text = enriched.resume_text
@@ -71,6 +72,7 @@ def prepare_context(
     enriched = enriched.model_copy(update={"resume_text": text})
     facts = records(enriched)
     for fact in facts:
+        fact["semantic"] = enriched.evidence.get("cv_scores",{}).get(fact["text"],0.)
         origin = next(
             (s for s in added if s["text"] == fact["text"] and s["employer"] == fact["employer"]), None
         )
@@ -91,7 +93,7 @@ def prepare_context(
         )
     # Only curated technical questions may influence generation, never web prose.
     evidence = {
-        **p.evidence,
+        **enriched.evidence,
         "cv_pipeline": VERSION,
         "cv_mapping": mapping,
         "cv_context": {
@@ -111,6 +113,7 @@ def prepare_context(
     }
     trace = {
         "version": VERSION,
+        "retrieval": diagnostics,
         "requirements": req,
         "research": guides,
         "references": LIBRARY["cases"],
@@ -128,6 +131,13 @@ def implementation(text: str) -> set[str]:
         ("time-bounded prediction features", r"trained .+model.+(?:known|available) at prediction time"),
         ("component documentation", r"documented .+ in Storybook"),
         ("typed contracts", r"typed (?:request contracts|reporting plans)"),
+        ("observability", r"request tracing|HTTP metrics|client.side logging"),
+        ("deferred loading", r"lazy loading|lazy.loaded"),
+        ("API integration", r"integrat\w* .{0,60}(?:REST APIs?|LLM APIs?)|REST API integration"),
+        ("asynchronous processing", r"asynchronous .+ (?:progress|failure)"),
+        ("service contracts", r"REST APIs? .{0,50}(?:SQLAlchemy|Flask|PostgreSQL)"),
+        ("containerized development", r"Docker.based (?:development|deployments)"),
+        ("localization", r"multilingual|internationali[zs]ation"),
     ):
         if re.search(pattern, text, re.IGNORECASE):
             found.add(label)

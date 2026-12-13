@@ -52,11 +52,12 @@ class VacancyFocus:
                 + (6 if self.experience_required and re.search(r"\d[\d.+ ]*\s*(?:years?|лет|года?)", text, re.I) else 0)
                 + min(8, len(self.words & (set(tokens(text)) - NOISE))) * .25)
 
-    def select_experience(self, texts: list[str], limit: int, budget: int) -> list[int]:
+    def select_experience(self, texts: list[str], limit: int, budget: int,
+                          semantic: dict[str,float] | None = None) -> list[int]:
         """Favor complementary evidence within one employer, keeping stable ties."""
-        if not self.required:
+        if not self.required and not semantic:
             return self.select(texts, limit, budget, fallback=True)
-        scores = [self.score(text) for text in texts]
+        scores = [self.score(text) + 10 * max(0., (semantic or {}).get(text,0.)-.22) for text in texts]
         matches = [{t.skill for t in self.required if term_present(t, text)} for text in texts]
         remaining = set(range(len(texts)))
         covered: set[str] = set()

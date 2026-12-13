@@ -111,7 +111,7 @@ def selected_facts(profile: Profile, vacancy: JobInput) -> list[ExperienceFact]:
     facts: list[ExperienceFact] = []
     for i, group in enumerate(groups.values()):
         indices = focus.select_experience([item.text for item in group], 4 if i == 0 else 2,
-                                          2000 if i == 0 else 1200)
+                                          2000 if i == 0 else 1200, profile.evidence.get("cv_scores"))
         facts.extend(group[j] for j in indices)
     ranked = sorted(enumerate(facts), key=lambda pair: (
         -focus.score(pair[1].text) - 3 * bool(task_focus(pair[1].text, vacancy)), pair[0]))
@@ -125,7 +125,7 @@ def selected_facts(profile: Profile, vacancy: JobInput) -> list[ExperienceFact]:
                 i, f = pair
                 tools = {r["requirement"] for r in profile.evidence["cv_mapping"] if f.id in r["sources"]}
                 return (8 * len(tools - covered) + 5 * (f.id in retrieved)
-                        + focus.score(f.text) - i * .001)
+                        + focus.score(f.text) + 10 * profile.evidence.get("cv_scores",{}).get(f.text,0.) - i * .001)
             pair = max(ranked, key=priority)
             ranked.remove(pair)
             f = pair[1]

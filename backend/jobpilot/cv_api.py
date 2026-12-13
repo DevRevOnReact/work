@@ -91,6 +91,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
             "quality":selection["quality"],
             "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
+                        "retrieval":trace["retrieval"],
                         "review":trace["review"], "retrieved":len(trace["retrieved"]),
                         "validation":trace["validation"], "generation_note":concept_note},
             "case_cache_hit": cache_hit,

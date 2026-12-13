@@ -26,6 +26,7 @@ class EvidenceCard(BaseModel):
     integration: str = Field(default="", max_length=120)
     problem: str = Field(default="", max_length=160)
     portfolio_url: str = Field(default="", max_length=400, pattern=r"^(?:https://[^\s]+)?$")
+    source_sha256: str = Field(default="", pattern=r"^(?:[a-f0-9]{64})?$")
 
     @model_validator(mode="after")
     def check(self) -> "EvidenceCard":
@@ -79,7 +80,8 @@ def similar_claim(a: str, b: str) -> bool:
     )
 
 
-def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict) -> tuple[Profile, list[dict]]:
+def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict,
+             *, diagnostics: dict | None = None) -> tuple[Profile, list[dict]]:
     base = records(p)
     if not base:
         return p, []
@@ -177,6 +179,8 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict) -
             index_end += 1
         if assembled == original:
             lines[index:index_end] = ["• " + full] + [""] * (index_end - index - 1)
+    from .cv_embeddings import rank
+    scores = rank(job, base + pool, diagnostics if diagnostics is not None else {})
     additions: list[tuple[int, str, dict]] = []
     for row in pool:
         text = row["text"]
@@ -190,11 +194,13 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict) -
         context = " ".join(
             row.get(k, "") for k in ("project", "architecture", "integration", "problem", "text")
         )
-        score = sum(t.priority for t in matches) + 6 * similarity(query, context)
-        if not matches and (len(concepts(query) & concepts(context)) < 2 or similarity(query, context) < 0.5):
+        semantic = scores.get(text,0.)
+        score = sum(t.priority for t in matches) + 6 * similarity(query, context) + 10 * semantic
+        if not matches and semantic < .42 and (len(concepts(query) & concepts(context)) < 2 or similarity(query, context) < 0.5):
             continue
         row.update(
             rank=score,
+            semantic=semantic,
             tools=sorted(_tools(text)),
             mechanisms=sorted(_mechanisms(text)),
             concepts=sorted(concepts(text)),
@@ -219,7 +225,11 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict) -
         if not re.match(r"^\s*[•▪◦*\-]\s+", lines[pos]):
             lines[pos] = "• " + lines[pos].strip()
         lines.insert(pos, "• " + text)
+    enriched = p.model_copy(update={"resume_text": "\n".join(lines)}) if selected or replacements else p
+    if scores:
+        active = {f.text:scores[f.text] for f in experience_facts(enriched) if f.text in scores}
+        enriched = enriched.model_copy(update={"evidence":{**p.evidence,"cv_scores":active}})
     return (
-        p.model_copy(update={"resume_text": "\n".join(lines)}) if selected or replacements else p,
+        enriched,
         [x[2] for x in selected] + [x[1] for x in replacements.values()],
     )

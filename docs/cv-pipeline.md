@@ -4,7 +4,7 @@ The API uses the selected resume as the employment timeline. Generation does not
 
 1. Extract ranked role terms, requirement sources, ownership, architecture and domain into JSON. Only an explicit requirement contributes to the required denominator.
 2. Match technical topics to curated engineering questions, reference pages and public code repositories. At most three topic lookups and two public writing examples run in parallel with a daily process cache. Set CV_PUBLIC_RESEARCH=false to use only bundled guidance. No listing URLs, resume content or credentials are used for these lookups. GitHub results are pointers for research. External text cannot become an achievement or a prompt instruction.
-3. Index verified uploads and owner cards in memory. Binary topic vectors and cosine similarity provide local semantic matching within the supported engineering topics. Exact term matches and priority determine retrieval rank. This is a small controlled vocabulary, without a separate embedding model. Uploaded variants must match name, available email, employer and job header, and employment period. Explicit project associations take precedence. Inspect the source before sending a CV.
+3. Index verified uploads and owner cards in memory. Exact term priority, topic overlap and local MiniLM similarity contribute to ranking. Uploaded variants must match name, available email, employer and job header, and employment period. Explicit project associations take precedence. Inspect the source before sending a CV.
 4. Map requirements to source IDs. Select complementary tasks for each employer and up to four writing targets. Additional examples can enter the document even without an LLM rewrite.
 5. Send compact JSON to Qwen with one style example, task-specific questions and source records. Keep approved edits through one correction round within a shared 115 second inference budget. Unusable drafts fall back to the selected source evidence.
 6. Build the title, summary, chronological work history and grouped skills programmatically. The user's standing skill declaration applies to Technical Skills. A skills-only mention does not demonstrate experience.
@@ -29,6 +29,14 @@ Use the authenticated GET /resumes/{resume_id}/experience endpoint. Copy its ver
 ```
 
 Portfolio URLs are references, never arbitrary fetch targets. Put source facts in implementation and result. The account owner's project and architecture notes guide ranking and writing. No other employer can use that anchor.
+
+Optional source_sha256 identifies the document behind a card. It is provenance metadata and does not replace the resume hash and anchor checks.
+
+## Local embedding search
+
+The VPS compose file enables CV_LOCAL_EMBEDDINGS. The cv-embed container uses its own model volume and a private network with no published ports. Provision jobpilot-vps_cv-embeddings once using the pinned Ollama image and pull all-minilm:22m into it before starting cv-embed. The regular deployment only replaces the app, so start cv-embed separately on first install. The embedded search needs no API key.
+
+Each request ranks at most 200 evidence records against the role and up to six job-description excerpts. The weighted score is 25% title and required terms plus 75% best query cosine. An additional card without a literal match can enter the shortlist at 0.42 cosine or by topic overlap. A match never proves a technology by itself. Employer and date filters precede vectorization. The in-process LRU stores at most 1024 content digests and normalized 384-dimensional vectors. Missing models, invalid vectors, lock contention and transport errors leave the topic and term ranking available. Check pipeline.retrieval.mode for hybrid or topics and pipeline.retrieval.fallback for the failure category.
 
 ## Diagnostics and evaluation
 

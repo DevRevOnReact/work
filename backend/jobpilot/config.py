@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     assistant_model_url: str = ""
     cv_model_threads: int = Field(default=4, ge=1, le=32)
     cv_public_research: bool = True
+    cv_local_embeddings: bool = False
     cv_model_name: str = Field(default="", max_length=120, pattern=r"^[\w./:-]*$")
     assistant_model_name: str = Field(default="gemma3:4b", min_length=1, max_length=120, pattern=r"^[\w./:-]+$")
     assistant_media_url: str = ""

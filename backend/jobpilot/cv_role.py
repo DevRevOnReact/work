@@ -7,7 +7,7 @@ from typing import Any
 from .domain import SKILL_ALIASES, JobInput, Profile
 from .requirements import segments
 
-POLICY_VERSION = "role-skills-v9-evidence-map"
+POLICY_VERSION = "role-skills-v10-minilm"
 # CV vocabulary is intentionally separate from retrieval and match scoring.
 VOCABULARY = {**SKILL_ALIASES,
     "Stripe": ("stripe",),

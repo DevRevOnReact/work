@@ -109,7 +109,7 @@ def focused_sections(sections: dict[str, list[str]], job: JobInput, plan: dict[s
         headers = [b for b in group if b.kind in {"subheading", "meta"}]
         details = [b for b in group if b.kind not in {"subheading", "meta"}]
         indices = focus.select_experience([b.text for b in details], 4 if i == 0 else 2,
-                                          2000 if i == 0 else 1200)
+                                          2000 if i == 0 else 1200, plan.get("cv_scores"))
         experience.extend(headers)
         experience.extend(record("Experience", headers[0].text if headers else "", details, indices))
     output["Experience"] = experience
@@ -217,7 +217,7 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
                profile.linkedin, profile.github, profile.portfolio) if value and value.casefold() not in profile.resume_text.casefold()]
     if contact:
         blocks.append(Block("contact", " | ".join(contact)))
-    focused, report = focused_sections(sections, job, plan)
+    focused, report = focused_sections(sections, job, {**plan,"cv_scores":profile.evidence.get("cv_scores")})
     promoted = profile.evidence.get("cv_projects", [])
     if promoted:
         focused["Selected Projects"] = [b for g in experience_groups(focused["Selected Projects"])
