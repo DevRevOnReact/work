@@ -139,6 +139,11 @@ def test_review_rejects_fabrication_wrong_mechanisms_and_duplicates(bad):
 
 
 def test_review_prevents_anachronism_and_editorial_leaks():
+    assert (
+        synth.clean_draft("Built **React**’s useMemo hook to cache results.")
+        == "Applied React's useMemo hook to cache results."
+    )
+    assert synth.technical_error("Built Docker health checks to restart failed containers.")
     assert synth.unsupported_promise(
         "Configured Redis Streams consumer groups, ensuring no past messages are replayed or lost."
     )
@@ -175,6 +180,28 @@ def test_research_reuse_across_vacancies_and_private_mapping():
     assert a == other[0] and b != other[1]
     other = synth.keys({**ctx, "sha": "b"}, t)
     assert other[:2] == [a, b] and c != other[2] and d != other[3]
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_only_ideas_use_specialist_and_local_fallback(pipeline, monkeypatch, failure):
+    client, req, _, calls, _ = pipeline
+    original = httpx.post
+    models = []
+
+    def post(url, json, timeout):
+        models.append(json["model"])
+        if json["model"] == "gemma3:12b":
+            if failure:
+                raise httpx.ConnectError("not available")
+            assert "think" not in json
+            json = {**json, "model": "qwen3.5:9b", "think": False}
+        return original(url, json=json, timeout=timeout)
+
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(settings(), "cv_scenario_model", "gemma3:12b")
+    assert len(finish(client, req)["proposals"]) == 3
+    assert calls == list(synth.STEPS)
+    assert models == ["qwen3.5:9b", "gemma3:12b"] + ["qwen3.5:9b"] * (3 if failure else 2)
 
 
 def test_task_in_separate_sentence_reaches_scenarios(monkeypatch):

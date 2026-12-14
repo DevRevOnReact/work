@@ -17,6 +17,7 @@ from .assistant_model import model_options
 from .config import settings
 from .cv_cache import cached
 from .cv_experience import direction_for
+from .cv_focus import sentences
 from .cv_knowledge import EvidenceCard, records, similar_claim
 from .cv_pipeline import VERSION, implementation
 from .cv_retrieval import similarity
@@ -107,7 +108,7 @@ def load_context(db: Session, body: SynthesisRequest) -> tuple[dict, RoleTerm]:
     return ctx, RoleTerm(**term)
 
 
-def infer(step: str, instructions: str, payload: dict, fields: dict) -> dict:
+def infer(step: str, instructions: str, payload: dict, fields: dict, *, model: str = "") -> dict:
     cfg = settings()
     if not cfg.assistant_model_url:
         raise ValueError("Model unavailable")
@@ -118,9 +119,9 @@ def infer(step: str, instructions: str, payload: dict, fields: dict) -> dict:
     )
     response = httpx.post(
         cfg.assistant_model_url.rstrip("/") + "/api/chat",
-        timeout=httpx.Timeout(90, connect=5),
+        timeout=httpx.Timeout(52 if model else 55 if step == "scenarios" else 90, connect=5),
         json={
-            **model_options(cfg.cv_model_name or cfg.assistant_model_name),
+            **model_options(model or cfg.cv_model_name or cfg.assistant_model_name),
             "stream": False,
             "format": schema,
             "keep_alive": "10m",
@@ -129,7 +130,7 @@ def infer(step: str, instructions: str, payload: dict, fields: dict) -> dict:
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
             ],
             "options": {
-                "num_ctx": 4096,
+                "num_ctx": 2048 if model and step == "scenarios" else 4096,
                 "num_predict": 640,
                 "num_thread": cfg.cv_model_threads,
                 "temperature": 0.55 if step == "scenarios" else 0.15,
@@ -191,6 +192,8 @@ def study(term: RoleTerm) -> dict:
 
 
 def clean_draft(text: str) -> str:
+    text = text.replace("**", "").replace("`", "").replace("’", "'")
+    text = re.sub(r"^Built React's (use[A-Z]\w*) hook\b", r"Applied React's \1 hook", text)
     text = re.split(
         r"\s+(?:target|project|employer|source|scenario|note|result)\s*:", text, flags=re.IGNORECASE
     )[0]
@@ -246,6 +249,17 @@ def relevant_tasks(term: RoleTerm, req: dict) -> list[str]:
 
 
 def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
+    cfg = settings()
+    if cfg.cv_scenario_model and cfg.cv_scenario_model != (cfg.cv_model_name or cfg.assistant_model_name):
+        try:
+            return _scenarios(term, req, research, cfg.cv_scenario_model)
+        except (ValueError, TypeError, KeyError, AttributeError, httpx.HTTPError):
+            # Preserve the existing local path if the specialist is unavailable or fails review.
+            pass
+    return _scenarios(term, req, research, "")
+
+
+def _scenarios(term: RoleTerm, req: dict, research: dict, model: str) -> dict:
     options = infer(
         "scenarios",
         "Design three distinct hypothetical commercial implementations, one per field. Each must name the "
@@ -253,7 +267,7 @@ def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
         "Use the exact technology spelling in every field. Start each with Built, Configured or Implemented. "
         "Use natural articles. Avoid claims about infrastructure beyond the named mechanism. "
         "Solve the actual vacancy tasks first, even when they appear outside the requirement. "
-        "Research is background only. No subjects like Teams. No unrequested microservices. Use 15-25 words.",
+        "Research is background only. Plain text without Markdown. No unrequested microservices. Use 15-25 words.",
         {
             "technology": term.term,
             "problem": term.requirement[:350],
@@ -266,6 +280,7 @@ def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
             "related": req["ats"][:10],
         },
         {k: TEXT for k in ("a", "b", "c")},
+        **({"model": model} if model else {}),
     )
     # Ensure a specific known failure mode wins over generic documentation examples.
     if (
@@ -286,6 +301,7 @@ def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
                 candidate
                 for candidate in choices
                 if term_present(term, candidate)
+                and len(sentences(candidate)) <= 2
                 and not interview_issues(candidate)
                 and not unsupported_promise(candidate)
                 and not any(similar_claim(candidate, s) for s in seen)
@@ -412,7 +428,7 @@ def writing(ctx: dict, term: RoleTerm, options: dict, matches: dict) -> dict:
 def keys(ctx: dict, term: RoleTerm) -> list[str]:
     cfg = settings()
     study_id = digest(SYNTH, cfg.cv_model_name or cfg.assistant_model_name, cfg.cv_public_research, term.term)
-    ideas_id = digest(study_id, ctx["requirements"], term.requirement)
+    ideas_id = digest(study_id, ctx["requirements"], term.requirement, cfg.cv_scenario_model)
     match_id = digest(ideas_id, ctx)
     return [study_id, ideas_id, match_id, digest(match_id, "writing")]
 
