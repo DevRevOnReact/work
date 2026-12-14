@@ -32,6 +32,21 @@ STREAM = "Parsed OpenAI streaming deltas into complete tool calls and validated 
 EVAL = "Shipped a production LLM assistant that dispatched tool calls and evaluated tool selections against labelled examples."
 
 
+def test_instant_scenarios_are_review_only(db):
+    from jobpilot.cv_alternatives import instant
+
+    original = profile("Connected the editor to generation jobs with progress updates, provider callbacks, and retries.\n• Built an LLM-assisted CRM import with review of ambiguous column mappings and invalid rows.")
+    p, trace = prepare_context(db, original, VACANCY, [], online=False)
+    blocks, _, content = prepare_pdf(p, VACANCY, role_plan(p, VACANCY), [])
+    final_review(trace, p, VACANCY, blocks, [], content)
+    ctx = context(original, Resume(id="test", sha256="test"), trace, [])
+    proposals = instant(ctx)
+    assert {label for item in proposals for label in item["covers"]} == {r["label"] for r in plan(VACANCY)}
+    assert all(item["match"] and item["text"] not in p.resume_text for item in proposals)
+    assert trace["mandatory_coverage"]["covered"] == 0
+    assert instant({**ctx, "projects": []}) == []
+
+
 def test_tensorpass_mandatory_first_through_pdf(db, monkeypatch):
     from jobpilot import cv_retrieval
 

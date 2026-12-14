@@ -523,6 +523,9 @@ def confirm(db: Session, body: Approval) -> dict:
             if row and row.note == alternatives.VERSION
             else None
         )
+        if not proposal:
+            proposal = next((p for p in alternatives.instant(ctx)
+                             if p["id"] == body.proposal_id and p["skill"] == body.skill), None)
     if not proposal:
         raise HTTPException(409, "Предложение устарело. Повторите подбор.")
     rid = UUID(ctx["resume"])

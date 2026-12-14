@@ -85,12 +85,15 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
         trace.update(selection=selection, cache_hit=cache_hit, generation_note=concept_note)
         gaps = []
         anchors = []
+        instant_cases: list[dict] = []
         if generate_concept and settings().assistant_model_url:
             owner = db.get(Candidate, 1)
             saved = owner.facts.get("resumes", {}).get(resume.id, {}) if owner else {}
             cards = saved.get("experience_cards", []) if saved.get("sha256") == resume.sha256 else []
             ctx = synth.context(original, resume, trace, cards)
             if ctx["projects"] and ctx["gaps"]:
+                from .cv_alternatives import instant
+                instant_cases = instant(ctx)
                 trace["synthesis"] = ctx
                 gaps = [t["skill"] for t in ctx["gaps"]]
                 anchors = [{k:p[k] for k in ("id", "employer", "period", "text")}
@@ -107,7 +110,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
                         "mandatory_coverage":trace["mandatory_coverage"],
                         "retrieval":trace["retrieval"], "gaps": gaps, "anchors": anchors,
-                        "compare":settings().cv_compare_models,
+                        "compare":settings().cv_compare_models, "instant":instant_cases,
                         "cases":[{"employer":c["employer"],"project":c["project"],"text":c["final_text"],
                                   "sources":[s["text"] for s in c["parts"]]}
                                  for c in trace["case_plans"] if c["included"]],

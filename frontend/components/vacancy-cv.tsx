@@ -107,7 +107,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       })()}
       {report.pipeline?.id && report.pipeline.gaps?.length && report.pipeline.anchors?.length ?
         <ExperienceSynthesizer key={report.pipeline.id} id={report.pipeline.id} gaps={report.pipeline.gaps}
-          compare={report.pipeline.compare} startTime={startTime.current}
+          compare={report.pipeline.compare} startTime={startTime.current} instant={report.pipeline.instant}
           anchors={report.pipeline.anchors} request={request} disabled={busy}
           onSaved={() => void prepare(report.resume.id)}/> : null}
       {report.pipeline?.cases?.map(item => <details className="cv-quality" key={item.employer}>

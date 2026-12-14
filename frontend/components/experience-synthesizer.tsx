@@ -4,7 +4,7 @@ import {useEffect, useRef, useState} from "react";
 
 type Anchor = {id: string; period: string; employer: string; text: string};
 type Proposal = {id: string; text: string; skill?: string; model?: string; covers?: string[]; match: (Anchor & {project: string}) | null};
-export type SynthesisPlan = {id: string; gaps: string[]; anchors: Anchor[]; compare?: boolean; startTime?: number};
+export type SynthesisPlan = {id: string; gaps: string[]; anchors: Anchor[]; compare?: boolean; startTime?: number; instant?: Proposal[]};
 type Props = SynthesisPlan & {request: (suffix: string, body: unknown) => Promise<Response>;
   disabled: boolean; onSaved: () => void};
 type Result = {next: keyof typeof stages | null; proposals: Proposal[]; models?: string[];
@@ -12,8 +12,10 @@ type Result = {next: keyof typeof stages | null; proposals: Proposal[]; models?:
 const stages = {research: "Изучаю источники", scenarios: "Составляю варианты",
   mapping: "Сопоставляю с проектами", writing: "Проверяю формулировки"};
 
-export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onSaved, compare, startTime}: Props) {
-  const [results, setResults] = useState<Record<string, Result>>({});
+export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onSaved, compare, startTime, instant}: Props) {
+  const ready = "Сценарии по вашим проектам";
+  const [results, setResults] = useState<Record<string, Result>>((): Record<string, Result> => instant?.length ?
+    {[ready]: {proposals:instant, next:null, research:{brief:"",live:0,sources:[]}}} : {});
   const [skipped, setSkipped] = useState<string[]>([]);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState("");
@@ -83,9 +85,10 @@ export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onS
       <button type="button" className="button" disabled={disabled || !!results[selected]}
         onClick={()=>{setDetail(selected);setPaused(false);setError("");}}>Разобрать отдельно в Qwen</button>
     </div>}
-    {Object.entries(results).map(([name, result]) => <details key={name} open={name===group || draft?.skill === name || undefined}>
+    {Object.entries(results).map(([name, result]) => <details key={name} open={name===ready || name===group || draft?.skill === name || undefined}>
       <summary>{name} · {result.proposals.length} {result.proposals.length === 1 ? "вариант" : result.proposals.length === 0 ? "вариантов" : "варианта"}</summary>
-      {result.models ? <p className="hint">Ответили {result.models.length} из 2 моделей. {result.proposals.length > 0 && "Первый вариант лучше всего соответствует задаче и проекту по оценке JobPilot."}</p> :
+      {name===ready ? <p className="hint">Проверьте, какие технологии и механизмы вы действительно применяли. Текст можно отредактировать.</p> :
+      result.models ? <p className="hint">Ответили {result.models.length} из 2 моделей. {result.proposals.length > 0 && "Первый вариант лучше всего соответствует задаче и проекту по оценке JobPilot."}</p> :
       <details><summary>Как подбирались сценарии</summary>
         <p lang="en">{result.research.brief}</p>
         {!result.research.live && <p className="hint">Использована локальная библиотека примеров.</p>}
@@ -96,6 +99,7 @@ export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onS
       {!result.proposals.length && <p>После проверки не осталось подходящих новых пунктов.</p>}
       {result.proposals.map(item => <div key={item.id}>
         {item.model && <strong>{item.covers?.join(" · ")} · {item.model}</strong>}
+        {name===ready && item.match && <p className="hint">Исходная задача · {item.match.text}</p>}
         <p lang="en">{item.text}</p>
         <p className="hint">{item.match ? [item.match.project, item.match.employer, item.match.period].filter(Boolean).join(" · ")
           : "Нужно выбрать проект и период"}</p>
