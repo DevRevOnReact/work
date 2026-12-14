@@ -11,6 +11,9 @@ type Report = {resume: {id: string; filename: string; reason: string}; filename:
   warnings: string[]; preview_text: string; document_sha256: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
   pipeline?: Partial<SynthesisPlan> & {retrieved: number; cases?: {employer: string; project: string; text: string; sources: string[]}[];
+    mandatory_coverage?: {covered: number; total: number;
+      requirements: {label: string; scenario: string; matches: number[]}[];
+      bullets: {employer: string; bullet: string; practical: boolean; sources: string[]}[]};
     matrix: {requirement: string; modality: string; demonstrated: boolean;
     matches: {employer: string; bullet: string; sources: string[]; exact: boolean}[]}[]};
   quality?: {pages: number; words: number; minimum: number;
@@ -87,6 +90,21 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
       <p className="hint">{report.resume.reason} Навыки и формулировки опыта адаптированы под требования вакансии. Работодатели, должности и даты сохранены.</p>
+      {report.pipeline?.mandatory_coverage && (() => {
+        const audit = report.pipeline.mandatory_coverage;
+        return <details className="cv-quality">
+          <summary>Обязательные задачи в Experience · {audit.covered} из {audit.total}</summary>
+          <ul>{audit.requirements.map(row => <li key={row.label}>
+            <strong>{row.label}</strong>
+            {row.matches.length ? row.matches.map(i => <p key={i}>{audit.bullets[i].bullet}</p>)
+              : <p>Уточните проект и способ реализации. Ориентир для подтверждения — {row.scenario}</p>}
+          </li>)}</ul>
+          <details><summary>Проверка каждого пункта</summary>
+            {audit.bullets.map((b,i) => <p key={i}><strong>{!b.practical ? "Уточнить механизм" :
+              b.sources.length ? "Есть реализация и источник" : "Уточнить источник"}</strong> · {b.bullet}</p>)}
+          </details>
+        </details>;
+      })()}
       {report.pipeline?.id && report.pipeline.gaps?.length && report.pipeline.anchors?.length ?
         <ExperienceSynthesizer key={report.pipeline.id} id={report.pipeline.id} gaps={report.pipeline.gaps}
           compare={report.pipeline.compare} startTime={startTime.current}

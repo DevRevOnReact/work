@@ -119,12 +119,14 @@ def selected_facts(profile: Profile, vacancy: JobInput) -> list[ExperienceFact]:
     if profile.evidence.get("cv_pipeline"):
         # Spend generation slots on distinct requirements and additional sources.
         covered: set[str] = set()
+        satisfied: set[str] = set()
+        obligations = profile.evidence.get("cv_mandatory", {})
         retrieved = set(profile.evidence["cv_retrieved"])
         while ranked and len(selected) < 4:
             def priority(pair: tuple[int, ExperienceFact]) -> float:
                 i, f = pair
                 tools = {r["requirement"] for r in profile.evidence["cv_mapping"] if f.id in r["sources"]}
-                return (8 * len(tools - covered) + 5 * (f.id in retrieved)
+                return (1000 * len(set(obligations.get(f.id, [])) - satisfied) + 8 * len(tools - covered) + 5 * (f.id in retrieved)
                         + 18 * (f.id in profile.evidence.get("cv_cases",{}))
                         + focus.score(f.text) + 10 * profile.evidence.get("cv_scores",{}).get(f.text,0.) - i * .001)
             pair = max(ranked, key=priority)
@@ -133,6 +135,7 @@ def selected_facts(profile: Profile, vacancy: JobInput) -> list[ExperienceFact]:
             if len(f.text.split()) > 55 or (selected and priority(pair) <= 0):
                 continue
             selected.append(f)
+            satisfied.update(obligations.get(f.id, []))
             covered.update(r["requirement"] for r in profile.evidence["cv_mapping"] if f.id in r["sources"])
         return selected
     for _, fact in ranked:
@@ -172,6 +175,10 @@ def validate_edits(edits: list[ExperienceEdit], profile: Profile, vacancy: JobIn
         if not fact or fact.employer != edit.employer or edit.source_id in seen:
             raise ValueError("Experience attribution does not match the selected source resume")
         seen.add(edit.source_id)
+        if profile.evidence.get("cv_mandatory",{}).get(fact.id):
+            from . import cv_mandatory as mandatory
+            if set(profile.evidence["cv_mandatory"][fact.id]) - mandatory.hits(mandatory.plan(vacancy),edit.text):
+                raise ValueError("Preserve the mandatory implementation and its mechanism")
         if re.search(r"[А-Яа-яЁё]|\b(?:would|could|might|maybe|possibly|potentially)\b|\bI\b|\bwe\b", edit.text, re.I):
             raise ValueError("Experience must be a concise English achievement, not a proposed plan")
         if edit.text != fact.text and copied_from_vacancy(edit.text, vacancy):
@@ -273,7 +280,7 @@ def suggest_experience(profile: Profile, vacancy: JobInput, *,
         payload = {**model_options(settings().cv_model_name or settings().assistant_model_name), "stream":False, "format":schema,
             "messages":[{"role":"system","content":system},{"role":"user","content":json.dumps({
                 "direction":direction,"writing_focus":guide["focus"],"fictional_style_example_only":guide["example"],
-                "vacancy":{"title":vacancy.title},
+                  "vacancy":{"title":vacancy.title,"preserve_implementations":{k:profile.evidence.get("cv_mandatory",{}).get(f.id,[]) for k,f in pending.items()}},
                 "source_facts":[{**f.__dict__,"output_key":key,"relevant_tools":relevant_tools(f.text,vacancy),
                                  "case":profile.evidence.get("cv_cases",{}).get(f.id),
                                  "project_context":profile.evidence.get("cv_context",{}).get(f.id,{}),

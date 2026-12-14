@@ -155,6 +155,24 @@ def repositories(skill: str) -> list[dict]:
         return []
 
 
+@lru_cache(maxsize=256)
+def _daily_projects(skill: str, day: int) -> list[dict]:
+    return repositories(skill)
+
+
+def references_for(rows: list[dict], online: bool) -> dict:
+    """Only search for known vocabulary, never arbitrary job text."""
+    skills = sorted({r["skill"] for r in rows if not r["topic"] and r["skill"] in VOCABULARY})
+    sources = {skill: collect(skill, False) for skill in skills}
+    if online and skills:
+        day = int(time() // 86400)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            lookups = {skill: pool.submit(_daily_projects, skill, day) for skill in skills}
+            for skill, future in lookups.items():
+                sources[skill].extend(future.result())
+    return sources
+
+
 def collect(skill: str, online: bool) -> list[dict]:
     # Do not transmit arbitrary backtick labels extracted from listing text.
     if skill not in VOCABULARY:

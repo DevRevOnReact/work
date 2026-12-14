@@ -24,7 +24,9 @@ from .models import Candidate, CVCaseCache, Resume, now
 from .task_rules import task_set
 from .requirements import segments
 
-VERSION = "evidence-map-4"
+from . import cv_mandatory as mandatory
+
+VERSION = "evidence-map-5"
 
 
 def requirements(job: JobInput) -> dict:
@@ -35,6 +37,7 @@ def requirements(job: JobInput) -> dict:
 
     return {
         "role": job.title,
+        "mandatory": mandatory.plan(job),
         "technologies": [asdict(t) for t in role_terms(job)],
         "ats": [t.term for t in role_terms(job)],
         "competencies": sorted(task_set(text)),
@@ -63,7 +66,10 @@ def prepare_context(
     db: Session, p: Profile, job: JobInput, contexts: list[tuple[Resume, Profile]], *, online: bool
 ) -> tuple[Profile, dict]:
     req = requirements(job)
-    guides = research(job, online)
+    topics = tuple(dict.fromkeys(r["topic"] for r in req["mandatory"] if r["topic"]))
+    guides = research(job, online, topics)
+    from .cv_studies import references_for
+    supplemental = references_for(req["mandatory"], online)
     candidate = db.get(Candidate, 1)
     saved = candidate.facts.get("resumes", {}) if candidate else {}
     cards = {
@@ -123,6 +129,7 @@ def prepare_context(
         "cv_cases":{c["id"]:{"project":c["project"],"angle":c["angle"],"guide":c["guide"]}
                     for c in plans if "id" in c},
         "cv_mapping": mapping,
+        "cv_mandatory": {f["id"]: sorted(mandatory.hits(req["mandatory"], f["text"])) for f in facts},
         "cv_context": {
             f["id"]: {
                 k: origin[k] for k in ("project", "architecture", "integration", "problem") if origin.get(k)
@@ -144,6 +151,7 @@ def prepare_context(
         "retrieval": diagnostics,
         "requirements": req,
         "research": guides,
+        "mandatory_references": supplemental,
         "references": LIBRARY["cases"],
         "evidence": facts,
         "retrieved": added,
@@ -153,7 +161,7 @@ def prepare_context(
 
 
 def implementation(text: str) -> set[str]:
-    found = _mechanisms(text)
+    found = _mechanisms(text) | mandatory.mechanisms(text)
     for label, pattern in (
         ("document reconciliation", r"match(?:es|ed|ing)? scanned .+ to .+(?:dispatcher|manual review)"),
         ("time-bounded prediction features", r"trained .+model.+(?:known|available) at prediction time"),
@@ -238,7 +246,7 @@ def final_review(
     rendered = normalize(" ".join(page.extract_text() for page in pdf.pages))
     if not 1 <= len(pdf.pages) <= 2:
         raise ValueError("CV exceeds two pages")
-    pairs = set()
+    pairs: dict[tuple[str,str],None] = {}
     header = section = ""
     for block in blocks:
         if block.kind == "heading":
@@ -249,12 +257,14 @@ def final_review(
             if block.kind == "bullet":
                 if normalize(block.text) not in rendered or (header, block.text) in pairs:
                     raise ValueError("Missing or duplicate experience in rendered CV")
-                pairs.add((header, block.text))
+                pairs[header, block.text] = None
     for edit in edits:
         if (edit.employer.translate(str.maketrans("—–‑", "---")), edit.text) not in pairs:
             raise ValueError("Reviewed achievement changed during formatting")
     rows = matrix(job, blocks)
     edited = {(e.employer.translate(str.maketrans("—–‑", "---")), e.text): e.source_id for e in edits}
+    coverage = mandatory.audit(trace["requirements"]["mandatory"], list(pairs), trace["evidence"], edited)
+    trace["mandatory_coverage"] = coverage
     for row, source in zip(rows, trace["mapping"], strict=True):
         for link in row["matches"]:
             edit_id = edited.get((link["employer"], link["bullet"]))
@@ -269,7 +279,9 @@ def final_review(
             link["sources"] = [f["id"] for f in linked]
             link["projects"] = [f["project"] for f in linked if f["project"]]
             link["parts"] = [part["id"] for f in linked for part in f.get("parts",[])]
-        row["demonstrated"] = any(m["exact"] and m["sources"] for m in row["matches"])
+        obligations = [r for r in coverage["requirements"] if r["term"] == row["requirement"]]
+        row["demonstrated"] = (all(r["matches"] for r in obligations) if obligations else
+                               any(m["exact"] and m["sources"] for m in row["matches"]))
     for case in trace["case_plans"]:
         rendered_case = next((e.text for e in edits if e.source_id==case.get("id")),case["text"])
         case["included"] = (case["employer"].translate(str.maketrans("—–‑","---")),rendered_case) in pairs

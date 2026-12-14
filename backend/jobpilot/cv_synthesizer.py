@@ -66,11 +66,18 @@ def digest(*parts: object) -> str:
 
 def context(profile: Profile, resume: Resume, trace: dict, stored: list[dict]) -> dict:
     anchors = [a for a in records(profile) if a["period"]]
+    pending = [r for r in trace.get("mandatory_coverage",{}).get("requirements",[]) if not r["matches"]]
+    missing = {r["skill"] for r in pending}
     gaps = [
         t
         for t, row in zip(trace["requirements"]["technologies"], trace["final_matrix"], strict=True)
-        if t["skill"] in VOCABULARY and not row["demonstrated"]
+        if t["skill"] in VOCABULARY and (t["skill"] in missing or not row["demonstrated"])
     ]
+    for r in pending:
+        if r.get("task") and not any(t["skill"].lower()==r["label"] for t in gaps):
+            gaps.append({"skill":r["label"],"term":r["label"],"requirement":r["quote"],"modality":"required"})
+            missing.add(r["label"])
+    gaps.sort(key=lambda t: t["skill"] not in missing)
     projects = []
     for a in anchors:
         base = {k: a[k] for k in ("employer", "period", "text", "id")}
@@ -92,7 +99,7 @@ def context(profile: Profile, resume: Resume, trace: dict, stored: list[dict]) -
         "projects": projects,
         "cards_hash": digest(stored),
         "skills": profile.skills[:60],
-        "requirements": trace["requirements"],
+        "requirements": {**trace["requirements"],"pending":pending},
     }
 
 
@@ -273,6 +280,7 @@ def _scenarios(term: RoleTerm, req: dict, research: dict, model: str) -> dict:
         {
             "technology": term.term,
             "problem": term.requirement[:350],
+            "mandatory": [r["scenario"] for r in req.get("pending",[]) if r["skill"]==term.skill],
             "tasks": relevant_tasks(term, req),
             "research": research["brief"],
             "constraints": BOUNDARIES.get(term.skill, ""),
@@ -404,6 +412,10 @@ def writing(ctx: dict, term: RoleTerm, options: dict, matches: dict) -> dict:
         for raw in (drafts[key], scenario):
             try:
                 text = check_text(raw, term, ctx)
+                from .cv_mandatory import hits
+                pending=[r for r in ctx["requirements"].get("pending",[]) if r["skill"]==term.skill]
+                if pending and not hits(pending,text):
+                    continue
                 if _tools(text) - _tools(scenario + " " + (project or {}).get("text", "")):
                     continue
                 if project and not compatible(project["period"], _tools(text)):

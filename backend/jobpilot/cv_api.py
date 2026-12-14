@@ -72,15 +72,15 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
         validate_edits(edits, profile, vacancy, declared=declared_skills(vacancy))
         blocks, selection, content = prepare_pdf(profile, vacancy, plan, [edit.model_dump() for edit in edits])
         final_review(trace, profile, vacancy, blocks, edits, content)
-        required = [r for r in trace["final_matrix"] if r["modality"] == "required"]
+        required = trace["mandatory_coverage"]["requirements"]
         if required:
-            demonstrated = sum(bool(r["demonstrated"]) for r in required)
+            demonstrated = trace["mandatory_coverage"]["covered"]
             quality = selection["quality"]
             quality["demonstrated_required"] = demonstrated
             practice = next(r for r in quality["criteria"] if r["key"] == "practice")
             practice["score"] = round(10 * demonstrated / len(required), 1)
             practice["details"] = (f"Реализация в Experience с привязкой к источнику: "
-                                   f"{demonstrated}/{len(required)} обязательных технологий.")
+                                   f"{demonstrated}/{len(required)} обязательных задач.")
             quality["minimum"] = min(r["score"] for r in quality["criteria"])
         trace.update(selection=selection, cache_hit=cache_hit, generation_note=concept_note)
         gaps = []
@@ -105,6 +105,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
             "quality":selection["quality"],
             "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
+                        "mandatory_coverage":trace["mandatory_coverage"],
                         "retrieval":trace["retrieval"], "gaps": gaps, "anchors": anchors,
                         "compare":settings().cv_compare_models,
                         "cases":[{"employer":c["employer"],"project":c["project"],"text":c["final_text"],

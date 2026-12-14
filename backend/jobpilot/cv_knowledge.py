@@ -130,6 +130,8 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict,
                             {**item, "origin": "verified_resume"},
                         )
                 pool.append({**item, "origin": "verified_resume"})
+    from . import cv_mandatory as mandatory
+    obligations = mandatory.plan(job)
     terms = role_terms(job)
     query = job.title + " " + job.description
     lines = p.resume_text.splitlines()
@@ -199,10 +201,12 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict,
         tasks = r"\b(?:bundle size|lazy loading|browser errors|state management|paywall|subscription conversion|response latency|request tracing|time to interactive|internationalization|permission checks|content generation|progress updates|asynchronous|failure states|API contracts)\b"
         direct = set(re.findall(tasks,context.lower())) & set(re.findall(tasks,query.lower()))
         score = sum(t.priority for t in matches) + 6 * similarity(query, context) + 10 * semantic + 8 * len(direct)
+        practical = mandatory.hits(obligations,text)
+        score += 1000 * len(practical)
         if row.get("source_sha256") and row["origin"] == "owner" and matches:
             # Prioritize a reviewed scenario for its own technologies, never an unrelated role.
             score += 12
-        if not direct and not matches and semantic < .42 and (len(concepts(query) & concepts(context)) < 2 or similarity(query, context) < 0.5):
+        if not practical and not direct and not matches and semantic < .42 and (len(concepts(query) & concepts(context)) < 2 or similarity(query, context) < 0.5):
             continue
         row.update(
             rank=score,
@@ -216,7 +220,7 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict,
             continue
         if row["origin"] == "verified_resume" and matches:
             novel = any(not any(term_present(t, f["text"]) for f in work) for t in matches)
-            if not novel and not (_mechanisms(text) - set().union(*(f["mechanisms"] for f in work))):
+            if not practical and not novel and not (_mechanisms(text) - set().union(*(f["mechanisms"] for f in work))):
                 continue
         additions.append((work[0]["line"] - 1, text, row))
     selected: list[tuple[int, str, dict]] = []

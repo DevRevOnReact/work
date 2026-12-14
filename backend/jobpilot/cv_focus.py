@@ -8,6 +8,7 @@ from .evidence import tokens
 from .requirements import extract_requirements
 from .task_rules import task_set
 from .cv_role import role_terms, term_present
+from . import cv_mandatory as mandatory
 
 NOISE = set("build built develop developed implement implemented work working software engineer developer senior junior role "
             "required requirements responsibilities strong skills knowledge team company ability must candidate professional "
@@ -17,6 +18,7 @@ NOISE = set("build built develop developed implement implemented work working so
 class VacancyFocus:
     def __init__(self, vacancy: JobInput, *, contextual: bool = True):
         self.required = [replace(t, term=t.skill) for t in role_terms(vacancy) if t.modality == "required"]
+        self.obligations = mandatory.plan(vacancy)
         self.skills: dict[str, float] = defaultdict(float)
         self.tasks: dict[str, float] = defaultdict(float)
         self.experience_required = False
@@ -55,22 +57,25 @@ class VacancyFocus:
     def select_experience(self, texts: list[str], limit: int, budget: int,
                           semantic: dict[str,float] | None = None) -> list[int]:
         """Favor complementary evidence within one employer, keeping stable ties."""
-        if not self.required and not semantic:
+        if not self.obligations and not self.required and not semantic:
             return self.select(texts, limit, budget, fallback=True)
         scores = [self.score(text) + 10 * max(0., (semantic or {}).get(text,0.)-.22) for text in texts]
         matches = [{t.skill for t in self.required if term_present(t, text)} for text in texts]
+        tasks = [mandatory.hits(self.obligations, t) for t in texts]
+        satisfied: set[str] = set()
         remaining = set(range(len(texts)))
         covered: set[str] = set()
         selected: list[int] = []
         while remaining and len(selected) < limit:
-            def priority(i: int) -> tuple[float, int]:
+            def priority(i: int) -> tuple[int, float, int]:
                 bonus = 8 * min(2, len(matches[i] - covered))
-                return scores[i] + bonus, -i
+                return len(tasks[i] - satisfied), scores[i] + bonus, -i
             best = max(remaining, key=priority)
             remaining.remove(best)
-            if selected and (len(texts[best]) > budget or (scores[best] <= 0 and not matches[best])):
+            if selected and (len(texts[best]) > budget or (scores[best] <= 0 and not matches[best] and not tasks[best])):
                 continue
             selected.append(best)
+            satisfied.update(tasks[best])
             covered.update(matches[best])
             budget -= len(texts[best])
         return selected

@@ -17,6 +17,36 @@ from .domain import JobInput
 # Each concept is a sparse vector dimension. Matching a concept improves
 # retrieval only: it never attests to a specific tool, product or version.
 TOPICS = {
+    "server-tools": (
+        r"mcp servers?|registerTool",
+        "Register an MCP tool with an input schema and dispatch validated arguments to its handler.",
+        "https://modelcontextprotocol.io/docs/develop/build-server",
+        "mcp-server",
+    ),
+    "provider-stream": (
+        r"streaming|streamed|streamtext|tool.call deltas",
+        "Collect argument fragments by tool call ID and parse them only after the stream completes.",
+        "https://ai-sdk.dev/docs/ai-sdk-core/generating-text",
+        "ai-sdk",
+    ),
+    "tool-execution": (
+        r"tool calls?|function calling|tool execution",
+        "Validate call arguments against a schema and correlate the tool result with its call ID.",
+        "https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling",
+        "function-calling",
+    ),
+    "model-evals": (
+        r"evals?\b|evaluat|regression suite",
+        "Replay labelled tool-use cases and compare selected tools and arguments with expected calls.",
+        "https://www.promptfoo.dev/docs/intro/",
+        "llm-evaluation",
+    ),
+    "typed-tests": (
+        r"typescript.{0,50}test|vitest|jest\b",
+        "Mock provider responses in TypeScript tests and assert how the handler processes partial results.",
+        "https://ai-sdk.dev/docs/ai-sdk-core/testing",
+        "vitest",
+    ),
     "ui-state": (
         r"react|editor|draft|undo|state management|stale|race condition",
         "Identify the state transition and which late response is ignored.",
@@ -134,11 +164,12 @@ def public_lookup(topic: str, day: int) -> dict:
     return result
 
 
-def research(job: JobInput, online: bool) -> list[dict]:
+def research(job: JobInput, online: bool, mandatory: tuple[str, ...] = ()) -> list[dict]:
     priorities = [t.skill for t in role_terms(job)]
     topics = list(
         dict.fromkeys(k for text in [*priorities, job.title, job.description] for k in sorted(concepts(text)))
     )[:8]
+    topics = list(dict.fromkeys([*mandatory, *topics]))
     remote: dict[str, dict] = {}
     if online and topics:
         from .cv_experience import LIBRARY
@@ -146,7 +177,8 @@ def research(job: JobInput, online: bool) -> list[dict]:
         day = int(time() // 86400)
         with ThreadPoolExecutor(max_workers=5) as pool:
             samples = [(r, pool.submit(page_topics, r["url"], day)) for r in LIBRARY["cases"][:2]]
-            remote = dict(zip(topics[:3], pool.map(lambda k: public_lookup(k, day), topics[:3])))
+            targets = topics[:max(3, len(mandatory))]
+            remote = dict(zip(targets, pool.map(lambda k: public_lookup(k, day), targets)))
             for topic in topics:
                 remote[topic] = {
                     **remote.get(topic, {}),

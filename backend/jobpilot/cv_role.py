@@ -7,7 +7,7 @@ from typing import Any
 from .domain import SKILL_ALIASES, JobInput, Profile
 from .requirements import segments
 
-POLICY_VERSION = "role-skills-v11-cases"
+POLICY_VERSION = "role-skills-v12-mandatory"
 # CV vocabulary is intentionally separate from retrieval and match scoring.
 VOCABULARY = {**SKILL_ALIASES,
     "Stripe": ("stripe",),
@@ -24,7 +24,7 @@ VOCABULARY = {**SKILL_ALIASES,
     "LlamaIndex": ("llamaindex",), "Chroma": ("chromadb", "chroma"),
     "Qdrant": ("qdrant",), "FAISS": ("faiss",), "MLflow": ("mlflow",),
     "Hugging Face": ("hugging face", "huggingface"), "Transformers": ("transformers",),
-    "LLM": ("llm", "llms", "large language models"),
+    "LLM": ("llm", "llms", "large language models", "language models"),
     "Responsive Design": ("responsive design", "responsive user interfaces", "responsive interfaces"),
     "Accessibility": ("accessibility", "a11y", "accessible interfaces"), "WCAG": ("wcag",),
     "SEO": ("seo", "search engine optimization"), "Semantic HTML": ("semantic html",),
@@ -102,6 +102,8 @@ def _terms(title: str, description: str) -> tuple[RoleTerm, ...]:
                 first = re.search(r"\b(?:AWS|Amazon Web Services|Azure|GCP|Google Cloud)\b", quote, re.I)
                 if first:
                     occurrences = [m for m in occurrences if m.start() == first.start()]
+            if skill == "Gemini" and re.search(r"OpenAI|Anthropic",quote,re.I) and "api" in quote.lower():
+                occurrences += list(re.finditer(r"\bGoogle\b(?! Cloud)",quote,re.I))
             if skill == "REST":
                 occurrences = [m for m in occurrences if m[0] != "rest" or re.search(r"api|http|endpoint", quote, re.I)]
             if skill == "Go":
