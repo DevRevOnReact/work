@@ -27,7 +27,7 @@ from .domain import Profile
 from .models import Candidate, CVCaseCache, Resume, now
 from .resume_api import EvidenceInput, read_experience, write_experience
 
-SYNTH = "experience-synth-v3"
+SYNTH = "experience-synth-v4"
 STEPS = ("research", "scenarios", "mapping", "writing")
 _lock = Lock()
 # Earliest public years, conservative for periods with only year precision.
@@ -206,6 +206,7 @@ def clean_draft(text: str) -> str:
     text = re.sub(r"\bfrom builder stage\b", "from the builder stage", text)
     text = re.sub(r"\b(into|to) final (production |runtime )?image\b", r"\1 the final \2image", text)
     text = re.sub(r"\s+(?:efficiently|seamlessly|successfully|effectively)(?=\.?$)", "", text.rstrip())
+    text = re.sub(r"\s+(?:within|inside|for) the [\w -]{1,52} project(?=\.?$)", "", text)
     text = re.sub(
         r"^(?:Built|Implemented) Redis cache-aside reads? with TTL\b",
         "Implemented cache-aside reads in Redis with a TTL",
@@ -232,6 +233,18 @@ def unsupported_promise(text: str) -> bool:
     )
 
 
+def relevant_tasks(term: RoleTerm, req: dict) -> list[str]:
+    tasks = req.get("tasks", [])
+    ranked = sorted(
+        tasks,
+        key=lambda line: (
+            -int(term_present(term, line)),
+            -similarity(term.skill + " " + term.requirement, line),
+        ),
+    )
+    return [line for line in ranked if line != term.requirement][:3]
+
+
 def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
     options = infer(
         "scenarios",
@@ -239,10 +252,12 @@ def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
         "target technology, a different engineering operation, mechanism and practical purpose. "
         "Use the exact technology spelling in every field. Start each with Built, Configured or Implemented. "
         "Use natural articles. Avoid claims about infrastructure beyond the named mechanism. "
-        "No subjects like Teams. No unrequested microservices. Use 15-25 words per scenario.",
+        "Solve the actual vacancy tasks first, even when they appear outside the requirement. "
+        "Research is background only. No subjects like Teams. No unrequested microservices. Use 15-25 words.",
         {
             "technology": term.term,
             "problem": term.requirement[:350],
+            "tasks": relevant_tasks(term, req),
             "research": research["brief"],
             "constraints": BOUNDARIES.get(term.skill, ""),
             "role": req["role"][:120],
@@ -252,6 +267,17 @@ def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
         },
         {k: TEXT for k in ("a", "b", "c")},
     )
+    # Ensure a specific known failure mode wins over generic documentation examples.
+    if (
+        term.term == "React"
+        and re.search(
+            r"stale (?:response|request)|(?:slow|late|out.of.order) (?:response|request)|overwrit",
+            " ".join([term.requirement, *relevant_tasks(term, req)]),
+            re.IGNORECASE,
+        )
+        and not re.search(r"cancel|abort|stale|cleanup|ignore|sequence", options["a"], re.IGNORECASE)
+    ):
+        options["a"] = EXAMPLES["React"][0]
     seen: list[str] = []
     for key in ("a", "b", "c"):
         choices = [clean_draft(options[key]), *EXAMPLES.get(term.term, ())]
@@ -274,7 +300,7 @@ def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
 
 
 def mapping(ctx: dict, term: RoleTerm, options: dict) -> dict:
-    query = term.requirement + " " + " ".join(options.values())
+    query = " ".join([term.requirement, *relevant_tasks(term, ctx["requirements"]), *options.values()])
 
     def rank(p: dict) -> float:
         detail = " ".join(p.values())
@@ -339,10 +365,12 @@ def writing(ctx: dict, term: RoleTerm, options: dict, matches: dict) -> dict:
         "Ground each scenario in the corresponding project. Combine related tools in a single action. "
         "Make the mechanism explicit. Start with Built, Configured or Implemented. 15-32 words. "
         "No labels, commentary, project names, unmeasured effects, guaranteed outcomes or numbers. "
+        "Keep the effect local to this mechanism. Omit unrelated operations and avoid contrasting tasks. "
         "Describe what the system does when an operation fails instead of claiming it cannot fail.",
         {
             "technology": term.term,
             "task": term.requirement[:350],
+            "vacancy_tasks": relevant_tasks(term, ctx["requirements"]),
             "scenarios": options,
             "constraints": BOUNDARIES.get(term.skill, ""),
             "projects": {

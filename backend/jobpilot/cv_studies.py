@@ -56,8 +56,9 @@ BOUNDARIES = {
     "Compose can wait for a healthy dependency before starting another service.",
     "Redis": "Separate cache-aside reads with expiry, atomic counters, and Streams consumer groups. "
     "Pub/Sub cannot replay past messages. Persistence depends on configuration.",
-    "React": "Separate component rendering, cleanup of a pending request and code splitting. "
-    "Never claim that rerendering, memoization or lazy loading alone guaranteed faster loads.",
+    "React": "An effect cleanup can ignore a late result or abort a fetch via AbortController. "
+    "Code splitting defers JavaScript loading, never database queries or result filtering. "
+    "Memoization can skip specific expensive computations, not block network requests.",
     "TypeScript": "Use discriminated unions, type guards and typed contracts. Static types alone never validate network data.",
     "PostgreSQL": "Separate query plans, index access and row-level security. Parameter binding does not grant access.",
     "pgvector": "Keep embedding generation separate from distance search, filtering and index selection.",

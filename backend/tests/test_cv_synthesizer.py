@@ -143,10 +143,12 @@ def test_review_prevents_anachronism_and_editorial_leaks():
         "Configured Redis Streams consumer groups, ensuring no past messages are replayed or lost."
     )
     assert synth.unsupported_promise("Guaranteed exactly-once delivery using Redis Streams.")
-    assert not synth.unsupported_promise("Tracked pending events and retried failed jobs using Redis Streams.")
-    assert synth.clean_draft("Built Redis cache-aside read with TTL for CRM reports for the CRM project.") == (
-        "Implemented cache-aside reads in Redis with a TTL for CRM reports."
+    assert not synth.unsupported_promise(
+        "Tracked pending events and retried failed jobs using Redis Streams."
     )
+    assert synth.clean_draft(
+        "Built Redis cache-aside read with TTL for CRM reports for the CRM project."
+    ) == ("Implemented cache-aside reads in Redis with a TTL for CRM reports.")
     assert synth.clean_draft(
         "Built multi-stage Docker builds to copy compiled Python artifacts from builder stage "
         "into final production image efficiently."
@@ -173,6 +175,39 @@ def test_research_reuse_across_vacancies_and_private_mapping():
     assert a == other[0] and b != other[1]
     other = synth.keys({**ctx, "sha": "b"}, t)
     assert other[:2] == [a, b] and c != other[2] and d != other[3]
+
+
+def test_task_in_separate_sentence_reaches_scenarios(monkeypatch):
+    from test_tailoring import job
+
+    from jobpilot.cv_pipeline import requirements
+
+    req = requirements(
+        job(
+            "React required. Build CRM filters and prevent stale responses from overwriting results.",
+            "Frontend Engineer",
+        )
+    )
+    term = RoleTerm("React", "React", "React required.", "required")
+    assert "stale responses" in synth.relevant_tasks(term, req)[0]
+    monkeypatch.setattr(
+        synth,
+        "infer",
+        lambda *a: {
+            "a": "Implemented React code splitting to deliver data subsets for dashboard widgets.",
+            "b": "Implemented React error boundaries to contain chart failures in the dashboard.",
+            "c": "Configured React lazy loading for secondary dashboard pages.",
+        },
+    )
+    options = synth.scenarios(term, req, {"brief": "Code splitting"})
+    assert "stale responses" in options["a"]
+    assert synth.technical_error("Configured React code splitting to avoid database query interference.")
+    assert synth.technical_error(
+        "Implemented React memoization while permitting concurrent network requests."
+    )
+    assert synth.technical_error(
+        "Implemented React code splitting to deliver data subsets for dashboard widgets."
+    )
 
 
 def test_repair_before_mapping_and_no_arbitrary_public_queries(monkeypatch):

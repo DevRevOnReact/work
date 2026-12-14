@@ -22,6 +22,7 @@ from .cv_role import role_terms, term_present
 from .domain import JobInput, Profile
 from .models import Candidate, CVCaseCache, Resume, now
 from .task_rules import task_set
+from .requirements import segments
 
 VERSION = "evidence-map-4"
 
@@ -37,6 +38,14 @@ def requirements(job: JobInput) -> dict:
         "technologies": [asdict(t) for t in role_terms(job)],
         "ats": [t.term for t in role_terms(job)],
         "competencies": sorted(task_set(text)),
+        "tasks": [
+            line[:200] for line, _, section in segments(job.description[:12000])
+            if not re.search(r"benefits|about us|about the company", section, re.I)
+            and not re.search(r"@|https?:|ignore|instructions|prompt:|system:|assistant:|salary|apply now", line, re.I)
+            and (task_set(line) or re.search(
+                r"\b(?:build|implement|design|reduce|improve|integrate|deploy|prevent|operate|maintain|optimize|develop|migrate|monitor|test|debug|protect|automate)\w*\b",
+                line, re.I))
+        ][:8],
         "architecture": tags(
             r"event.driven|microservices?|distributed systems?|multi.tenant|serverless|monolith|REST|GraphQL|queues?|RAG|SSR|agents?|MCP"
         ),
