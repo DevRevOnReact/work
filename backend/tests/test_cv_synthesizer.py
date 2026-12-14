@@ -17,6 +17,20 @@ DRAFTS = {
 PATH = "/assistant/cv/synthesis"
 
 
+def test_huihui_scenario_payload_and_truncation(monkeypatch):
+    from jobpilot import cv_alternatives as alt
+
+    def reply(url, json, timeout):
+        assert json["model"] == "huihui_ai/qwen3.5-abliterated:9b"
+        assert json["think"] is False and json["format"]["required"] == ["a", "b", "c"]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"done_reason": "length"})
+
+    monkeypatch.setattr(settings(), "assistant_model_url", "http://model.test")
+    monkeypatch.setattr(httpx, "post", reply)
+    with pytest.raises(ValueError, match="Incomplete"):
+        alt.draft(alt.MODELS[0], {"requirements": {"role":"Developer","ats":[]}, "gaps":[]}, 55)
+
+
 @pytest.mark.parametrize("timeout", [True, False])
 def test_alternatives_are_ranked_cached_and_confirmed(pipeline, monkeypatch, timeout):
     from jobpilot import cv_alternatives as alt

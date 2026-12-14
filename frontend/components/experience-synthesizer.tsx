@@ -65,7 +65,7 @@ export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onS
     <h4>Дополнить Experience {!compare && <>· {Object.keys(results).length} из {gaps.length}</>}</h4>
     <p className="hint">Это варианты для проверки. В PDF попадёт только ваш опыт. Текущий CV уже можно скачать.</p>
     {skill && !draft && <div>
-      <p role="status">{paused ? "Пауза" : batch ? "Сравниваю кейсы Gemma и Ministral" : stages[stage]} · {batch ? "Вся вакансия" : skill}</p>
+      <p role="status">{paused ? "Пауза" : batch ? "Подбираю кейсы с Huihui Qwen и Gemma" : stages[stage]} · {batch ? "Вся вакансия" : skill}</p>
       <button type="button" className="button" onClick={() => {setError(""); setPaused(!paused);}}>
         {paused ? "Продолжить" : "Приостановить"}</button>
       {paused && compare && <button type="button" className="button" onClick={()=>{
