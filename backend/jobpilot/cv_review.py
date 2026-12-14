@@ -44,6 +44,16 @@ _PATTERNS = {key: re.compile(r"\b(?:" + value + r")\b", re.I) for key, value in 
 # Only flag direct claims about an operation. An Axios request and React Query cache
 # can quite legitimately appear in the same sentence.
 _WRONG_OPERATION = re.compile(
+    r"\b(?:compile|compiling|compiled) (?:Python )?(?:CRM )?(?:reports?|dashboards?)\b[^.]{0,60}runtime artifacts|"
+    r"\bbind mounts?[^.]{0,75}(?:remote|external) hosts?|"
+    r"\bDocker volumes? (?:to )?mount\w* host director\w*|"
+    r"\b(?:Docker |Compose )?networks? [^.]{0,70}\benable health checks|"
+    r"\bReact (?:components? )?(?:into|to) Python bytecode\b|\bReact (?:on|in) (?:a )?WSGI\b|"
+    r"\bReact (?:served|serves?|to serve) (?:static )?JSON\b|"
+    r"\bregistr(?:y|ies)\s+(?:such as|like|on|including)\s+(?:AWS |Amazon )?EC2\b|"
+    r"\bEC2 (?:image |container |Docker )?registry\b|"
+    r"\bDocker volumes?[^.]{0,75}(?:guarantee|ensur)\w* (?:data integrity|consistency)\b|"
+    r"\bTypeScript (?:types?|interfaces?)[^.]{0,30}validat\w* [^.]{0,16}(?:at runtime|runtime data)\b|"
     r"Redis Pub/Sub[^.]{0,65}\b(?:replay\w*|acknowledg\w*|redeliver\w*|durab\w*)\b|"
     r"\b(?:trained|fine-tuned)\s+(?:an? |the )?(?:pgvector|Elasticsearch|Pydantic|RAG)\s+model\b|"
     r"\b(?:styled|rendered)\s+(?:the )?(?:CSS|layouts?|components?)\s+(?:with|using)\s+(?:Axios|PostgreSQL|Git)\b|"

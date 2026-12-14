@@ -199,6 +199,9 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict,
         tasks = r"\b(?:bundle size|lazy loading|browser errors|state management|paywall|subscription conversion|response latency|request tracing|time to interactive|internationalization|permission checks|content generation|progress updates|asynchronous|failure states|API contracts)\b"
         direct = set(re.findall(tasks,context.lower())) & set(re.findall(tasks,query.lower()))
         score = sum(t.priority for t in matches) + 6 * similarity(query, context) + 10 * semantic + 8 * len(direct)
+        if row.get("source_sha256") and row["origin"] == "owner" and matches:
+            # Prioritize a reviewed scenario for its own technologies, never an unrelated role.
+            score += 12
         if not direct and not matches and semantic < .42 and (len(concepts(query) & concepts(context)) < 2 or similarity(query, context) < 0.5):
             continue
         row.update(

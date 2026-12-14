@@ -23,6 +23,7 @@ from .reply_assistant import AssistantError, DraftInput, choose_resume
 from .tailoring import resume_contexts, select_resume
 from .cv_pipeline import VERSION, prepare_context, final_review, save_trace
 from .config import settings
+from . import cv_synthesizer as synth
 
 routes = APIRouter()
 PDF = "application/pdf"
@@ -57,6 +58,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             resume, profile = select_resume(db, vacancy, Profile.model_validate(candidate.facts if candidate else {}))
             reason = "Подобрано подходящее направление резюме."
         contexts = resume_contexts(db, profile)
+        original = profile
         profile, trace = prepare_context(db, profile, vacancy, contexts,
             online=bool(generate_concept and body.experience_edits is None and settings().cv_public_research
                         and settings().assistant_model_url))
@@ -81,6 +83,18 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                                    f"{demonstrated}/{len(required)} обязательных технологий.")
             quality["minimum"] = min(r["score"] for r in quality["criteria"])
         trace.update(selection=selection, cache_hit=cache_hit, generation_note=concept_note)
+        gaps = []
+        anchors = []
+        if generate_concept and settings().assistant_model_url:
+            owner = db.get(Candidate, 1)
+            saved = owner.facts.get("resumes", {}).get(resume.id, {}) if owner else {}
+            cards = saved.get("experience_cards", []) if saved.get("sha256") == resume.sha256 else []
+            ctx = synth.context(original, resume, trace, cards)
+            if ctx["projects"] and ctx["gaps"]:
+                trace["synthesis"] = ctx
+                gaps = [t["skill"] for t in ctx["gaps"]]
+                anchors = [{k:p[k] for k in ("id", "employer", "period", "text")}
+                           for p in ctx["projects"] if not p["project"]]
         run_id = save_trace(db, trace) if generate_concept else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
@@ -91,7 +105,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
             "quality":selection["quality"],
             "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
-                        "retrieval":trace["retrieval"],
+                        "retrieval":trace["retrieval"], "gaps": gaps, "anchors": anchors,
                         "cases":[{"employer":c["employer"],"project":c["project"],"text":c["final_text"],
                                   "sources":[s["text"] for s in c["parts"]]}
                                  for c in trace["case_plans"] if c["included"]],
@@ -106,6 +120,16 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
 def preview_cv(body: CVInput, db: Session = Depends(session)) -> dict:
     report, _ = build_cv(body, db)
     return report
+
+
+@routes.post("/cv/synthesis")
+def synthesize(body: synth.SynthesisRequest, db: Session = Depends(session)) -> dict:
+    return synth.advance(db, body)
+
+
+@routes.post("/cv/synthesis/confirm")
+def confirm_synthesis(body: synth.Approval, db: Session = Depends(session)) -> dict:
+    return synth.confirm(db, body)
 
 
 @routes.get("/cv/runs/{run_id}")

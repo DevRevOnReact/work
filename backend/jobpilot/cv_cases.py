@@ -145,7 +145,8 @@ def compose_cases(p: Profile, job: JobInput, facts: list[dict]) -> tuple[Profile
             # Unseen domains can be composed when both cards independently
             # support distinct requirements for the same named project.
             skills = [{t.skill for t in terms if term_present(t, f["text"])} for f in (a, b)]
-            if skills[0] - skills[1] and skills[1] - skills[0] and len(a["project"].split()) >= 2:
+            shared_anchor = a.get("confirmed_anchor") and a["confirmed_anchor"] == b.get("confirmed_anchor")
+            if skills[0] - skills[1] and skills[1] - skills[0] and (shared_anchor or len(a["project"].split()) >= 2):
                 lenses.append(
                     (
                         "project delivery",

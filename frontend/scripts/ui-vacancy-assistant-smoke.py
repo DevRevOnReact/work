@@ -24,6 +24,9 @@ def main():
         browser = p.chromium.launch()
         for name, width, mini in (("desktop", 1440, False), ("mobile", 390, False), ("telegram", 390, True)):
             drafts, posts, cv_posts = [], [], []
+            steps, approvals = [], []
+            anchor = {"id": "b"*24, "period": "2021 2024", "employer": "Fixture | Engineer",
+                      "text": "Built typed React checkout forms with validation."}
             drafts.append({"id": "00000000-0000-4000-8000-000000000002", "question": "Earlier recruiter message", "instruction": "Earlier saved instruction",
                 "mode": "reply", "vacancy": "", "language": "en", "resume_id": None, "status": "ready", "created_at": stamp,
                 "result": {"variants": {"professional": "Earlier verified reply."}}})
@@ -69,6 +72,22 @@ def main():
                         value["selection"] = {"omitted_count": 1, "words": 450,
                             "omitted": [{"section": "Experience", "context": "Earlier role", "text": "Maintained unrelated legacy scripts."}]}
                         value["concept_note"] = ""
+                        if not approvals:
+                            value["pipeline"] = {"id": "c"*64, "anchors": [anchor], "gaps": ["Docker"], "matrix": []}
+                elif path.endswith("/cv/synthesis"):
+                    if mini:
+                        assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
+                    assert body == {"run_id": "c"*64, "skill": "Docker"}
+                    steps.append(body)
+                    value = {"next": ["scenarios", "mapping", "writing", None][len(steps)-1],
+                             "research": {"brief": "Use multi-stage builds.", "sources": [], "live": 0},
+                             "proposals": [{"id": "d"*64, "match": {**anchor, "project": "Checkout"},
+                                            "text": "Built multi-stage Docker images for the checkout frontend."}]}
+                elif path.endswith("/cv/synthesis/confirm"):
+                    assert body["confirmed"] and body["anchor"] == anchor["id"] and body["project"] == "Checkout"
+                    assert body["proposal_id"] == "d"*64
+                    approvals.append(body)
+                    value = {"count": 1}
                 elif path in {"/api/backend/assistant/cv/file", "/api/telegram-assistant/cv/document"}:
                     assert body["document_sha256"] == "a" * 64 and body["resume_id"] == resume_id
                     if len(cv_posts) >= 2:
@@ -154,6 +173,13 @@ def main():
             expect(page.locator(".vacancy-cv .description")).to_contain_text("Built typed React checkout forms with validation.")
             expect(page.get_by_text("Delivery approach", exact=True)).to_have_count(0)
             expect(page.get_by_text("Концепция проекта", exact=True)).to_have_count(0)
+            page.get_by_text("Docker · 1 вариант", exact=True).click()
+            page.get_by_role("button", name="Проверить и дополнить").click()
+            assert len(steps) == 4 and not approvals
+            page.get_by_role("checkbox", name="Я выполнял эту работу", exact=False).check()
+            page.get_by_role("button", name="Сохранить и пересобрать CV").click()
+            expect(page.get_by_text("Сценарий сохранён", exact=False)).to_be_visible()
+            assert len(approvals) == 1
             if mini:
                 page.get_by_role("button", name="Получить CV в боте", exact=True).click()
                 expect(page.get_by_text("CV отправлено вам в личный чат с ботом.", exact=True)).to_be_visible()

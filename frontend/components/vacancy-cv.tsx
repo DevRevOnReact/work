@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {ExperienceSynthesizer, type SynthesisPlan} from "./experience-synthesizer";
 
 type Source = {vacancy_id?: string; vacancy_url?: string; resume_id?: string | null};
 type Term = {skill: string; term: string; quote?: string; line?: number; requirement: string;
@@ -9,7 +10,7 @@ type Report = {resume: {id: string; filename: string; reason: string}; filename:
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
-  pipeline?: {retrieved: number; cases?: {employer: string; project: string; text: string; sources: string[]}[];
+  pipeline?: Partial<SynthesisPlan> & {retrieved: number; cases?: {employer: string; project: string; text: string; sources: string[]}[];
     matrix: {requirement: string; modality: string; demonstrated: boolean;
     matches: {employer: string; bullet: string; sources: string[]; exact: boolean}[]}[]};
   quality?: {pages: number; words: number; minimum: number;
@@ -45,9 +46,13 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     }
     return response;
   }, [base, telegram]);
-  const prepare = useCallback(async () => {
+  const prepare = useCallback(async (confirmedResume?: string) => {
     setBusy(true); setError(""); setMessage(""); setReport(null);
-    try {setReport(await (await request("", {...source, refresh_cases: Boolean(report)})).json());}
+    try {
+      setReport(await (await request("", {...source, resume_id: confirmedResume || source.resume_id,
+        refresh_cases: Boolean(report)})).json());
+      if (confirmedResume) setMessage("Сценарий сохранён в опыте. CV пересобрано с учётом новой записи.");
+    }
     catch (e) {setError(e instanceof Error ? e.message : "Не удалось подготовить CV");}
     finally {setBusy(false);}
   }, [source, request, report]);
@@ -80,6 +85,10 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
       <p className="hint">{report.resume.reason} Навыки и формулировки опыта адаптированы под требования вакансии. Работодатели, должности и даты сохранены.</p>
+      {report.pipeline?.id && report.pipeline.gaps?.length && report.pipeline.anchors?.length ?
+        <ExperienceSynthesizer key={report.pipeline.id} id={report.pipeline.id} gaps={report.pipeline.gaps}
+          anchors={report.pipeline.anchors} request={request} disabled={busy}
+          onSaved={() => void prepare(report.resume.id)}/> : null}
       {report.pipeline?.cases?.map(item => <details className="cv-quality" key={item.employer}>
         <summary>Кейс · {item.project}</summary>
         <strong>{item.employer}</strong>

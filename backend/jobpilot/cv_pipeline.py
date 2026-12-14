@@ -79,6 +79,8 @@ def prepare_context(
         )
         if origin:
             fact.update(origin=origin["origin"], source_id=origin["id"], project=origin["project"])
+            if origin.get("source_sha256") and origin["origin"] == "owner":
+                fact["confirmed_anchor"] = origin["anchor"]
     enriched, plans = compose_cases(enriched,job,facts)
     if plans:
         prior = {(f["employer"],f["text"]):f for f in facts}
@@ -155,6 +157,23 @@ def implementation(text: str) -> set[str]:
         ("service contracts", r"REST APIs? .{0,50}(?:SQLAlchemy|Flask|PostgreSQL)"),
         ("containerized development", r"Docker.based (?:development|deployments)"),
         ("localization", r"multilingual|internationali[zs]ation"),
+        ("build isolation", r"multi[- ]stage|build stages?|runtime images?|Dockerfile|image layers?|containeri[zs]ed|Docker (?:images?|containers?|Compose)"),
+        ("workload orchestration", r"rolling updates?|readiness probes?|liveness probes?|autoscal\w*|Kubernetes (?:deployments?|jobs?|pods?)"),
+        ("cache expiry", r"invalidation|cache.aside|\bTTL\b|expir(?:ation|y)"),
+        ("interface behavior", r"keyboard navigation|focus management|responsive (?:grid|layout)|form state|virtuali[sz]ed|controlled inputs?|route guards?"),
+        ("type safety", r"type guards?|discriminated unions?|type narrowing|compile.time checks?"),
+        ("integration tests", r"end.to.end tests?|regression tests?|test fixtures?|browser tests?|mocked (?:requests|responses)"),
+        ("tool orchestration", r"tool call\w*|function call\w*|tool schemas?|tool execution|tool results?|MCP (?:servers?|tools?)"),
+        ("data pipelines", r"batch processing|batching|connection pool\w*|query plans?|prepared queries|schema migrations?|foreign keys?|bulk inserts?"),
+        ("transport", r"interceptors?|AbortController|webhooks?|backoff|timeouts?|rate limit\w*|middleware"),
+        ("container isolation", r"Docker (?:volumes?|networks?|networking)|container (?:isolation|networks?)|named volumes?|health checks?|bridge networks?"),
+        ("atomic operations", r"Lua scripts?|atomic (?:updates?|increments?|counters?|operations?)|consumer groups?|Redis Streams"),
+        ("UI state", r"useEffect|useReducer|useMemo|useCallback|React\.lazy|Suspense|debounc\w*|optimistic updates?|error boundaries"),
+        ("asset delivery", r"tree.shaking|dynamic imports?|chunk splitting|manual chunks|hot module replacement|source maps?|build cache|asset bundl\w*"),
+        ("presentation", r"media queries|container queries|CSS grid|flexbox|breakpoints?|design tokens?|theme provider|CSS variables?|grid templates?"),
+        ("build workflow", r"GitHub Actions|CI pipelines?|deployment pipelines?|pull request checks?|branch protection|pre.commit hooks?|build artifacts?"),
+        ("AI context", r"vector (?:search|similarity)|embeddings?|context windows?|chunking|prompt templates?|evaluation datasets?|rerank\w*"),
+        ("bind mounts", r"bind mounts?|bind.mounting"),
     ):
         if re.search(pattern, text, re.IGNORECASE):
             found.add(label)
