@@ -139,6 +139,15 @@ def test_review_rejects_fabrication_wrong_mechanisms_and_duplicates(bad):
 
 
 def test_review_prevents_anachronism_and_editorial_leaks():
+    assert synth.clean_draft(
+        "Built multi-stage Docker builds to copy compiled Python artifacts from builder stage "
+        "into final production image efficiently."
+    ) == (
+        "Configured multi-stage Docker builds to copy compiled Python artifacts from the builder stage "
+        "into the final production image."
+    )
+    assert synth.technical_error("Configured Docker health checks to route traffic to available replicas.")
+    assert not synth.technical_error("Configured Docker health checks to probe the readiness endpoint.")
     assert not synth.compatible("jan 2018 dec 2021", {"MCP"})
     assert not synth.compatible("2018 2015", {"Docker"})
     assert synth.compatible("jan 2024 present", {"MCP"})

@@ -44,6 +44,8 @@ _PATTERNS = {key: re.compile(r"\b(?:" + value + r")\b", re.I) for key, value in 
 # Only flag direct claims about an operation. An Axios request and React Query cache
 # can quite legitimately appear in the same sentence.
 _WRONG_OPERATION = re.compile(
+    r"\bnamed volumes?[^.]{0,70}managed by (?:Docker )?host directories|"
+    r"\b(?:Docker[^.]{0,30}health checks?|health checks? (?:in|within) Docker)[^.]{0,85}(?:rout\w* traffic|load balanc\w*)|"
     r"\b(?:compile|compiling|compiled) (?:Python )?(?:CRM )?(?:reports?|dashboards?)\b[^.]{0,60}runtime artifacts|"
     r"\bbind mounts?[^.]{0,75}(?:remote|external) hosts?|"
     r"\bDocker volumes? (?:to )?mount\w* host director\w*|"

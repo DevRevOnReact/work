@@ -52,7 +52,8 @@ CASES = (
 # Reviewed boundaries for commonly confused operations, also useful offline.
 BOUNDARIES = {
     "Docker": "Multi-stage builds copy runtime artifacts from a builder stage. Named volumes are Docker-managed, "
-    "bind mounts expose host directories. Health checks probe services. Networks connect them.",
+    "bind mounts expose host directories. Health checks report health, they do not route traffic. "
+    "Compose can wait for a healthy dependency before starting another service.",
     "Redis": "Separate cache-aside reads with expiry, atomic counters, and Streams consumer groups. "
     "Pub/Sub cannot replay past messages. Persistence depends on configuration.",
     "React": "Separate component rendering, cleanup of a pending request and code splitting. "

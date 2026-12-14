@@ -27,7 +27,7 @@ from .domain import Profile
 from .models import Candidate, CVCaseCache, Resume, now
 from .resume_api import EvidenceInput, read_experience, write_experience
 
-SYNTH = "experience-synth-v1"
+SYNTH = "experience-synth-v2"
 STEPS = ("research", "scenarios", "mapping", "writing")
 _lock = Lock()
 # Earliest public years, conservative for periods with only year precision.
@@ -200,6 +200,12 @@ def clean_draft(text: str) -> str:
         lambda m: m[1].capitalize(),
         text,
     )
+    # Avoid repeated verb/noun stems without changing the mechanism or the outcome.
+    text = re.sub(r"^Built ((?:[\w.-]+ ){0,4}builds?)\b", r"Configured \1", text, flags=re.IGNORECASE)
+    text = re.sub(r"^Implemented ((?:[\w.-]+ ){0,4})implementation of ", r"Implemented \1", text)
+    text = re.sub(r"\bfrom builder stage\b", "from the builder stage", text)
+    text = re.sub(r"\b(into|to) final (production |runtime )?image\b", r"\1 the final \2image", text)
+    text = re.sub(r"\s+(?:efficiently|seamlessly|successfully|effectively)(?=\.?$)", "", text.rstrip())
     return trim_model_filler(text.strip()).rstrip(".") + "."
 
 
@@ -209,6 +215,7 @@ def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
         "Design three distinct hypothetical commercial implementations, one per field. Each must name the "
         "target technology, a different engineering operation, mechanism and practical purpose. "
         "Use the exact technology spelling in every field. Start each with Built, Configured or Implemented. "
+        "Use natural articles. Avoid claims about infrastructure beyond the named mechanism. "
         "No subjects like Teams. No unrequested microservices. Use 15-25 words per scenario.",
         {
             "technology": term.term,
