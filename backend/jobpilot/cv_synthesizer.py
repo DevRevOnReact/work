@@ -27,7 +27,7 @@ from .domain import Profile
 from .models import Candidate, CVCaseCache, Resume, now
 from .resume_api import EvidenceInput, read_experience, write_experience
 
-SYNTH = "experience-synth-v2"
+SYNTH = "experience-synth-v3"
 STEPS = ("research", "scenarios", "mapping", "writing")
 _lock = Lock()
 # Earliest public years, conservative for periods with only year precision.
@@ -206,7 +206,30 @@ def clean_draft(text: str) -> str:
     text = re.sub(r"\bfrom builder stage\b", "from the builder stage", text)
     text = re.sub(r"\b(into|to) final (production |runtime )?image\b", r"\1 the final \2image", text)
     text = re.sub(r"\s+(?:efficiently|seamlessly|successfully|effectively)(?=\.?$)", "", text.rstrip())
+    text = re.sub(
+        r"^(?:Built|Implemented) Redis cache-aside reads? with TTL\b",
+        "Implemented cache-aside reads in Redis with a TTL",
+        text,
+    )
+    text = re.sub(
+        r"\s+for the ([A-Z]{2,}) project(?=\.?$)", lambda m: "" if m[1] in text[: m.start()] else m[0], text
+    )
     return trim_model_filler(text.strip()).rstrip(".") + "."
+
+
+def unsupported_promise(text: str) -> bool:
+    # A proposed mechanism cannot establish a measured SLA, exactly-once
+    # execution or the absence of a class of failures.
+    return bool(
+        re.search(
+            r"\b(?:guarantee\w*|zero (?:downtime|loss|failures|errors)|exactly.once|never|without risking|"
+            r"(?:ensur\w*|prevent\w*) (?:that )?(?:no |all |every |any )|"
+            r"without (?:any )?(?:data loss|downtime|race conditions)|lossless delivery|"
+            r"eliminat\w* (?:all |every )|no (?:data |message )?loss)\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
 
 
 def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
@@ -238,6 +261,7 @@ def scenarios(term: RoleTerm, req: dict, research: dict) -> dict:
                 for candidate in choices
                 if term_present(term, candidate)
                 and not interview_issues(candidate)
+                and not unsupported_promise(candidate)
                 and not any(similar_claim(candidate, s) for s in seen)
             ),
             None,
@@ -299,6 +323,7 @@ def check_text(text: str, term: RoleTerm, ctx: dict) -> str:
         or re.search(r"(?<![\w.])\d+(?!\w)", text.replace(term.term, ""))
         or re.search(r"[:\[\]{}]|(?:^|\s)(?:target|scenario|project) #", text, re.IGNORECASE)
         or len(_tools(text)) > 5
+        or unsupported_promise(text)
         or interview_issues(text)
         or any(similar_claim(text, p["text"]) for p in ctx["projects"])
         or not implementation(text)
@@ -313,7 +338,8 @@ def writing(ctx: dict, term: RoleTerm, options: dict, matches: dict) -> dict:
         "Write one concise new Experience bullet per scenario for human confirmation. Name the target in each. "
         "Ground each scenario in the corresponding project. Combine related tools in a single action. "
         "Make the mechanism explicit. Start with Built, Configured or Implemented. 15-32 words. "
-        "No labels, commentary, project names, unmeasured effects, guaranteed outcomes or numbers.",
+        "No labels, commentary, project names, unmeasured effects, guaranteed outcomes or numbers. "
+        "Describe what the system does when an operation fails instead of claiming it cannot fail.",
         {
             "technology": term.term,
             "task": term.requirement[:350],
@@ -392,9 +418,7 @@ def advance(db: Session, body: SynthesisRequest) -> dict:
             ttl = timedelta(days=(60, 14, 1, 1)[index])
             if step == "research" and settings().cv_public_research and not value["live"]:
                 ttl = timedelta(hours=6)
-            db.merge(
-                CVCaseCache(key=key, note=SYNTH, projects=[value, lineage], expires_at=now() + ttl)
-            )
+            db.merge(CVCaseCache(key=key, note=SYNTH, projects=[value, lineage], expires_at=now() + ttl))
             db.commit()
             state[step] = value
             ran = True

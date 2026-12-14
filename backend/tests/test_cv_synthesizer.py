@@ -139,6 +139,14 @@ def test_review_rejects_fabrication_wrong_mechanisms_and_duplicates(bad):
 
 
 def test_review_prevents_anachronism_and_editorial_leaks():
+    assert synth.unsupported_promise(
+        "Configured Redis Streams consumer groups, ensuring no past messages are replayed or lost."
+    )
+    assert synth.unsupported_promise("Guaranteed exactly-once delivery using Redis Streams.")
+    assert not synth.unsupported_promise("Tracked pending events and retried failed jobs using Redis Streams.")
+    assert synth.clean_draft("Built Redis cache-aside read with TTL for CRM reports for the CRM project.") == (
+        "Implemented cache-aside reads in Redis with a TTL for CRM reports."
+    )
     assert synth.clean_draft(
         "Built multi-stage Docker builds to copy compiled Python artifacts from builder stage "
         "into final production image efficiently."
