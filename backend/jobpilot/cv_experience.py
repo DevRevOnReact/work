@@ -21,7 +21,7 @@ from .domain import JobInput, Profile, _detected
 from .evidence import tokens
 
 LIBRARY = json.loads(Path(__file__).with_name("cv_research.json").read_text(encoding="utf-8"))
-VERSION = "cv-experience-v5-editor-" + POLICY_VERSION + hashlib.sha256(json.dumps(LIBRARY,sort_keys=True).encode()).hexdigest()[:12]
+VERSION = "cv-experience-v6-editor-" + POLICY_VERSION + hashlib.sha256(json.dumps(LIBRARY,sort_keys=True).encode()).hexdigest()[:12]
 _HEADINGS = {"experience", "work experience", "professional experience", "employment", "employment history", "career history", "опыт работы", "опыт"}
 _END = {"summary", "skills", "technical skills", "education", "languages", "projects", "selected projects", "personal projects", "профиль", "навыки", "образование", "проекты", "profile", "professional summary", "about me", "о себе", "technical expertise", "technologies", "технические навыки", "языки"}
 _BULLET = re.compile(r"^\s*[•▪◦*\-]\s+")

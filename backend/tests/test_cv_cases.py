@@ -7,7 +7,7 @@ from jobpilot.cv_experience import ExperienceEdit, validate_edits
 from jobpilot.cv_knowledge import records
 from jobpilot.cv_pipeline import final_review, prepare_context
 from jobpilot.cv_pdf import prepare_pdf
-from jobpilot.cv_review import review_rewrite
+from jobpilot.cv_review import review_rewrite, trim_model_filler
 from jobpilot.cv_role import role_plan
 from jobpilot.domain import Profile
 from test_tailoring import job
@@ -66,6 +66,15 @@ def test_composed_bullet_survives_review_and_pdf():
     wrong = text.replace("sales teams.", "sales teams by 25%.").replace("interactive by 25%", "interactive")
     with pytest.raises(ValueError):
         validate_edits([edit.model_copy(update={"text": wrong})], p, v)
+
+
+def test_trim_only_empty_purpose_in_a_case():
+    first = "Implemented REST APIs for CRM operations"
+    second = "Cached frequent reads to reduce repeated database work."
+    draft = f"{first} to serve data access needs. {second}"
+    assert trim_model_filler(draft) == f"{first}. {second}"
+    specific = f"{first} to meet user needs identified in accessibility tests."
+    assert trim_model_filler(specific) == specific
 
 
 def test_two_features_are_not_a_causal_claim():

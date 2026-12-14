@@ -130,6 +130,7 @@ def _bindings(text: str) -> dict[str, set[str]]:
 
 _EMPTY_TAIL = re.compile(
     r"(?<=\w) (?:to|in order to) (?:optimize performance|improve (?:efficiency|team consistency)"
+    r"|(?:serve|meet|address) (?:data access|business|operational|user) needs"
     r"|enhance user experience|ensure scalability)(?: for internal users)?(?=\.|$)", re.I)
 
 
