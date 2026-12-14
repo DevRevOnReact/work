@@ -79,6 +79,7 @@ services:
       ASSISTANT_MODEL_URL: http://assistant-model:11434
       CV_MODEL_NAME: ${CV_MODEL_NAME:-qwen3.5:9b-q4_K_M}
       CV_MODEL_THREADS: "4"
+      CV_COMPARE_MODELS: ${CV_COMPARE_MODELS:-true}
       CV_SCENARIO_MODEL: ${CV_SCENARIO_MODEL-qwen3:8b}
       CV_LOCAL_EMBEDDINGS: "true"
       ASSISTANT_MEDIA_URL: http://assistant-media:8090

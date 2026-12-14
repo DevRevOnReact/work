@@ -31,6 +31,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const started = useRef(false);
+  const startTime = useRef(0);
   const base = telegram ? "/api/telegram-assistant/cv" : "/api/backend/assistant/cv";
   const request = useCallback(async (suffix: string, body: unknown) => {
     const headers = new Headers({"Content-Type": "application/json"});
@@ -47,6 +48,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     return response;
   }, [base, telegram]);
   const prepare = useCallback(async (confirmedResume?: string) => {
+    startTime.current = Date.now();
     setBusy(true); setError(""); setMessage(""); setReport(null);
     try {
       setReport(await (await request("", {...source, resume_id: confirmedResume || source.resume_id,
@@ -87,6 +89,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       <p className="hint">{report.resume.reason} Навыки и формулировки опыта адаптированы под требования вакансии. Работодатели, должности и даты сохранены.</p>
       {report.pipeline?.id && report.pipeline.gaps?.length && report.pipeline.anchors?.length ?
         <ExperienceSynthesizer key={report.pipeline.id} id={report.pipeline.id} gaps={report.pipeline.gaps}
+          compare={report.pipeline.compare} startTime={startTime.current}
           anchors={report.pipeline.anchors} request={request} disabled={busy}
           onSaved={() => void prepare(report.resume.id)}/> : null}
       {report.pipeline?.cases?.map(item => <details className="cv-quality" key={item.employer}>

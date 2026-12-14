@@ -17,6 +17,45 @@ DRAFTS = {
 PATH = "/assistant/cv/synthesis"
 
 
+@pytest.mark.parametrize("timeout", [True, False])
+def test_alternatives_are_ranked_cached_and_confirmed(pipeline, monkeypatch, timeout):
+    from jobpilot import cv_alternatives as alt
+
+    client, req, source, _, before = pipeline
+    monkeypatch.setattr(settings(), "cv_compare_models", True)
+    seen = []
+
+    def generate(model, ctx, seconds):
+        seen.append(model)
+        if timeout and model == alt.MODELS[0]:
+            raise httpx.ReadTimeout("busy")
+        if model == alt.MODELS[0]:
+            return [
+                "Configured Docker health checks to restart failed containers when a probe fails.",
+                DRAFTS["a"],
+            ]
+        return [
+            DRAFTS["a"],
+            "Configured Docker Compose health checks so Python integration tests wait for PostgreSQL to accept connections.",
+        ]
+
+    monkeypatch.setattr(alt, "draft", generate)
+    body = {**req, "compare": True, "budget": 90}
+    assert not client.post(PATH, json={**body, "budget": 0}).json()["models"]
+    assert not seen
+    result = client.post(PATH, json=body).json()
+    assert seen == list(alt.MODELS)
+    assert client.post(PATH, json=body).json()["cached"]
+    assert len(seen) == 2
+    assert len(result["proposals"]) == 2
+    item = result["proposals"][0]
+    assert "Docker" in item["covers"] and "PostgreSQL" in item["text"]
+    body["skill"] = item["skill"]
+    assert item["text"] not in before["preview_text"]
+    assert client.post(PATH + "/confirm", json=approval(body, result)).status_code == 200
+    assert item["text"] in client.post("/assistant/cv", json=source).json()["preview_text"]
+
+
 @pytest.fixture
 def pipeline(request, monkeypatch):
     client, resume, _, vacancy = request.getfixturevalue("cv_setup")
@@ -139,6 +178,8 @@ def test_review_rejects_fabrication_wrong_mechanisms_and_duplicates(bad):
 
 
 def test_review_prevents_anachronism_and_editorial_leaks():
+    assert synth.technical_error("Utilized JavaScript's useMemo hook to cache dashboard results.")
+    assert not synth.technical_error("Applied React's useMemo hook to cache dashboard results.")
     assert (
         synth.clean_draft("Built **React**’s useMemo hook to cache results.")
         == "Applied React's useMemo hook to cache results."

@@ -46,6 +46,8 @@ def compatible(period: str, tools: set[str]) -> bool:
 
 class SynthesisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    compare: bool = False
+    budget: int = Field(default=100, ge=0, le=105)
     run_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     skill: str = Field(min_length=1, max_length=72)
 
@@ -435,6 +437,10 @@ def keys(ctx: dict, term: RoleTerm) -> list[str]:
 
 def advance(db: Session, body: SynthesisRequest) -> dict:
     """Each request executes at most one inference. Retrying resumes at the first incomplete stage."""
+    if body.compare:
+        from .cv_alternatives import compare
+
+        return compare(db, body)
     ctx, term = load_context(db, body)
     if not _lock.acquire(blocking=False):
         raise HTTPException(429, "Уже обрабатывается другой запрос. Попробуйте через минуту.")
@@ -489,6 +495,22 @@ def confirm(db: Session, body: Approval) -> dict:
         if row and row.note == SYNTH
         else None
     )
+    if body.compare:
+        from . import cv_alternatives as alternatives
+
+        row = cached(db, alternatives.key(ctx))
+        proposal = (
+            next(
+                (
+                    p
+                    for p in row.projects[0]["proposals"]
+                    if p["id"] == body.proposal_id and p["skill"] == body.skill
+                ),
+                None,
+            )
+            if row and row.note == alternatives.VERSION
+            else None
+        )
     if not proposal:
         raise HTTPException(409, "Предложение устарело. Повторите подбор.")
     rid = UUID(ctx["resume"])

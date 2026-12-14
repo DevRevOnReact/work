@@ -74,18 +74,25 @@ def main():
                         value["concept_note"] = ""
                         if not approvals:
                             value["pipeline"] = {"id": "c"*64, "anchors": [anchor], "gaps": ["Docker"], "matrix": []}
+                            value["pipeline"]["compare"] = name != "desktop"
                 elif path.endswith("/cv/synthesis"):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
-                    assert body == {"run_id": "c"*64, "skill": "Docker"}
+                    assert body["run_id"] == "c"*64 and body["skill"] == "Docker"
+                    if name != "desktop":
+                        assert body["compare"] and 0 < body["budget"] <= 103
                     steps.append(body)
                     value = {"next": ["scenarios", "mapping", "writing", None][len(steps)-1],
                              "research": {"brief": "Use multi-stage builds.", "sources": [], "live": 0},
                              "proposals": [{"id": "d"*64, "match": {**anchor, "project": "Checkout"},
                                             "text": "Built multi-stage Docker images for the checkout frontend."}]}
+                    if name != "desktop":
+                        value.update(next=None, models=["gemma4:e4b-it-qat","ministral-3:8b"])
+                        value["proposals"][0].update(model="ministral-3:8b",skill="Docker",covers=["Docker"])
                 elif path.endswith("/cv/synthesis/confirm"):
                     assert body["confirmed"] and body["anchor"] == anchor["id"] and body["project"] == "Checkout"
                     assert body["proposal_id"] == "d"*64
+                    assert bool(body.get("compare")) == (name != "desktop")
                     approvals.append(body)
                     value = {"count": 1}
                 elif path in {"/api/backend/assistant/cv/file", "/api/telegram-assistant/cv/document"}:
@@ -173,9 +180,12 @@ def main():
             expect(page.locator(".vacancy-cv .description")).to_contain_text("Built typed React checkout forms with validation.")
             expect(page.get_by_text("Delivery approach", exact=True)).to_have_count(0)
             expect(page.get_by_text("Концепция проекта", exact=True)).to_have_count(0)
-            page.get_by_text("Docker · 1 вариант", exact=True).click()
+            if name == "desktop":
+                page.get_by_text("Docker · 1 вариант", exact=True).click()
+            else:
+                expect(page.get_by_text("Docker · ministral-3:8b", exact=True)).to_be_visible()
             page.get_by_role("button", name="Проверить и дополнить").click()
-            assert len(steps) == 4 and not approvals
+            assert len(steps) == (4 if name == "desktop" else 1) and not approvals
             page.get_by_role("checkbox", name="Я выполнял эту работу", exact=False).check()
             page.get_by_role("button", name="Сохранить и пересобрать CV").click()
             expect(page.get_by_text("Сценарий сохранён", exact=False)).to_be_visible()
