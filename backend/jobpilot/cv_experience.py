@@ -125,6 +125,7 @@ def selected_facts(profile: Profile, vacancy: JobInput) -> list[ExperienceFact]:
                 i, f = pair
                 tools = {r["requirement"] for r in profile.evidence["cv_mapping"] if f.id in r["sources"]}
                 return (8 * len(tools - covered) + 5 * (f.id in retrieved)
+                        + 18 * (f.id in profile.evidence.get("cv_cases",{}))
                         + focus.score(f.text) + 10 * profile.evidence.get("cv_scores",{}).get(f.text,0.) - i * .001)
             pair = max(ranked, key=priority)
             ranked.remove(pair)
@@ -179,6 +180,23 @@ def validate_edits(edits: list[ExperienceEdit], profile: Profile, vacancy: JobIn
             raise ValueError("Remove job instructions and describe the implementation")
         if _numbers(edit.text) != _numbers(fact.text):
             raise ValueError("Experience metrics must retain their exact source values and order")
+        if fact.id in profile.evidence.get("cv_cases",{}):
+            from .cv_focus import sentences
+            from .cv_review import _mechanisms, _tools
+            source_parts, edited_parts = sentences(fact.text), sentences(edit.text)
+            if len(edited_parts)!=2:
+                raise ValueError("Use two sentences. Keep each source operation separate.")
+            for original,revision in zip(source_parts,edited_parts,strict=True):
+                if (_numbers(original)!=_numbers(revision) or _tools(original)!=_tools(revision)
+                        or _mechanisms(original)!=_mechanisms(revision)):
+                    raise ValueError("Keep every tool, mechanism and metric in its original sentence")
+                if re.match(r"^(?:This|That|As a result|Consequently|Therefore|In turn)\b",revision,re.I):
+                    raise ValueError("Describe the second operation directly without implying new causality")
+                if len(set(tokens(original)) & set(tokens(revision))) < .45 * len(set(tokens(original))):
+                    raise ValueError("Retain each operation and product from the corresponding source sentence")
+        for claim in ("secure","fault-tolerant","scalable","real-time","zero downtime","high availability","production-grade"):
+            if claim in edit.text.lower() and claim not in fact.text.lower():
+                raise ValueError("Remove the unsupported qualifier " + claim)
         review_rewrite(fact.text, edit.text)
         allowed = _detected(fact.text, VOCABULARY)
         if allowed & {"PostgreSQL", "MySQL", "SQLite"}: allowed.add("SQL")
@@ -237,7 +255,10 @@ def suggest_experience(profile: Profile, vacancy: JobInput, *,
               "Keep the product, tools, approval conditions, numbers, units and outcome direction. "
               "Use focus questions for emphasis only. No facts from examples, other records or the vacancy. "
               "Avoid lists, slogans, long dashes and invented outcomes. Preserve sentence-level tool bindings. "
-              "One or two sentences, up to 42 words. Return the original if already precise.")
+              "For a case, write a miniature engineering story. Follow its angle. Name the user-visible "
+              "constraint or the product first. Use the second sentence for the concrete decision or payoff. "
+              "Do not claim one fact caused the other. Keep each number in its original sentence. "
+              "One or two sentences, up to 46 words. Return the original if already precise.")
     accepted: dict[str, ExperienceEdit] = {}
     pending = dict(slots)
     declared = declared_skills(vacancy)
@@ -254,13 +275,15 @@ def suggest_experience(profile: Profile, vacancy: JobInput, *,
                 "direction":direction,"writing_focus":guide["focus"],"fictional_style_example_only":guide["example"],
                 "vacancy":{"title":vacancy.title},
                 "source_facts":[{**f.__dict__,"output_key":key,"relevant_tools":relevant_tools(f.text,vacancy),
+                                 "case":profile.evidence.get("cv_cases",{}).get(f.id),
                                  "project_context":profile.evidence.get("cv_context",{}).get(f.id,{}),
                                  "task_focus":task_focus(f.text,vacancy)[:1],
                                  "engineering_review":[v for k,v in profile.evidence.get("cv_guides",{}).items()
                                                        if k in concepts(f.text)][:1]}
                                 for key,f in pending.items()],
                 "previous_validation_errors":rejections},ensure_ascii=False)}],
-            "options":{"num_ctx":4096,"num_predict":550,"num_thread":settings().cv_model_threads,"temperature":.25},"keep_alive":"10m"}
+            "options":{"num_ctx":4096,"num_predict":550,"num_thread":settings().cv_model_threads,
+                       "temperature":.42 if not attempt and profile.evidence.get("cv_cases") else .2},"keep_alive":"10m"}
         try:
             response = httpx.post(settings().assistant_model_url.rstrip("/")+"/api/chat", json=payload,
                                   timeout=httpx.Timeout(remaining,connect=min(5,remaining)))

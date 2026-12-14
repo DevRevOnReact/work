@@ -143,6 +143,11 @@ def review_rewrite(source: str, edit: str) -> None:
         raise ValueError("Revise the achievement: " + ", ".join(sorted(issues)))
     if source == edit:
         return
+    if len(sentences(source)) > len(sentences(edit)) and re.search(
+        r"\b(?:so(?: that)?|thereby|which (?:led to|allowed|ensured|enabled)|resulting in|leading to|because)\b",
+        edit, re.I
+    ):
+        raise ValueError("Keep independent actions in separate sentences. Do not invent cause and effect.")
     if re.search(r"\b(?:increased|grew|raised|boosted)\b", source, re.I) and re.search(
             r"\b(?:cut|reduced|decreased|lowered)\b", edit, re.I) and not re.search(
             r"\b(?:cut|reduced|decreased|lowered)\b", source, re.I):

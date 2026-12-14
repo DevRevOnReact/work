@@ -9,7 +9,8 @@ type Report = {resume: {id: string; filename: string; reason: string}; filename:
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
-  pipeline?: {retrieved: number; matrix: {requirement: string; modality: string; demonstrated: boolean;
+  pipeline?: {retrieved: number; cases?: {employer: string; project: string; text: string; sources: string[]}[];
+    matrix: {requirement: string; modality: string; demonstrated: boolean;
     matches: {employer: string; bullet: string; sources: string[]; exact: boolean}[]}[]};
   quality?: {pages: number; words: number; minimum: number;
     criteria: {key: string; label: string; score: number; details: string}[]};
@@ -79,6 +80,18 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
       <p className="hint">{report.resume.reason} Навыки и формулировки опыта адаптированы под требования вакансии. Работодатели, должности и даты сохранены.</p>
+      {report.pipeline?.cases?.map(item => <details className="cv-quality" key={item.employer}>
+        <summary>Кейс · {item.project}</summary>
+        <strong>{item.employer}</strong>
+        <p lang="en">{item.text}</p>
+        <button type="button" className="button" onClick={async () => {
+          try {await navigator.clipboard.writeText(item.text); setMessage("Кейс скопирован");}
+          catch {setError("Скопируйте текст кейса вручную. Буфер обмена недоступен.");}
+        }}>Скопировать кейс</button>
+        <details><summary>Из каких фактов собран</summary>
+          <ul lang="en">{item.sources.map(source => <li key={source}>{source}</li>)}</ul>
+        </details>
+      </details>)}
       {report.quality && <details className="cv-quality"><summary>Редакционная оценка CV · {report.quality.pages} стр.</summary>
         <p className="hint">JobPilot оценивает CV по {report.quality.criteria.length} критериям. Оценки не предсказывают решение работодателя.</p>
         <ul>{report.quality.criteria.map(criterion => <li key={criterion.key}>

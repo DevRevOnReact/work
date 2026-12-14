@@ -13,6 +13,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from .cv_experience import LIBRARY, ExperienceEdit
+from .cv_cases import compose_cases
 from .cv_knowledge import records, retrieve, similar_claim
 from .cv_pdf import Block
 from .cv_retrieval import concepts, research
@@ -22,7 +23,7 @@ from .domain import JobInput, Profile
 from .models import Candidate, CVCaseCache, Resume, now
 from .task_rules import task_set
 
-VERSION = "evidence-map-3"
+VERSION = "evidence-map-4"
 
 
 def requirements(job: JobInput) -> dict:
@@ -78,6 +79,19 @@ def prepare_context(
         )
         if origin:
             fact.update(origin=origin["origin"], source_id=origin["id"], project=origin["project"])
+    enriched, plans = compose_cases(enriched,job,facts)
+    if plans:
+        prior = {(f["employer"],f["text"]):f for f in facts}
+        facts = records(enriched)
+        for fact in facts:
+            previous = prior.get((fact["employer"],fact["text"]))
+            if previous:
+                fact.update({k:previous[k] for k in ("origin","source_id","semantic","project") if k in previous})
+            for case in plans:
+                if (case["employer"],case["text"])==(fact["employer"],fact["text"]):
+                    case["id"]=fact["id"]
+                    fact.update(project=case["project"],origin="case",parts=case["parts"],
+                                semantic=enriched.evidence.get("cv_scores",{}).get(fact["text"],0.))
     mapping = []
     for term in role_terms(job):
         base = replace(term, term=term.skill)
@@ -95,6 +109,8 @@ def prepare_context(
     evidence = {
         **enriched.evidence,
         "cv_pipeline": VERSION,
+        "cv_cases":{c["id"]:{"project":c["project"],"angle":c["angle"],"guide":c["guide"]}
+                    for c in plans if "id" in c},
         "cv_mapping": mapping,
         "cv_context": {
             f["id"]: {
@@ -113,6 +129,7 @@ def prepare_context(
     }
     trace = {
         "version": VERSION,
+        "case_plans":plans,
         "retrieval": diagnostics,
         "requirements": req,
         "research": guides,
@@ -223,7 +240,13 @@ def final_review(
             ]
             link["sources"] = [f["id"] for f in linked]
             link["projects"] = [f["project"] for f in linked if f["project"]]
+            link["parts"] = [part["id"] for f in linked for part in f.get("parts",[])]
         row["demonstrated"] = any(m["exact"] and m["sources"] for m in row["matches"])
+    for case in trace["case_plans"]:
+        rendered_case = next((e.text for e in edits if e.source_id==case.get("id")),case["text"])
+        case["included"] = (case["employer"].translate(str.maketrans("—–‑","---")),rendered_case) in pairs
+        if case["included"]:
+            case["final_text"]=rendered_case
     trace.update(
         generation=[e.model_dump() for e in edits],
         final_matrix=rows,

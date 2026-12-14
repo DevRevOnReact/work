@@ -92,6 +92,9 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "quality":selection["quality"],
             "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
                         "retrieval":trace["retrieval"],
+                        "cases":[{"employer":c["employer"],"project":c["project"],"text":c["final_text"],
+                                  "sources":[s["text"] for s in c["parts"]]}
+                                 for c in trace["case_plans"] if c["included"]],
                         "review":trace["review"], "retrieved":len(trace["retrieved"]),
                         "validation":trace["validation"], "generation_note":concept_note},
             "case_cache_hit": cache_hit,

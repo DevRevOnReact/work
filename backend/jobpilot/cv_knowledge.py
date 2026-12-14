@@ -195,8 +195,11 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict,
             row.get(k, "") for k in ("project", "architecture", "integration", "problem", "text")
         )
         semantic = scores.get(text,0.)
-        score = sum(t.priority for t in matches) + 6 * similarity(query, context) + 10 * semantic
-        if not matches and semantic < .42 and (len(concepts(query) & concepts(context)) < 2 or similarity(query, context) < 0.5):
+        # A concrete requested problem can outrank general technology overlap.
+        tasks = r"\b(?:bundle size|lazy loading|browser errors|state management|paywall|subscription conversion|response latency|request tracing|time to interactive|internationalization|permission checks|content generation|progress updates|asynchronous|failure states|API contracts)\b"
+        direct = set(re.findall(tasks,context.lower())) & set(re.findall(tasks,query.lower()))
+        score = sum(t.priority for t in matches) + 6 * similarity(query, context) + 10 * semantic + 8 * len(direct)
+        if not direct and not matches and semantic < .42 and (len(concepts(query) & concepts(context)) < 2 or similarity(query, context) < 0.5):
             continue
         row.update(
             rank=score,
