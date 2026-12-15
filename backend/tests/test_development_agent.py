@@ -123,3 +123,39 @@ async def test_partial_draft_survives_timeout_and_is_not_ready(setup, monkeypatc
     continued = await agent.checkout(None, job)
     assert "checkpoint" in continued.current[FILE]
     assert continued.original[FILE] == SOURCE.decode()
+
+
+@pytest.mark.parametrize("ignores_limit", [False, True])
+async def test_repeated_read_requires_action(setup, monkeypatch, ignores_limit):
+    read = step("read", start=1)
+    actions = iter([read, read, read if ignores_limit else step("edit", code="    return 'new'"), step("finish")])
+    choices = []
+
+    async def send(self, url, **kwargs):
+        choices.append(kwargs["json"]["format"]["properties"]["action"]["enum"])
+        msg = {"message": {"content": next(actions).model_dump_json()}}
+        return httpx.Response(200, request=httpx.Request("POST", url), json=msg)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", send)
+    job = agent.Job("Исправь подпись")
+    await agent.run("loop", job, None)
+    assert sum(line.startswith("Изучаю") for line in job.steps) == 1
+    assert set(choices[2]) == {"edit", "create", "clarify"}
+    if ignores_limit:
+        assert len(choices) == 3
+        assert job.state == "failed" and "повторяет" in job.summary
+    else:
+        assert "read" in choices[3]
+        assert job.state == "ready"
+        assert "return 'new'" in job.result["files"][0]["text"]
+
+
+async def test_vacancy_request_prefetches_ui_and_api(setup):
+    ws = await agent.checkout(None, None)
+    ui = "frontend/components/vacancy-cv.tsx"
+    api = "backend/jobpilot/cv_api.py"
+    paths = ["backend/jobpilot/models.py", api, ui, "frontend/components/vacancy-reply-link.tsx"]
+    ws.entries = {p: {**ws.entries[FILE], "path": p} for p in paths}
+    snippet = await agent.seed_context(None, ws, paths, "Добавлять по ссылке вакансию и генерировать cv")
+    assert set(ws.windows) == {ui, api}
+    assert ui in snippet and api in snippet
