@@ -35,7 +35,9 @@ EVAL = "Shipped a production LLM assistant that dispatched tool calls and evalua
 def test_instant_scenarios_are_review_only(db):
     from jobpilot.cv_alternatives import instant
 
-    original = profile("Connected the editor to generation jobs with progress updates, provider callbacks, and retries.\n• Built an LLM-assisted CRM import with review of ambiguous column mappings and invalid rows.")
+    original = profile(
+        "Connected the editor to generation jobs with progress updates, provider callbacks, and retries.\n• Built an LLM-assisted CRM import with review of ambiguous column mappings and invalid rows."
+    )
     p, trace = prepare_context(db, original, VACANCY, [], online=False)
     blocks, _, content = prepare_pdf(p, VACANCY, role_plan(p, VACANCY), [])
     final_review(trace, p, VACANCY, blocks, [], content)
@@ -45,6 +47,65 @@ def test_instant_scenarios_are_review_only(db):
     assert all(item["match"] and item["text"] not in p.resume_text for item in proposals)
     assert trace["mandatory_coverage"]["covered"] == 0
     assert instant({**ctx, "projects": []}) == []
+
+
+def test_assignment_and_selection_require_workflow_overlap(db):
+    from jobpilot.cv_alternatives import briefs, rank, MODELS
+
+    original = profile(
+        "Connected the editor to generation jobs with progress updates, provider callbacks, and retries.\n"
+        "• Built a sales assistant that converts questions into typed reporting plans and parameterized SQL.\n"
+        "• Implemented chorus rewrites tied to a draft version. Users can undo a rewrite."
+    )
+    p, trace = prepare_context(db, original, VACANCY, [], online=False)
+    blocks, _, pdf = prepare_pdf(p, VACANCY, role_plan(p, VACANCY), [])
+    final_review(trace, p, VACANCY, blocks, [], pdf)
+    ctx = context(original, Resume(id="test", sha256="test"), trace, [])
+    tasks = briefs(ctx)
+    assert len({item["work"] for item in tasks}) == 3
+    assert all("employer" not in item for item in tasks)
+    good = (
+        "Buffered Anthropic streaming chunks by generation job ID in the editor. "
+        "Late chunks from a cancelled job no longer overwrite a new song."
+    )
+    wrong = (
+        "Buffered Anthropic streaming chunks by request ID in the medical portal. "
+        "Late chunks from a cancelled request no longer overwrite patient records."
+    )
+    generic = "Parsed Anthropic streaming events and buffered partial response chunks before rendering the completed message."
+    chosen = rank(ctx, {MODELS[0]: [wrong, generic, good]})
+    assert chosen[0]["text"] == good
+    assert "generation jobs" in chosen[0]["match"]["text"]
+    assert wrong not in [item["text"] for item in chosen]
+
+
+def test_case_editor_keeps_consequence_and_drops_unrelated_claim():
+    from jobpilot.cv_alternatives import edit_pair
+
+    text = (
+        "Buffered streaming events by job ID. The editor checks the current job. "
+        "It ignores late updates, ensuring the checkout always succeeds."
+    )
+    assert edit_pair(text) == (
+        "Buffered streaming events by job ID. The editor checks the current job and ignores late updates."
+    )
+    assert not edit_pair("Buffered events. High latency discards updates.")
+
+
+def test_briefs_follow_other_vacancies_without_ai_keywords():
+    from jobpilot.cv_alternatives import briefs
+
+    for skill, work in [
+        ("React", "Built a React checkout with optimistic cart updates."),
+        ("PostgreSQL", "Indexed PostgreSQL invoices by tenant and billing date."),
+        ("Docker", "Built Docker images for the reporting service."),
+    ]:
+        ctx = {
+            "requirements": {"pending": plan(job(f"Requirements:\n{skill} required.", "Developer"))},
+            "projects": [{"id": "1", "text": work, "period": "2022 - 2025"}],
+        }
+        assert briefs(ctx)[0]["work"] == work
+        assert briefs(ctx)[0]["target"] == skill
 
 
 def test_tensorpass_mandatory_first_through_pdf(db, monkeypatch):
