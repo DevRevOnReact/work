@@ -6,13 +6,15 @@ type Anchor = {id: string; period: string; employer: string; text: string};
 type Proposal = {id: string; text: string; skill?: string; model?: string; covers?: string[]; match: (Anchor & {project: string}) | null};
 export type SynthesisPlan = {id: string; gaps: string[]; anchors: Anchor[]; compare?: boolean; startTime?: number; instant?: Proposal[]};
 type Props = SynthesisPlan & {request: (suffix: string, body: unknown) => Promise<Response>;
-  disabled: boolean; onSaved: () => void};
+  disabled: boolean; onSaved: () => void; onCases: () => Promise<void>};
 type Result = {next: keyof typeof stages | null; proposals: Proposal[]; models?: string[];
   research: {brief: string; live: number; sources: {kind: string; url: string; excerpt?: string}[]}};
 const stages = {research: "Изучаю источники", scenarios: "Составляю варианты",
   mapping: "Сопоставляю с проектами", writing: "Проверяю формулировки"};
 
-export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onSaved, compare, startTime, instant}: Props) {
+export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onSaved, onCases, compare, startTime, instant}: Props) {
+  const rebuild = useRef(onCases);
+  useEffect(() => {rebuild.current = onCases;}, [onCases]);
   const ready = "Сценарии по вашим проектам";
   const [results, setResults] = useState<Record<string, Result>>((): Record<string, Result> => instant?.length ?
     {[ready]: {proposals:instant, next:null, research:{brief:"",live:0,sources:[]}}} : {});
@@ -43,6 +45,8 @@ export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onS
         if (!active) return;
         if (result.next) setStage(result.next);
         else {
+          if (result.proposals.length) await rebuild.current();
+          if (!active) return;
           setResults(prev => ({...prev, [batch ? group : skill]: result}));
           setDetail("");
           setStage("research");
@@ -63,7 +67,7 @@ export function ExperienceSynthesizer({id, gaps, anchors, request, disabled, onS
 
   return <section className="cv-synthesis" aria-label="Сценарии для Experience">
     <h4>Дополнить Experience {!compare && <>· {Object.keys(results).length} из {gaps.length}</>}</h4>
-    <p className="hint">Это варианты для проверки. В PDF попадёт только ваш опыт. Текущий CV уже можно скачать.</p>
+    <p className="hint">Кейсы с привязкой к месту работы добавляются в PDF автоматически. Ручное сохранение нужно только для базы опыта.</p>
     {skill && !draft && <div>
       <p role="status">{paused ? "Пауза" : batch ? "Подбираю кейсы с Huihui Qwen и Gemma" : stages[stage]} · {batch ? "Вся вакансия" : skill}</p>
       <button type="button" className="button" onClick={() => {setError(""); setPaused(!paused);}}>

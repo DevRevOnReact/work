@@ -38,10 +38,12 @@ class CVInput(BaseModel):
     project_cases: list[ProjectConcept] | None = Field(default=None, max_length=2)
     experience_edits: list[ExperienceEdit] | None = Field(default=None, max_length=4)
     refresh_cases: bool = False
+    auto_cases: bool = False
 
 
 class CVDownloadInput(CVInput):
     document_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    case_snapshot: str = Field(default="", pattern=r"^(?:[a-f0-9]{64})?$")
 
 
 def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tuple[dict, bytes]:
@@ -98,6 +100,28 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 gaps = [t["skill"] for t in ctx["gaps"]]
                 anchors = [{k:p[k] for k in ("id", "employer", "period", "text")}
                            for p in ctx["projects"] if not p["project"]]
+        used: list[dict] = []
+        if body.auto_cases:
+            from .cv_assembly import assemble, proposals
+            from io import BytesIO
+            from pypdf import PdfReader
+            if isinstance(body,CVDownloadInput):
+                snapshot = cached(db,body.case_snapshot) if body.case_snapshot else None
+                saved_run = snapshot.projects[0] if snapshot and snapshot.note==VERSION else {}
+                if (saved_run.get("base_digest")!=hashlib.sha256(content).hexdigest()
+                        or saved_run.get("resume_sha")!=resume.sha256
+                        or saved_run.get("requirements")!=trace["requirements"]):
+                    raise HTTPException(409,"Версия CV устарела. Создайте CV заново.")
+                items = saved_run["auto_cases"]
+            else:
+                items = proposals(db,trace["synthesis"],instant_cases) if trace.get("synthesis") else []
+            trace.update(base_digest=hashlib.sha256(content).hexdigest(),resume_sha=resume.sha256)
+            blocks,content,used=assemble(blocks,content,items)
+            trace["auto_cases"]=used
+            if used:
+                selection["quality"]["pages"]=len(PdfReader(BytesIO(content)).pages)
+                selection["words"]=sum(len(b.text.split()) for b in blocks)
+                trace["validation"].update(pages=selection["quality"]["pages"],sha256=hashlib.sha256(content).hexdigest())
         run_id = save_trace(db, trace) if generate_concept else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
@@ -105,7 +129,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
     return {**plan, "resume": {"id": resume.id, "filename": resume.filename, "reason": reason},
             "vacancy": {"title": vacancy.title, "company": vacancy.company},
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
-            "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
+            "auto_count":len(used), "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
             "quality":selection["quality"],
             "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
                         "mandatory_coverage":trace["mandatory_coverage"],

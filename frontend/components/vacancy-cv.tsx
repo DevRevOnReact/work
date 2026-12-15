@@ -8,7 +8,7 @@ type Term = {skill: string; term: string; quote?: string; line?: number; require
 type ExperienceEdit = {source_id: string; employer: string; text: string};
 type Report = {resume: {id: string; filename: string; reason: string}; filename: string;
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
-  warnings: string[]; preview_text: string; document_sha256: string;
+  warnings: string[]; preview_text: string; document_sha256: string; auto_count?: number; snapshot?: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
   pipeline?: Partial<SynthesisPlan> & {retrieved: number; cases?: {employer: string; project: string; text: string; sources: string[]}[];
     mandatory_coverage?: {covered: number; total: number;
@@ -55,7 +55,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     setBusy(true); setError(""); setMessage(""); setReport(null);
     try {
       setReport(await (await request("", {...source, resume_id: confirmedResume || source.resume_id,
-        refresh_cases: Boolean(report)})).json());
+        auto_cases:true, refresh_cases: Boolean(report)})).json());
       if (confirmedResume) setMessage("Сценарий сохранён в опыте. CV пересобрано с учётом новой записи.");
     }
     catch (e) {setError(e instanceof Error ? e.message : "Не удалось подготовить CV");}
@@ -64,12 +64,24 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
   useEffect(() => {
     if (autoPrepare && !started.current) {started.current = true; void prepare();}
   }, [autoPrepare, prepare]);
+  async function rebuildCases() {
+    if (!report) return;
+    const run = report.pipeline?.id;
+    setBusy(true);
+    try {
+      const next: Report = await (await request("", {...source, auto_cases:true, resume_id:report.resume.id,
+        experience_edits:report.experience_edits || []})).json();
+      setReport(prev => prev?.pipeline?.id===run && next.pipeline ?
+        {...next,snapshot:next.pipeline.id,pipeline:{...next.pipeline,id:run}} : prev);
+    } finally {setBusy(false);}
+  }
   async function download() {
     if (!report) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await request(telegram ? "/document" : "/file", {...source,
         resume_id: report.resume.id, document_sha256: report.document_sha256,
+        ...(report.auto_count ? {auto_cases:true,case_snapshot:report.snapshot || report.pipeline?.id} : {}),
         experience_edits: report.experience_edits || []});
       if (telegram) {setMessage("CV отправлено вам в личный чат с ботом."); return;}
       const url = URL.createObjectURL(await response.blob());
@@ -107,7 +119,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       })()}
       {report.pipeline?.id && report.pipeline.gaps?.length && report.pipeline.anchors?.length ?
         <ExperienceSynthesizer key={report.pipeline.id} id={report.pipeline.id} gaps={report.pipeline.gaps}
-          compare={report.pipeline.compare} startTime={startTime.current} instant={report.pipeline.instant}
+          compare={report.pipeline.compare} startTime={startTime.current} instant={report.pipeline.instant} onCases={rebuildCases}
           anchors={report.pipeline.anchors} request={request} disabled={busy}
           onSaved={() => void prepare(report.resume.id)}/> : null}
       {report.pipeline?.cases?.map(item => <details className="cv-quality" key={item.employer}>
@@ -146,6 +158,8 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
         {(report.included || report.matched).length ? <ul>{(report.included || report.matched).map(term =>
           <li key={term.skill}><strong>{term.term}</strong></li>)}</ul> : <p>CV адаптировано по описанию задач вакансии.</p>}
       </details>
+      {!!report.auto_count && <p role="status">В Experience автоматически добавлено кейсов: {report.auto_count}.
+        Это сгенерированные сценарии. Оценка исходного опыта и база профиля не менялись.</p>}
       <details><summary>Просмотреть текст CV</summary><p className="description">{report.preview_text}</p></details>
       {report.warnings.map(warning => <p className="hint" key={warning}>{warning}</p>)}
       <button type="button" className="button primary" disabled={busy} onClick={() => void download()}>

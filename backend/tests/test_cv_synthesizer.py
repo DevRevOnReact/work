@@ -66,6 +66,9 @@ def test_alternatives_are_ranked_cached_and_confirmed(pipeline, monkeypatch, tim
     assert "Docker" in item["covers"] and "PostgreSQL" in item["text"]
     body["skill"] = item["skill"]
     assert item["text"] not in before["preview_text"]
+    auto = client.post("/assistant/cv",json={**source,"auto_cases":True,"experience_edits":[]}).json()
+    assert item["text"] in auto["preview_text"]
+    assert auto["auto_count"] == sum(bool(p["match"]) for p in result["proposals"])
     assert client.post(PATH + "/confirm", json=approval(body, result)).status_code == 200
     assert item["text"] in client.post("/assistant/cv", json=source).json()["preview_text"]
 
@@ -125,6 +128,26 @@ def approval(request, result):
         "text": item["text"],
         "confirmed": True,
     }
+
+
+def test_auto_assembly_download_does_not_mutate_profile(db, pipeline):
+    from hashlib import sha256
+    from copy import deepcopy
+    client, req, source, _, before = pipeline
+    original = deepcopy(db.get(Candidate,1).facts)
+    proposals = finish(client,req)["proposals"]
+    payload = {**source,"auto_cases":True,"experience_edits":before["experience_edits"]}
+    report = client.post("/assistant/cv",json=payload).json()
+    assert report["auto_count"] >= 1
+    for item in proposals:
+        if item["match"]:
+            assert item["text"] in report["preview_text"]
+    assert db.get(Candidate,1).facts == original
+    download = {**payload,"case_snapshot":report["pipeline"]["id"],"document_sha256":report["document_sha256"]}
+    pdf = client.post("/assistant/cv/file",json=download)
+    assert pdf.status_code == 200, pdf.text[:100]
+    assert sha256(pdf.content).hexdigest() == report["document_sha256"]
+    assert client.post("/assistant/cv/file",json={**download,"case_snapshot":"0"*64}).status_code==409
 
 
 def test_four_stages_and_explicit_approval_survive_pdf(db, pipeline):
