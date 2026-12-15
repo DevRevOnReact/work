@@ -42,3 +42,18 @@ def test_developer_access(monkeypatch):
     monkeypatch.setattr(settings(), "auth_required", False)
     assert client.post(PATH, json={**BODY, "instruction": "github_pat_fake"}).status_code == 422
     assert client.post(PATH, json={**BODY, "files": BODY["files"] * 2}).status_code == 422
+
+
+@pytest.mark.parametrize("edits,status", [([], 200), ([EDIT], 422)])
+def test_developer_without_files_can_only_advise(monkeypatch, edits, status):
+    monkeypatch.setattr(settings(), "auth_required", False)
+    monkeypatch.setattr(settings(), "assistant_model_url", "http://model.test")
+
+    def answer(url, **kwargs):
+        assert json.loads(kwargs["json"]["messages"][1]["content"])["files"] == {}
+        content = json.dumps({"message": "План", "edits": edits})
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": content}})
+
+    monkeypatch.setattr(httpx, "post", answer)
+    response = TestClient(app).post(PATH, json={"instruction": "Как добавить ссылку на вакансию?"})
+    assert response.status_code == status

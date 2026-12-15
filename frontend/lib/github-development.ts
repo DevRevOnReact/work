@@ -6,31 +6,31 @@ export type FileDraft = Entry & {original: string; text: string; first: number; 
 export type Revision = {sha: string; tree: string; files: Entry[]};
 export type Edit = {path: string; start: number; end: number; replacement: string};
 
-async function git<T>(path: string, token = "", data?: object): Promise<T> {
+async function git<T>(path: string, token = "", data?: object, signal?: AbortSignal): Promise<T> {
   const headers = new Headers({Accept: "application/vnd.github+json"});
   if (token) headers.set("Authorization", "Bearer " + token);
   if (data) headers.set("Content-Type", "application/json");
   const response = await fetch(api + path, {method: data ? "POST" : "GET", headers,
     body: data ? JSON.stringify(data) : undefined, cache: "no-store", redirect: "error",
-    credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(25000)});
+    credentials: "omit", referrerPolicy: "no-referrer", signal: signal ?? AbortSignal.timeout(25000)});
   if (!response.ok) throw new Error("GitHub " + response.status + (response.status === 401 || response.status === 403
     ? ". Проверьте доступ к репозиторию и лимит запросов." : ". Проверьте состояние репозитория."));
   return response.json();
 }
 
 type Head = {sha: string; commit: {tree: {sha: string}}};
-export async function revision(): Promise<Revision> {
-  const head = await git<Head>("/commits/main");
+export async function revision(signal = AbortSignal.timeout(10000)): Promise<Revision> {
+  const head = await git<Head>("/commits/main", "", undefined, signal);
   const tree = head.commit.tree.sha;
-  const result = await git<{tree: Entry[]; truncated: boolean}>("/git/trees/" + tree + "?recursive=1");
+  const result = await git<{tree: Entry[]; truncated: boolean}>("/git/trees/" + tree + "?recursive=1", "", undefined, signal);
   if (result.truncated) throw new Error("GitHub вернул неполный список файлов.");
   return {sha: head.sha, tree, files: result.tree.filter(f => f.type === "blob" &&
     ["100644", "100755"].includes(f.mode) && f.size > 0 && f.size <= 500000 &&
     /^(backend|frontend|android|scripts|docs)\/[\w./[\]()-]+\.(py|tsx?|css|java|md)$/.test(f.path))};
 }
 
-export async function loadFile(entry: Entry): Promise<FileDraft> {
-  const blob = await git<{content: string; encoding: string}>("/git/blobs/" + entry.sha);
+export async function loadFile(entry: Entry, signal = AbortSignal.timeout(10000)): Promise<FileDraft> {
+  const blob = await git<{content: string; encoding: string}>("/git/blobs/" + entry.sha, "", undefined, signal);
   if (blob.encoding !== "base64") throw new Error("Недоступный формат файла.");
   const text = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true})
     .decode(Uint8Array.from(atob(blob.content), c => c.charCodeAt(0)));

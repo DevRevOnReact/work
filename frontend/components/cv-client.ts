@@ -3,14 +3,14 @@ import type {Report, Source} from "./vacancy-cv";
 
 export function useAssistantRequest(telegram: boolean, prefix = "") {
   const base = telegram ? "/api/telegram-assistant" : "/api/backend/assistant";
-  const request = useCallback(async (suffix: string, body: unknown) => {
+  const request = useCallback(async (suffix: string, body: unknown, signal?: AbortSignal) => {
     const headers = new Headers({"Content-Type": "application/json"});
     if (telegram) {
       const signature = window.Telegram?.WebApp?.initData;
       if (!signature) throw new Error("Откройте вакансию из своего Telegram-бота.");
       headers.set("X-Telegram-Init-Data", signature);
     }
-    const response = await fetch(base + prefix + suffix, {method: "POST", headers, body: JSON.stringify(body), cache: "no-store"});
+    const response = await fetch(base + prefix + suffix, {method: "POST", headers, signal, body: JSON.stringify(body), cache: "no-store"});
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(typeof data.detail === "string" ? data.detail : "Не удалось получить ответ. Попробуйте ещё раз.");

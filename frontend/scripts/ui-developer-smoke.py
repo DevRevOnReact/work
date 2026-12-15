@@ -7,7 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3000"
-    path = "frontend/app/chat/page.tsx"
+    path = "frontend/components/vacancy-cv.tsx"
     fixture = "local-browser-fixture"
     writes = []
     head = "initial"
@@ -42,6 +42,11 @@ def main():
         page.route("https://api.github.com/**", route_api)
         page.route("**/api/backend/assistant/develop", route_api)
         page.goto(base + "/chat?mode=develop")
+        task = "сделай добавление ссылки на вакансию для которой хочу сгенерировать cv"
+        page.get_by_label("Задача по коду").fill(task)
+        page.get_by_label("Отправить задачу").click()
+        page.get_by_text("Отклонить", exact=True).click()
+        page.get_by_label("Убрать " + path).click()
         page.get_by_label("Добавить файл").select_option(path)
         expect(page.locator("summary")).to_be_visible()
         page.get_by_label("Задача по коду").fill("Измени заголовок")
@@ -67,6 +72,29 @@ def main():
         assert writes[3][1]["draft"] and writes[3][1]["base"] == "main"
         assert fixture not in page.evaluate("JSON.stringify([localStorage,sessionStorage])")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        offline = browser.new_page()
+        offline.set_default_timeout(5000)
+        pending = []
+        offline.route("https://api.github.com/**", lambda route: pending.append(route))
+        def consult(route):
+            assert route.request.post_data_json["files"] == []
+            route.fulfill(json={"message": "План без кода", "edits": []})
+        offline.route("**/api/backend/assistant/develop", consult)
+        offline.goto(base + "/chat?mode=develop")
+        composer = offline.get_by_label("Задача по коду")
+        composer.fill(task)
+        composer.press("Enter")
+        offline.get_by_text("Отменить запрос", exact=True).click()
+        expect(composer).to_have_value(task)
+        expect(composer).to_be_enabled()
+        pending[0].abort()
+        expect(offline.get_by_text("Повторить загрузку GitHub")).to_be_visible()
+        offline.get_by_label("Отправить задачу").click()
+        expect(offline.get_by_text("План без кода")).to_be_visible()
+        expect(offline.get_by_text("Принять в черновик")).to_have_count(0)
+        offline.route("https://api.github.com/**", route_api)
+        offline.get_by_text("Повторить загрузку GitHub").click()
+        expect(offline.get_by_label("Добавить файл")).to_be_visible()
         browser.close()
         print("Developer preview, stale revision, branch, draft PR and storage checks passed")
 
