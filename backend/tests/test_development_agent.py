@@ -154,7 +154,8 @@ async def test_vacancy_request_prefetches_ui_and_api(setup):
     ws = await agent.checkout(None, None)
     ui = "frontend/components/vacancy-cv.tsx"
     api = "backend/jobpilot/cv_api.py"
-    paths = ["backend/jobpilot/models.py", api, ui, "frontend/components/vacancy-reply-link.tsx"]
+    paths = ["backend/jobpilot/models.py", api, ui, "frontend/components/vacancy-reply-link.tsx",
+             "backend/tests/test_vacancy_cv.py"]
     ws.entries = {p: {**ws.entries[FILE], "path": p} for p in paths}
     snippet = await agent.seed_context(None, ws, paths, "Добавлять по ссылке вакансию и генерировать cv")
     assert set(ws.windows) == {ui, api}

@@ -3,6 +3,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -25,7 +26,9 @@ router = APIRouter(prefix="/assistant/develop/tasks", dependencies=[Depends(auth
 REPO = "https://api.github.com/repos/DevRevOnReact/work"
 STEPS = 10
 SECRET = re.compile(r"github_pat_[a-zA-Z0-9_]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY")
-TS = Path(__file__).resolve().parents[2] / "frontend/node_modules/typescript/lib/typescript.js"
+# Installed wheels live outside the frontend tree. Docker supplies the exact compiler path.
+_LOCAL_TS = Path(__file__).resolve().parents[2] / "frontend/node_modules/typescript/lib/typescript.js"
+TS = Path(os.environ.get("JOBPILOT_TYPESCRIPT_PATH", str(_LOCAL_TS)))
 # Parse only. Never run source code, installation hooks or commands supplied by the model.
 PARSE_TS = """
 const ts = require(process.argv[1]);
@@ -75,7 +78,7 @@ jobs: dict[str, Job] = {}
 
 
 def validate(path: str, text: str) -> None:
-    if not text.strip() or "\0" in text or SECRET.search(text) or re.search(r"^(<<<<<<<|=======|>>>>>>>)", text, re.M):
+    if not text.strip() or "\0" in text or SECRET.search(text) or re.search(r"^(<<<<<<<|=======|>>>>>>>)", text, re.MULTILINE):
         raise ValueError("Empty file, merge markers or secret in output.")
     if path.endswith(".py"):
         try:
@@ -84,7 +87,7 @@ def validate(path: str, text: str) -> None:
             raise ValueError(f"Line {e.lineno}: {e.msg}") from None
     if path.endswith((".ts", ".tsx")):
         check = subprocess.run(["node", "--max-old-space-size=192", "-e", PARSE_TS, str(TS), path],
-                               input=text, capture_output=True, text=True, timeout=12)
+                               input=text, capture_output=True, text=True, timeout=12, check=False)
         if check.returncode:
             raise Failure("Проверка TypeScript недоступна. Черновик не опубликован.")
         if check.stdout:
@@ -264,7 +267,7 @@ def ranked_files(paths: list[str], task: str) -> list[str]:
             return 0
         return (10 * len(overlap) + 4 * int("cv" in overlap) + 2 * int("api" in parts)
                 + int(path.startswith("frontend/components/")) - len(parts)
-                - 6 * int("test" in parts or path.startswith("docs/")))
+                - 12 * int("test" in parts or path.startswith("docs/")))
 
     return sorted((p for p in paths if score(p) > 0), key=lambda p: (-score(p), p))
 
@@ -392,7 +395,7 @@ async def run(key: str, job: Job, previous: Job | None) -> None:
     except httpx.HTTPError as e:
         target = "GitHub" if e.request.url.host == "api.github.com" else "Huihui"
         job.state, job.summary = "failed", f"Ошибка подключения к {target}. Повторите позже."
-    except Exception:
+    except Exception:  # noqa: BLE001 - Background jobs must always leave the running state.
         job.state, job.summary = "failed", "Обработка задачи прервана. Изменения не опубликованы."
     finally:
         job.ended = monotonic()
