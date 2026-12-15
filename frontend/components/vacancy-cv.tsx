@@ -55,7 +55,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     setBusy(true); setError(""); setMessage(""); setReport(null);
     try {
       setReport(await (await request("", {...source, resume_id: confirmedResume || source.resume_id,
-        auto_cases:true, refresh_cases: Boolean(report)})).json());
+        huihui_only:true, auto_cases:true, refresh_cases: Boolean(report)})).json());
       if (confirmedResume) setMessage("Сценарий сохранён в опыте. CV пересобрано с учётом новой записи.");
     }
     catch (e) {setError(e instanceof Error ? e.message : "Не удалось подготовить CV");}
@@ -80,7 +80,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await request(telegram ? "/document" : "/file", {...source,
-        resume_id: report.resume.id, document_sha256: report.document_sha256,
+        resume_id: report.resume.id, document_sha256: report.document_sha256, huihui_only:true,
         ...(report.auto_count ? {auto_cases:true,case_snapshot:report.snapshot || report.pipeline?.id} : {}),
         experience_edits: report.experience_edits || []});
       if (telegram) {setMessage("CV отправлено вам в личный чат с ботом."); return;}
@@ -97,7 +97,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       {busy ? "Готовим CV…" : report ? "Создать CV заново" : "Создать CV под вакансию"}</button>
     {error && <p className="notice error" role="alert">{error}</p>}
     {message && <p className="notice" role="status">{message}</p>}
-    {busy && <p className="hint" role="status">Адаптируем достижения внутри опыта работы под вакансию. Первая подготовка может занять до двух минут.</p>}
+    {busy && <p className="hint" role="status">Готовим CV с Huihui по выбранному резюме и вакансии. Подготовка может занять до двух минут.</p>}
     {report && <section className="panel padded">
       <h3>CV: {report.vacancy.title}</h3>
       <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>

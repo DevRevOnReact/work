@@ -39,6 +39,7 @@ class CVInput(BaseModel):
     experience_edits: list[ExperienceEdit] | None = Field(default=None, max_length=4)
     refresh_cases: bool = False
     auto_cases: bool = False
+    huihui_only: bool = False
 
 
 class CVDownloadInput(CVInput):
@@ -59,16 +60,16 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             candidate = db.get(Candidate, 1)
             resume, profile = select_resume(db, vacancy, Profile.model_validate(candidate.facts if candidate else {}))
             reason = "Подобрано подходящее направление резюме."
-        contexts = resume_contexts(db, profile)
+        contexts = [] if body.huihui_only else resume_contexts(db, profile)
         original = profile
-        profile, trace = prepare_context(db, profile, vacancy, contexts,
-            online=bool(generate_concept and body.experience_edits is None and settings().cv_public_research
+        profile, trace = prepare_context(db, profile, vacancy, contexts, resume_only=body.huihui_only,
+            online=bool(not body.huihui_only and generate_concept and body.experience_edits is None and settings().cv_public_research
                         and settings().assistant_model_url))
         plan = role_plan(profile, vacancy)
         edits = body.experience_edits or []
         concept_note = ""
         cache_hit = False
-        if body.experience_edits is None and generate_concept:
+        if not body.huihui_only and body.experience_edits is None and generate_concept:
             edits, concept_note, cache_hit = experience_for(db, profile, vacancy, refresh=body.refresh_cases,
                                                            attempts=trace.setdefault("attempts", []))
         validate_edits(edits, profile, vacancy, declared=declared_skills(vacancy))
@@ -88,7 +89,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
         gaps = []
         anchors = []
         instant_cases: list[dict] = []
-        if generate_concept and settings().assistant_model_url:
+        if not body.huihui_only and generate_concept and settings().assistant_model_url:
             owner = db.get(Candidate, 1)
             saved = owner.facts.get("resumes", {}).get(resume.id, {}) if owner else {}
             cards = saved.get("experience_cards", []) if saved.get("sha256") == resume.sha256 else []
@@ -101,11 +102,11 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 anchors = [{k:p[k] for k in ("id", "employer", "period", "text")}
                            for p in ctx["projects"] if not p["project"]]
         used: list[dict] = []
-        if body.auto_cases:
+        if body.auto_cases or body.huihui_only:
             from .cv_assembly import assemble, proposals
             from io import BytesIO
             from pypdf import PdfReader
-            if isinstance(body,CVDownloadInput):
+            if isinstance(body,CVDownloadInput) and (body.case_snapshot or body.auto_cases):
                 snapshot = cached(db,body.case_snapshot) if body.case_snapshot else None
                 saved_run = snapshot.projects[0] if snapshot and snapshot.note==VERSION else {}
                 if (saved_run.get("base_digest")!=hashlib.sha256(content).hexdigest()
@@ -113,6 +114,12 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                         or saved_run.get("requirements")!=trace["requirements"]):
                     raise HTTPException(409,"Версия CV устарела. Создайте CV заново.")
                 items = saved_run["auto_cases"]
+            elif isinstance(body,CVDownloadInput):
+                items=[]
+            elif body.huihui_only:
+                from .cv_direct import generate
+                db.commit()
+                items=generate(vacancy,trace["requirements"],blocks,synth.context(original,resume,trace,[]))
             else:
                 items = proposals(db,trace["synthesis"],instant_cases) if trace.get("synthesis") else []
             trace.update(base_digest=hashlib.sha256(content).hexdigest(),resume_sha=resume.sha256)
@@ -122,6 +129,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 selection["quality"]["pages"]=len(PdfReader(BytesIO(content)).pages)
                 selection["words"]=sum(len(b.text.split()) for b in blocks)
                 trace["validation"].update(pages=selection["quality"]["pages"],sha256=hashlib.sha256(content).hexdigest())
+        if body.huihui_only and not used:
+            plan["warnings"]=[*plan.get("warnings",[]),"Нет новых кейсов для размещения в Experience. Сохранён исходный опыт."]
         run_id = save_trace(db, trace) if generate_concept else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None

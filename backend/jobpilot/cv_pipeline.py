@@ -63,14 +63,14 @@ def requirements(job: JobInput) -> dict:
 
 
 def prepare_context(
-    db: Session, p: Profile, job: JobInput, contexts: list[tuple[Resume, Profile]], *, online: bool
+    db: Session, p: Profile, job: JobInput, contexts: list[tuple[Resume, Profile]], *, online: bool, resume_only: bool = False
 ) -> tuple[Profile, dict]:
     req = requirements(job)
     topics = tuple(dict.fromkeys(r["topic"] for r in req["mandatory"] if r["topic"]))
     guides = research(job, online, topics)
     from .cv_studies import references_for
     supplemental = references_for(req["mandatory"], online)
-    candidate = db.get(Candidate, 1)
+    candidate = None if resume_only else db.get(Candidate, 1)
     saved = candidate.facts.get("resumes", {}) if candidate else {}
     cards = {
         r.id: saved[r.id].get("experience_cards", [])
@@ -78,7 +78,12 @@ def prepare_context(
         if saved.get(r.id, {}).get("sha256") == r.sha256 and r.id in saved
     }
     diagnostics: dict = {}
-    enriched, added = retrieve(p, job, [other for _, other in contexts], cards, diagnostics=diagnostics)
+    added: list[dict]
+    if resume_only:
+        enriched,added=p,[]
+        diagnostics["mode"]="selected-resume"
+    else:
+        enriched, added = retrieve(p, job, [other for _, other in contexts], cards, diagnostics=diagnostics)
     # Explicit restatements of information in this profile. Do not infer a
     # programming language, client library or deployment from the job listing.
     text = enriched.resume_text
@@ -96,7 +101,9 @@ def prepare_context(
             fact.update(origin=origin["origin"], source_id=origin["id"], project=origin["project"])
             if origin.get("source_sha256") and origin["origin"] == "owner":
                 fact["confirmed_anchor"] = origin["anchor"]
-    enriched, plans = compose_cases(enriched,job,facts)
+    plans: list[dict] = []
+    if not resume_only:
+        enriched, plans = compose_cases(enriched,job,facts)
     if plans:
         prior = {(f["employer"],f["text"]):f for f in facts}
         facts = records(enriched)

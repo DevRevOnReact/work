@@ -35,6 +35,8 @@ def assemble(blocks: list[Block], content: bytes, items: list[dict]) -> tuple[li
     for i, b in enumerate(blocks):
         if b.kind == "heading":
             section = b.text
+            if section == "Experience" and i + 1 < len(blocks) and blocks[i + 1].kind in {"text", "bullet"}:
+                positions[-1] = i + 1
         if section == "Experience" and b.kind == "subheading":
             pos = i + 1
             while pos < len(blocks) and blocks[pos].kind == "meta":
@@ -43,6 +45,7 @@ def assemble(blocks: list[Block], content: bytes, items: list[dict]) -> tuple[li
     counts = Counter(blocks[i].text for i in positions)
     existing = [b.text for b in blocks if b.kind == "bullet"]
     additions: dict[int, list[Block]] = {}
+    replaced: set[int] = set()
     used: list[dict] = []
     output = blocks
     for item in items:
@@ -50,17 +53,41 @@ def assemble(blocks: list[Block], content: bytes, items: list[dict]) -> tuple[li
         if not match:
             continue
         employer = match["employer"].translate(str.maketrans("—–‑", "---"))
-        if counts[employer] != 1:
+        if "index" in match:
+            if match["index"] not in positions or (
+                match["index"] != -1 and blocks[match["index"]].text != employer
+            ):
+                continue
+            pos = positions[match["index"]]
+        elif counts[employer] != 1:
             continue
+        else:
+            pos = next(pos for i, pos in positions.items() if blocks[i].text == employer)
         text = item["text"]
-        if any(similar_claim(text, old) for old in existing):
+        duplicates = [old for old in existing if similar_claim(text, old)]
+        remove = None
+        if duplicates and "index" in match:
+            for j in range(pos, len(blocks)):
+                if blocks[j].kind in {"subheading", "heading"}:
+                    break
+                if (
+                    duplicates == [blocks[j].text]
+                    and j not in replaced
+                    and len(blocks[j].text.split()) < 10
+                    and len(text) > len(blocks[j].text)
+                    and not any(c.isdigit() for c in blocks[j].text)
+                ):
+                    remove = j
+                    break
+        if duplicates and remove is None:
             continue
-        pos = next(pos for i, pos in positions.items() if blocks[i].text == employer)
         bucket = additions.setdefault(pos, [])
         bucket.append(Block("bullet", text))
-        candidate = blocks.copy()
-        for offset, extra in sorted(additions.items(), reverse=True):
-            candidate[offset:offset] = extra
+        candidate = []
+        for i, block in enumerate(blocks):
+            candidate.extend(additions.get(i, []))
+            if i not in replaced and i != remove:
+                candidate.append(block)
         pdf = render_pdf(candidate, compact=True)
         pages = PdfReader(BytesIO(pdf)).pages
         if len(pages) > 2:
@@ -71,6 +98,8 @@ def assemble(blocks: list[Block], content: bytes, items: list[dict]) -> tuple[li
             bucket.pop()
             continue
         output, content = candidate, pdf
+        if remove is not None:
+            replaced.add(remove)
         existing.append(text)
         used.append(item)
     return output, content, used
