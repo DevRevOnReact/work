@@ -143,6 +143,11 @@ def test_auto_assembly_download_does_not_mutate_profile(db, pipeline):
         if item["match"]:
             assert item["text"] in report["preview_text"]
     assert db.get(Candidate,1).facts == original
+    refreshed = client.post("/assistant/cv", json={**payload, "refresh_cases": True})
+    assert refreshed.status_code == 200
+    for item in proposals:
+        if item["match"]:
+            assert item["text"] not in refreshed.json()["preview_text"]
     download = {**payload,"case_snapshot":report["pipeline"]["id"],"document_sha256":report["document_sha256"]}
     pdf = client.post("/assistant/cv/file",json=download)
     assert pdf.status_code == 200, pdf.text[:100]

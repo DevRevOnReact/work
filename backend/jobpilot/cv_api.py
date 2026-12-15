@@ -122,7 +122,12 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 db.commit()
                 ctx = synth.context(original,resume,trace,[])
                 ctx["variation"] = body.variation
+                if body.refresh_cases:
+                    ctx["draft_id"] = request.id.hex
                 items=generate(vacancy,trace["requirements"],blocks,ctx)
+            elif body.refresh_cases:
+                # Both ranked alternatives and per-skill proposals belong to earlier runs.
+                items = instant_cases
             else:
                 items = proposals(db,trace["synthesis"],instant_cases) if trace.get("synthesis") else []
             trace.update(base_digest=hashlib.sha256(content).hexdigest(),resume_sha=resume.sha256)

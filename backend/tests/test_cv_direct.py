@@ -62,7 +62,7 @@ def test_huihui_only_roundtrip_without_knowledge_base(request, monkeypatch):
     text = "Built Docker images for Python APIs with PostgreSQL integration tests. Failed migrations stop the release before the application starts."
     encoded = json.dumps({"case_0": text})
     monkeypatch.setattr(httpx, "post", answer)
-    data = {"vacancy_url": vacancy.canonical_url, "resume_id": resume.id, "huihui_only": True}
+    data = {"vacancy_url": vacancy.canonical_url, "resume_id": resume.id, "huihui_only": True, "refresh_cases": True}
     first = client.post("/assistant/cv", json=data)
     assert "no-store" in first.headers["cache-control"]
     report = first.json()
@@ -78,7 +78,7 @@ def test_huihui_only_roundtrip_without_knowledge_base(request, monkeypatch):
             "case_0": "Configured Docker build stages to isolate Python dependencies for PostgreSQL services. Deployment images contain only runtime packages."
         }
     )
-    newer = client.post("/assistant/cv", json={**data, "refresh_cases": True, "variation": 1}).json()
+    newer = client.post("/assistant/cv", json=data).json()
     assert newer["auto_count"] == 1
     assert newer["document_sha256"] != report["document_sha256"]
     assert newer["filename"] != report["filename"]

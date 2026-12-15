@@ -33,7 +33,11 @@ def variation_prompt(ctx: dict | None) -> str:
         " Focus on one engineering decision and show what happens when input changes.",
         " Emphasize how the system handles an interrupted operation and what the user sees.",
     )
-    return angles[(ctx or {}).get("variation", 0) % len(angles)]
+    angle = angles[(ctx or {}).get("variation", 0) % len(angles)]
+    if ctx and ctx.get("draft_id"):
+        # A reopened vacancy may send the same variation counter again.
+        return angle + f" Write a fresh version for draft {ctx['draft_id']}. Omit the draft ID."
+    return angle
 
 
 def key(ctx: dict) -> str:
