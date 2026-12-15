@@ -17,6 +17,10 @@ SOURCE = b"def label():\n    return 'old'\n"
 SHA = hashlib.sha1(b"blob %d\0" % len(SOURCE) + SOURCE).hexdigest()
 
 
+def available_actions(body):
+    return [item["properties"]["action"]["const"] for item in body["format"]["anyOf"]]
+
+
 def step(action, path=FILE, code="", start=2, end=2):
     return agent.Action(action=action, path=path, code=code, start=start, end=end, message="Результат")
 
@@ -62,6 +66,8 @@ async def test_agent_repairs_draft_and_continues(setup, monkeypatch):
         assert result["state"] == "ready", result
         assert "No change" in prompts[1]["history"][0]
         assert "Rejected" in prompts[3]["history"][-1]
+        assert "return (" in prompts[3]["rejected_excerpt"]
+        assert "rejected_excerpt" not in prompts[4]
         assert "return 'old'" in prompts[3]["source"]
         files = result["result"]["files"]
         assert len(files) == 2 and files[1]["original"] == ""
@@ -135,7 +141,7 @@ async def test_repeated_read_requires_action(setup, monkeypatch, ignores_limit):
 
     @asynccontextmanager
     async def send(self, method, url, **kwargs):
-        choices.append(kwargs["json"]["format"]["properties"]["action"]["enum"])
+        choices.append(available_actions(kwargs["json"]))
         msg = {"message": {"content": next(actions).model_dump_json()}}
         yield httpx.Response(200, request=httpx.Request(method, url), json={**msg, "done": True})
 
@@ -201,7 +207,7 @@ async def test_live_progress_and_single_call_edit(setup, monkeypatch):
         final = (await client.get(PATH + "/" + key)).json()
         assert final["state"] == "ready" and final["progress"]["files"] == [FILE]
         assert len(calls) == 1 and calls[0]["stream"]
-        assert "finish" not in calls[0]["format"]["properties"]["action"]["enum"]
+        assert "finish" not in available_actions(calls[0])
         assert "return 'done'" in final["result"]["files"][0]["text"]
 
 
@@ -314,7 +320,7 @@ async def test_abort_create_before_code_and_retry_as_edit(setup, monkeypatch):
 
     @asynccontextmanager
     async def stream(self, method, url, **kwargs):
-        attempts.append(kwargs["json"]["format"]["properties"]["action"]["enum"])
+        attempts.append(available_actions(kwargs["json"]))
         req = httpx.Request(method, url)
         if len(attempts) == 1:
             yield httpx.Response(200, request=req, content=chunks())
@@ -328,3 +334,123 @@ async def test_abort_create_before_code_and_retry_as_edit(setup, monkeypatch):
     await agent.run("collision", job, None)
     assert "create" in attempts[0] and "create" not in attempts[1]
     assert job.state == "ready" and job.step == 2
+
+
+def test_navigation_cannot_generate_a_file_or_delete_by_omission():
+    variants = agent.action_schema(False, False)["anyOf"]
+    commands = {v["properties"]["action"]["const"]: set(v["required"]) for v in variants}
+    assert commands["read"] == {"action", "path", "start"}
+    assert commands["find"] == {"action", "query"}
+    assert all(v["additionalProperties"] is False for v in variants)
+    assert agent.Action.model_validate({"action": "read", "path": FILE, "start": 1}).code == ""
+    with pytest.raises(ValueError):
+        agent.Action(action="edit", path=FILE, start=2, end=2, message="oops")
+
+
+@pytest.mark.skipif(not agent.TS.exists(), reason="Requires frontend dependencies")
+async def test_direct_label_requires_unique_match_and_preserves_spacing(setup, monkeypatch):
+    path = "frontend/components/example.tsx"
+    source = '    const label = "Update now";\n'
+    ws = agent.Workspace("base", "tree", {path: {}}, {path: source}, {path: source})
+    task = f"В {path} замени подпись «Update now» на «Refresh». Больше ничего не меняй."
+    job = agent.Job(task, direct_labels=True)
+
+    async def checkout(*args):
+        return ws
+
+    async def forbidden(*args):
+        pytest.fail("Exact replacement should not send any model requests")
+
+    monkeypatch.setattr(agent, "checkout", checkout)
+    monkeypatch.setattr(agent, "infer", forbidden)
+    await agent.run("exact", job, None)
+    assert job.state == "ready" and job.step == 0
+    assert job.result["files"][0]["text"] == '    const label = "Refresh";\n'
+    ws.current[path] = source * 2
+    assert not await agent.replace_label(None, ws, agent.Job(task))
+    assert not await agent.replace_label(None, ws, agent.Job(task + " Ещё добавь форму."))
+    assert ws.current[path] == source * 2
+
+
+async def test_stream_retargets_unseen_edit_before_code(setup, monkeypatch):
+    calls = []
+
+    async def chunks():
+        head = json.dumps({"action": "edit", "path": FILE, "start": 2, "end": 2})[:-1] + ","
+        yield (json.dumps({"message": {"content": head}}) + "\n").encode()
+        pytest.fail("Out-of-window edit should stop before any code is generated")
+
+    @asynccontextmanager
+    async def stream(self, method, url, **kwargs):
+        calls.append(json.loads(kwargs["json"]["messages"][1]["content"]))
+        req = httpx.Request(method, url)
+        if len(calls) == 1:
+            yield httpx.Response(200, request=req, content=chunks())
+        else:
+            edit = step("edit", code="    return 42")
+            edit.complete = True
+            yield httpx.Response(200, request=req, json={"message": {"content": edit.model_dump_json()}, "done": True})
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", stream)
+    job = agent.Job("Исправь подпись")
+    await agent.run("retarget", job, None)
+    assert len(calls) == 2 and "return 'old'" in calls[1]["source"]
+    assert job.state == "ready" and not agent._lock.locked()
+
+
+@pytest.mark.skipif(not agent.TS.exists(), reason="Requires frontend dependencies")
+async def test_connect_new_component_and_resume_after_timeout(setup, monkeypatch):
+    page = "frontend/components/top-vacancies-view.tsx"
+    child = "frontend/components/new-form.tsx"
+    source = 'import React from "react";\nexport function Page() {return <main/>}\n'
+    task = "Создай форму и размести на странице вакансий"
+    create = step("create", child, "export function Form() {return <form/>}")
+    create.complete = True
+    attach = step("edit", page, 'import {Form} from "./new-form";', 1, 1)
+    attach.complete = True
+    render = step("edit", page, "export function Page() {return <main><Form/></main>}")
+    render.complete = True
+    actions = iter([create, None, attach, render])
+    prompts = []
+
+    async def checkout(client, previous, revision):
+        entry = {"type": "blob", "mode": "100644", "size": len(source), "path": page}
+        ws = agent.Workspace("base", "tree", {page: entry}, {page: source}, {page: source})
+        if previous:
+            ws.original[child] = ""
+            ws.current[child] = previous.result["files"][0]["text"]
+        return ws
+
+    async def infer(client, context, job):
+        prompts.append(context.copy())
+        action = next(actions)
+        if action is None:
+            raise TimeoutError
+        return action
+
+    monkeypatch.setattr(agent, "checkout", checkout)
+    monkeypatch.setattr(agent, "infer", infer)
+    first = agent.Job(task)
+    await agent.run("first", first, None)
+    assert first.state == "failed" and first.result["files"][0]["path"] == child
+    second = agent.Job(task)
+    await agent.run("second", second, first)
+    assert second.state == "ready" and len(prompts) == 4
+    assert all(page in p["source"] and child in p["next"] for p in prompts[1:])
+    assert "<Form/>" in next(f["text"] for f in second.result["files"] if f["path"] == page)
+
+
+async def test_legacy_read_cuts_off_before_unused_fields(setup, monkeypatch):
+    @asynccontextmanager
+    async def stream(self, method, url, **kwargs):
+        async def chunks():
+            for value in ['{"action":"read","path":"' + FILE + '","start":1', '25,']:
+                yield (json.dumps({"message": {"content": value}}) + "\n").encode()
+            pytest.fail("Navigation must not wait for generated code")
+        yield httpx.Response(200, request=httpx.Request(method, url), content=chunks())
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", stream)
+    async with httpx.AsyncClient() as client:
+        payload = {"must_act": False, "edited_this_turn": False}
+        action = await agent.infer(client, payload, agent.Job("Test"))
+    assert action.action == "read" and action.start == 125 and not agent._lock.locked()

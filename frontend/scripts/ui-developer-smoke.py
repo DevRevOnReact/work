@@ -136,6 +136,30 @@ def main():
         offline.route("https://api.github.com/**", route_api)
         offline.get_by_text("Повторить загрузку GitHub").click()
         expect(offline.get_by_label("Добавить файл")).to_be_visible()
+        retry_page = browser.new_page(viewport={"width": 390, "height": 800})
+        resumed = []
+
+        def retry_api(route):
+            if route.request.method == "POST":
+                resumed.append(route.request.post_data_json)
+                route.fulfill(status=202, json={"id": ("a" if len(resumed) == 1 else "b") * 32})
+                return
+            route.fulfill(json={
+                "state": "failed" if len(resumed) == 1 else "ready",
+                "instruction": "Подключи компонент", "steps": ["Создан файл", "Проверяю правку"],
+                "summary": "Проверка завершена", "issue": "Ошибка в строке 23" if len(resumed) == 1 else "",
+                "result": {"sha": "initial", "tree": "tree", "files": [
+                    {"path": path, "original": "", "text": "New", "mode": "100644"}]}})
+
+        retry_page.route("**/api/backend/assistant/develop/tasks**", retry_api)
+        retry_page.goto(base + "/chat?mode=develop")
+        retry_page.get_by_label("Задача по коду").fill("Подключи компонент")
+        retry_page.get_by_label("Отправить задачу").click()
+        expect(retry_page.get_by_text("Ошибка в строке 23")).to_be_visible()
+        expect(retry_page.get_by_text("Проверить и создать PR")).to_have_count(0)
+        retry_page.get_by_text("Продолжить с черновика").click()
+        expect(retry_page.get_by_text("Черновик готов", exact=True)).to_be_visible()
+        assert resumed[1] == {"previous": "a" * 32, "instruction": "Подключи компонент"}
         browser.close()
         print("Developer preview, stale revision, branch, draft PR and storage checks passed")
 

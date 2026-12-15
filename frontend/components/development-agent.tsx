@@ -13,7 +13,7 @@ type Job = {
     model?: string; elapsed: number; times: number[]; step: number; limit: number;
     characters: number; idle: number | null; files: string[];
   };
-  previous?: string; instruction: string; steps: string[]; summary: string;
+  issue?: string; previous?: string; instruction: string; steps: string[]; summary: string;
   result: {sha: string; tree: string; files: DraftFile[]} | null;
 };
 
@@ -26,8 +26,8 @@ function TaskProgress({job}: {job: Job}) {
   const [expanded, setExpanded] = useState(false);
   const {steps, progress} = job;
   const last = steps.length - 1;
-  const start = running ? Math.max(0, last - 2) : steps.length;
   const end = running ? Math.max(last, 0) : steps.length;
+  const start = running || job.state === "failed" ? Math.max(0, end - 2) : end;
   const stepTime = progress && progress.elapsed - (progress.times[last] ?? 0);
   const generating = running && progress && progress.idle !== null;
   return <section className="agent-progress" aria-label="Ход работы">
@@ -106,7 +106,9 @@ export function DevelopmentAgent() {
         failures = 0;
         setError(""); setJob(next);
         if (next.state !== "running") {
-          if (next.state === "failed" || next.state === "cancelled") setText(next.instruction);
+          if (next.state === "failed" || next.state === "cancelled") {
+            setText(next.result?.files.length ? "" : next.instruction);
+          }
           return;
         }
       } catch {
@@ -124,8 +126,7 @@ export function DevelopmentAgent() {
     if (log.current && follow.current) log.current.scrollTop = log.current.scrollHeight;
   }, [job?.steps.length, job?.state, job?.progress?.files.length]);
 
-  async function start() {
-    const instruction = text.trim();
+  async function start(instruction = text.trim()) {
     if (starting || running || !instruction) return;
     setStarting(true); setError("");
     try {
@@ -170,8 +171,12 @@ export function DevelopmentAgent() {
                 job.state === "cancelled" ? "Задача отменена" : "Задача не завершена"}</strong>
               <p>{job.summary}</p>
             </div></div>}
-          {!ready && !!job.result?.files.length &&
-            <p>Промежуточные правки сохранены. Отправьте уточнение, чтобы продолжить с этого места.</p>}
+          {!running && job.issue && job.summary !== job.issue && <p>{job.issue}</p>}
+          {!ready && !!job.result?.files.length && <div>
+            <p>Проверенные правки сохранены в черновике.</p>
+            {job.state !== "clarify" && <button className="hui-dark" disabled={starting || !!text.trim()}
+              onClick={() => void start(job.instruction)}>Продолжить с черновика</button>}
+          </div>}
           {ready && job.result && <>
             <p>Изменено файлов: {job.result.files.length}. Проверены правки и синтаксис Python и TypeScript в изменённых файлах. Сборку и тесты запустит GitHub после создания ветки.</p>
             <PublishDraft key={key} base={job.result} files={job.result.files} onPublished={setPublished}/>
@@ -195,7 +200,7 @@ export function DevelopmentAgent() {
             onKeyDown={e => {if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault(); void start();
             }}}/>
-          <button className="hui-dark" aria-label="Отправить задачу" disabled={starting || !text.trim()} onClick={start}><ArrowUp size={22}/></button>
+          <button className="hui-dark" aria-label="Отправить задачу" disabled={starting || !text.trim()} onClick={() => void start()}><ArrowUp size={22}/></button>
         </div>}
       </>}
       <small>Хранятся до 10 задач в течение часа или до перезапуска сервера. Не вставляйте токены в чат.</small>
