@@ -58,9 +58,10 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       const next: Report = await (await request("", {...source, resume_id: confirmedResume || source.resume_id,
         huihui_only:true, auto_cases:true, refresh_cases:true, variation:generation.current++})).json();
       setReport(next);
-      if (report && report.preview_text === next.preview_text)
-        setMessage("Генерация завершилась. Текст совпал с предыдущей версией.");
-      else if (confirmedResume) setMessage("Сценарий сохранён в опыте. CV пересобрано с учётом новой записи.");
+      setMessage([
+        confirmedResume && "Сценарий сохранён в опыте.",
+        report && report.preview_text === next.preview_text && "Текст CV совпал с предыдущей версией.",
+      ].filter(Boolean).join(" "));
     }
     catch (e) {setError(e instanceof Error ? e.message : "Не удалось подготовить CV");}
     finally {setBusy(false);}
