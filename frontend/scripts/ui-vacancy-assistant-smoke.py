@@ -25,6 +25,7 @@ def main():
         for name, width, mini in (("desktop", 1440, False), ("mobile", 390, False), ("telegram", 390, True)):
             drafts, posts, cv_posts = [], [], []
             steps, approvals = [], []
+            preview = {}
             anchor = {"id": "b"*24, "period": "2021 2024", "employer": "Fixture | Engineer",
                       "text": "Built typed React checkout forms with validation."}
             drafts.append({"id": "00000000-0000-4000-8000-000000000002", "question": "Earlier recruiter message", "instruction": "Earlier saved instruction",
@@ -75,6 +76,16 @@ def main():
                         if not approvals:
                             value["pipeline"] = {"id": "c"*64, "anchors": [anchor], "gaps": ["Docker"], "matrix": []}
                             value["pipeline"]["compare"] = name != "desktop"
+                    else:
+                        value["pipeline"] = {"id": "e"*64, "matrix": []}
+                        preview.update(value)
+                elif path.endswith("/cv/chat"):
+                    if mini:
+                        assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
+                    assert body["case_snapshot"] == "e"*64 and body["instruction"] == "Сократи описание"
+                    value = {**preview, "document_sha256": "f"*64, "pipeline": {"id": "b"*64, "matrix": []},
+                             "preview_text": "Built React forms.", "chat": {"message": "Сократил описание.",
+                             "changes": [{"before": "Built React components and forms.", "after": "Built React forms."}]}}
                 elif path.endswith("/cv/synthesis"):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
@@ -96,7 +107,9 @@ def main():
                     approvals.append(body)
                     value = {"count": 1}
                 elif path in {"/api/backend/assistant/cv/file", "/api/telegram-assistant/cv/document"}:
-                    assert body["document_sha256"] == "a" * 64 and body["resume_id"] == resume_id
+                    assert body["document_sha256"] == ("a" if len(cv_posts) >= 2 else "f") * 64 and body["resume_id"] == resume_id
+                    if len(cv_posts) == 1:
+                        assert body["case_snapshot"] == "b"*64
                     if len(cv_posts) >= 2:
                         assert body["experience_edits"][0]["employer"] == "Fixture | Engineer"
                         assert "project_cases" not in body
@@ -162,6 +175,17 @@ def main():
             page.get_by_text("Навыки под вакансию", exact=True).click()
             expect(page.get_by_text("Kubernetes", exact=True)).to_be_visible()
             expect(page.get_by_text("Не подтверждено в опыте", exact=False)).to_have_count(0)
+            page.get_by_role("button", name="Открыть чат с Huihui").click()
+            page.wait_for_url("**/telegram?view=chat" if mini else "**/chat")
+            page.get_by_label("Сообщение для Huihui").fill("Сократи описание")
+            page.get_by_role("button", name="Отправить", exact=True).click()
+            page.get_by_role("button", name="Применить правки").click()
+            page.reload()
+            expect(page.get_by_role("log")).to_contain_text("Сократил описание.")
+            page.get_by_text("Просмотреть текст CV", exact=True).click()
+            expect(page.get_by_text("Built React forms.", exact=True)).to_be_visible()
+            page.keyboard.press("Escape")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
             if mini:
                 page.get_by_role("button", name="Получить CV в боте", exact=True).click()
                 expect(page.get_by_text("CV отправлено вам в личный чат с ботом.", exact=True)).to_be_visible()
@@ -171,7 +195,9 @@ def main():
                 download = download_info.value
                 assert download.suggested_filename == "Fixture-Frontend.pdf"
                 assert Path(download.path()).read_bytes() == b"%PDF-fixture"
-            page.get_by_role("link", name="Подготовить сообщение").click()
+            page.go_back()
+            page.get_by_role("button", name="USA", exact=False).click()
+            page.get_by_role("link", name="Подготовить сообщение").first.click()
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
             expect(page.get_by_text("В CV включено терминов вакансии: 2.", exact=True)).to_be_visible()
             assert len(cv_posts) >= 2, "opening the assistant must generate a CV automatically"

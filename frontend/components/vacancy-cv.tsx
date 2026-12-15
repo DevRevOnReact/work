@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {downloadCV, useCVRequest} from "./cv-client";
+import {openChat} from "./cv-chat";
 import {ExperienceSynthesizer, type SynthesisPlan} from "./experience-synthesizer";
 
-type Source = {vacancy_id?: string; vacancy_url?: string; resume_id?: string | null};
+export type Source = {vacancy_id?: string; vacancy_url?: string; resume_id?: string | null};
 type Term = {skill: string; term: string; quote?: string; line?: number; requirement: string;
   modality: string; alternatives: string[]};
 type ExperienceEdit = {source_id: string; employer: string; text: string};
-type Report = {resume: {id: string; filename: string; reason: string}; filename: string;
+export type Report = {chat?: {message: string}; resume: {id: string; filename: string; reason: string}; filename: string;
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string; auto_count?: number; snapshot?: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
@@ -36,21 +38,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
   const started = useRef(false);
   const generation = useRef(0);
   const startTime = useRef(0);
-  const base = telegram ? "/api/telegram-assistant/cv" : "/api/backend/assistant/cv";
-  const request = useCallback(async (suffix: string, body: unknown) => {
-    const headers = new Headers({"Content-Type": "application/json"});
-    if (telegram) {
-      const signature = window.Telegram?.WebApp?.initData;
-      if (!signature) throw new Error("Откройте вакансию из своего Telegram-бота.");
-      headers.set("X-Telegram-Init-Data", signature);
-    }
-    const response = await fetch(base + suffix, {method: "POST", headers, body: JSON.stringify(body), cache: "no-store"});
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(typeof data.detail === "string" ? data.detail : "Не удалось подготовить CV. Попробуйте ещё раз.");
-    }
-    return response;
-  }, [base, telegram]);
+  const request = useCVRequest(telegram);
   const prepare = useCallback(async (confirmedResume?: string) => {
     startTime.current = Date.now();
     setBusy(true); setError(""); setMessage(""); setReport(null);
@@ -84,16 +72,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     if (!report) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const response = await request(telegram ? "/document" : "/file", {...source,
-        resume_id: report.resume.id, document_sha256: report.document_sha256, huihui_only:true,
-        ...(report.auto_count ? {auto_cases:true,case_snapshot:report.snapshot || report.pipeline?.id} : {}),
-        experience_edits: report.experience_edits || []});
-      if (telegram) {setMessage("CV отправлено вам в личный чат с ботом."); return;}
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url; link.download = report.filename;
-      document.body.appendChild(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setMessage(await downloadCV(request, telegram, source, report));
     } catch (e) {setError(e instanceof Error ? e.message : "Не удалось скачать CV");}
     finally {setBusy(false);}
   }
@@ -139,7 +118,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
           <ul lang="en">{item.sources.map(source => <li key={source}>{source}</li>)}</ul>
         </details>
       </details>)}
-      {report.quality && <details className="cv-quality"><summary>Редакционная оценка CV · {report.quality.pages} стр.</summary>
+      {report.quality && !report.chat && <details className="cv-quality"><summary>Редакционная оценка CV · {report.quality.pages} стр.</summary>
         <p className="hint">JobPilot оценивает CV по {report.quality.criteria.length} критериям. Оценки не предсказывают решение работодателя.</p>
         <ul>{report.quality.criteria.map(criterion => <li key={criterion.key}>
           <strong>{criterion.label}: {criterion.score}/10</strong><p>{criterion.details}</p>
@@ -166,6 +145,11 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
       {!!report.auto_count && <p role="status">В Experience автоматически добавлено кейсов: {report.auto_count}.
         Это сгенерированные сценарии. Оценка исходного опыта и база профиля не менялись.</p>}
       <details><summary>Просмотреть текст CV</summary><p className="description">{report.preview_text}</p></details>
+      {report.pipeline?.id && !report.experience_edits?.length &&
+        <button className="button" type="button" disabled={busy} onClick={() => {
+          try { openChat(source, report, telegram); }
+          catch { setError("Для открытия чата разрешите хранение данных вкладки."); }
+        }}>Открыть чат с Huihui</button>}
       {report.warnings.map(warning => <p className="hint" key={warning}>{warning}</p>)}
       <button type="button" className="button primary" disabled={busy} onClick={() => void download()}>
         {telegram ? "Получить CV в боте" : "Скачать CV (PDF)"}</button>

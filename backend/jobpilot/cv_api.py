@@ -14,7 +14,8 @@ from .application_assistant import resolve_listing
 from .cv_concepts import ProjectConcept
 from .cv_cache import cached, experience_for
 from .cv_experience import ExperienceEdit, validate_edits
-from .cv_pdf import prepare_pdf
+from .cv_pdf import Block, prepare_pdf, render_pdf
+from .cv_chat import propose
 from .cv_role import declared_skills, role_plan
 from .db import session
 from .domain import Profile
@@ -46,6 +47,11 @@ class CVInput(BaseModel):
 class CVDownloadInput(CVInput):
     document_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     case_snapshot: str = Field(default="", pattern=r"^(?:[a-f0-9]{64})?$")
+
+
+class CVChatInput(CVDownloadInput):
+    instruction: str = Field(min_length=1, max_length=1200)
+    case_snapshot: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tuple[dict, bytes]:
@@ -102,6 +108,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 gaps = [t["skill"] for t in ctx["gaps"]]
                 anchors = [{k:p[k] for k in ("id", "employer", "period", "text")}
                            for p in ctx["projects"] if not p["project"]]
+        chat: dict = {}
+        saved_run: dict = {}
         used: list[dict] = []
         if body.auto_cases or body.huihui_only:
             from .cv_assembly import assemble, proposals
@@ -133,19 +141,41 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             trace.update(base_digest=hashlib.sha256(content).hexdigest(),resume_sha=resume.sha256)
             blocks,content,used=assemble(blocks,content,items)
             trace["auto_cases"]=used
-            if used:
+            patches = dict(saved_run.get("chat_patches", {}))
+            history = list(saved_run.get("chat_history", []))
+            if patches:
+                for index, text in patches.items():
+                    blocks[int(index)] = Block(blocks[int(index)].kind, text)
+                content = render_pdf(blocks, compact=True)
+            if isinstance(body, CVChatInput):
+                if hashlib.sha256(content).hexdigest() != body.document_sha256:
+                    raise HTTPException(409, "Версия CV изменилась. Откройте актуальную версию.")
+                db.commit()
+                reply = propose(blocks, body.instruction, vacancy.title, history)
+                chat = {"message": reply.message, "changes": [
+                    {"before": blocks[c.index].text, "after": c.text} for c in reply.changes]}
+                for change in reply.changes:
+                    patches[str(change.index)] = change.text
+                    blocks[change.index] = Block(blocks[change.index].kind, change.text)
+                history.append({"request": body.instruction, "answer": reply.message})
+                trace.update(chat_patches=patches, chat_history=history[-3:])
+                if reply.changes:
+                    content = render_pdf(blocks, compact=True)
+            if patches:
+                final_review(trace, profile, vacancy, blocks, edits, content)
+            if used or patches:
                 selection["quality"]["pages"]=len(PdfReader(BytesIO(content)).pages)
                 selection["words"]=sum(len(b.text.split()) for b in blocks)
                 trace["validation"].update(pages=selection["quality"]["pages"],sha256=hashlib.sha256(content).hexdigest())
         if body.huihui_only and not used:
             plan["warnings"]=[*plan.get("warnings",[]),"Нет новых кейсов для размещения в Experience. Сохранён исходный опыт."]
-        run_id = save_trace(db, trace) if generate_concept else ""
+        run_id = save_trace(db, trace) if generate_concept or chat else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
     name = re.sub(r"[^\w.-]+", "-", f"{vacancy.company}-{vacancy.title}", flags=re.UNICODE).strip("-.")[:100]
     if body.huihui_only:
         name = f"{name or 'tailored-cv'}-{hashlib.sha256(content).hexdigest()[:8]}"
-    return {**plan, "resume": {"id": resume.id, "filename": resume.filename, "reason": reason},
+    return {**plan, **({"chat": chat} if chat else {}), "resume": {"id": resume.id, "filename": resume.filename, "reason": reason},
             "vacancy": {"title": vacancy.title, "company": vacancy.company},
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
             "auto_count":len(used), "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
@@ -168,6 +198,15 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
 def preview_cv(body: CVInput, response: Response, db: Session = Depends(session)) -> dict:
     response.headers["Cache-Control"] = "private, no-store"
     report, _ = build_cv(body, db)
+    return report
+
+
+@routes.post("/cv/chat")
+def chat_cv(body: CVChatInput, response: Response, db: Session = Depends(session)) -> dict:
+    if not body.huihui_only or body.experience_edits:
+        raise HTTPException(422, "Откройте CV, созданное через Huihui.")
+    response.headers["Cache-Control"] = "private, no-store"
+    report, _ = build_cv(body, db, generate_concept=False)
     return report
 
 

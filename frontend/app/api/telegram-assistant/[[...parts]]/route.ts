@@ -19,7 +19,7 @@ async function forward(req: NextRequest, context: { params: Promise<{parts?: str
   const allowed = (!path && ["GET", "POST"].includes(req.method))
     || (req.method === "DELETE" && draft.test(path))
     || (req.method === "POST" && (media || sendFile.test(path)
-      || ["cv", "cv/document", "cv/synthesis", "cv/synthesis/confirm"].includes(path)));
+      || ["cv", "cv/chat", "cv/document", "cv/synthesis", "cv/synthesis/confirm"].includes(path)));
   if (!allowed) return new Response(null, {status: 404});
   if (req.method !== "GET" && !sameOrigin(req)) return new Response(null, {status: 403});
   const signature = req.headers.get("X-Telegram-Init-Data") || "";
@@ -44,7 +44,7 @@ async function forward(req: NextRequest, context: { params: Promise<{parts?: str
     const api = process.env.API_INTERNAL_URL || "http://127.0.0.1:8000";
     const res = await fetch(api + "/telegram-mini/assistant" + (path ? "/" + path : "") + (params.size ? "?" + params.toString() : ""), {
       method: req.method, headers, body: chunks.length ? new Blob(chunks) : undefined,
-      signal: AbortSignal.timeout(media ? 130000 : path === "cv" || path === "cv/synthesis" ? 135000 : 45000), cache: "no-store", redirect: "error",
+      signal: AbortSignal.timeout(media ? 130000 : path === "cv" || path === "cv/chat" || path === "cv/synthesis" ? 135000 : 45000), cache: "no-store", redirect: "error",
     });
     return new NextResponse(res.body, {status: res.status, headers: {
       "Content-Type": "application/json", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",

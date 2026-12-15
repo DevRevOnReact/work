@@ -8,6 +8,7 @@ import type { PageName } from "@/lib/types";
 import { SearchesView } from "./searches-view";
 import { CompaniesView } from "./companies-view";
 import { ResumesView } from "./resumes-view";
+import { MessageCircle } from "lucide-react";
 import { TopVacanciesView } from "./top-vacancies-view";
 import { ApplicationPanel } from "./application-panel";
 
@@ -25,7 +26,8 @@ function Workspace({initialPage, initialApplication}: {initialPage: PageName; in
   return <div className="shell"><aside className="sidebar"><div className="brand">jobpilot<span className="brand-dot">.</span></div>
     <div className="nav-label">ВАШ СЛЕДУЮЩИЙ ШАГ</div><nav aria-label="Основная навигация">{pages.map(page =>
       <button key={page.key} className={state.page === page.key ? "active" : ""} aria-current={state.page === page.key ? "page" : undefined}
-        onClick={() => {setApplication(null); state.navigate(page.key);}}><page.icon size={18}/><span>{page.label}</span></button>)}</nav>
+        onClick={() => {setApplication(null); state.navigate(page.key);}}><page.icon size={18}/><span>{page.label}</span></button>)}
+      <button type="button" onClick={() => window.location.assign("/chat")}><MessageCircle size={18}/>Чат с Huihui</button></nav>
     <div className="sidebar-bottom"><span className="local-indicator"/> Локальная версия</div></aside>
     <div className="main-shell"><main><div className="page-heading"><div><div className="eyebrow">JOBPILOT / ВАША КАРЬЕРА</div>
       <h1>{application ? "Отклик" : currentPage.label}</h1><p>{application ? "Вопросы работодателя, подготовленные ответы и результат отправки." : currentPage.description}</p></div></div>

@@ -95,3 +95,52 @@ def test_huihui_only_roundtrip_without_knowledge_base(request, monkeypatch):
     pdf = client.post("/assistant/cv/file", json=download)
     assert sha256(pdf.content).hexdigest() == report["document_sha256"]
     assert calls == ["huihui_ai/qwen3.5-abliterated:9b"] * 2
+
+
+def test_chat_edits_are_cumulative_and_download_is_exact(request, monkeypatch):
+    client, resume, _, vacancy = request.getfixturevalue("cv_setup")
+    monkeypatch.setattr(settings(), "assistant_model_url", "http://model.test")
+    monkeypatch.setattr(cv_direct, "generate", lambda *args: [])
+    source = {"vacancy_url": vacancy.canonical_url, "resume_id": resume.id, "huihui_only": True}
+    report = client.post("/assistant/cv", json=source).json()
+    calls = []
+
+    def answer(url, json, timeout):
+        assert json["model"] == cv_direct.MODEL
+        assert "Jane Doe" not in str(json)
+        data = loads(json["messages"][1]["content"])
+        calls.append(data)
+        index = next(i for i, row in data["lines"].items() if row["section"] == "Experience")
+        change = {"index": int(index), "text": data["request"]}
+        if data["request"] == "header":
+            change["index"] = 0
+        payload = {"message": "Готово", "changes": [change] if data["request"] != "why" else []}
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": dumps(payload)}})
+
+    from json import dumps, loads
+    monkeypatch.setattr(httpx, "post", answer)
+
+    def version(r):
+        return {**source, "case_snapshot": r["pipeline"]["id"], "document_sha256": r["document_sha256"]}
+
+    path = "/assistant/cv/chat"
+    assert client.post(path, json={**version(report), "instruction": "bad", "document_sha256": "0"*64}).status_code == 409
+    assert not calls
+    for invalid in ["header", "Added 99 projects"]:
+        assert client.post(path, json={**version(report), "instruction": invalid}).status_code == 422
+    first = "Developed Python APIs using PostgreSQL."
+    second = "Created Python APIs with PostgreSQL."
+    one = client.post(path, json={**version(report), "instruction": first})
+    assert one.status_code == 200, one.text[:300]
+    assert first in one.json()["preview_text"]
+    two = client.post(path, json={**version(one.json()), "instruction": second}).json()
+    assert calls[-1]["previous"][0]["request"] == first
+    assert two["chat"]["changes"] == [{"before": first, "after": second}]
+    assert second in two["preview_text"]
+    question = client.post(path, json={**version(two), "instruction": "why"}).json()
+    assert question["chat"]["changes"] == []
+    assert len(calls) == 5
+    for item in (report, one.json(), two, question):
+        pdf = client.post("/assistant/cv/file", json=version(item))
+        assert sha256(pdf.content).hexdigest() == item["document_sha256"]
+    assert len(calls) == 5

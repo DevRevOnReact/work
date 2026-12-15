@@ -1,0 +1,54 @@
+.hui {display:flex;height:100dvh;background:white;color:#212121;font:15px/1.55 system-ui,sans-serif;overflow:hidden}
+.hui button,.hui a {display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:9px 12px;border-radius:12px;color:inherit;text-decoration:none;min-width:0}
+.hui button:hover,.hui a:hover,.hui button[aria-current=true] {background:#ebebeb}
+.hui svg {flex:none}
+.hui small {display:block;color:#666;line-height:1.5}
+.hui aside {display:flex;flex-direction:column;gap:4px;background:#f8f8f8;width:262px;padding:12px;overflow:auto;flex:none}
+.hui aside>a,.hui aside>button {justify-content:start;text-align:left;font-size:14px}
+.hui aside>a:first-child {font-weight:650;font-size:17px;margin-bottom:12px}
+.hui aside>small {padding:20px 12px 5px}
+.hui .hui-info {margin-top:auto}
+.hui button span,.hui button small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
+.hui-body {flex:1;display:flex;flex-direction:column;min-width:0}
+.hui-top,.hui-doc,.hui-compose,.hui-actions {display:flex;align-items:center;gap:8px}
+.hui-top {padding:8px 16px;font-size:18px}
+.hui-top span {color:#737373;font-size:14px}
+.hui-top a,.hui-doc button+button {margin-left:auto}
+.hui .hui-menu,.hui .hui-shade {display:none}
+.hui-doc,.hui-bottom,.hui-flow {width:min(740px,94%);margin:0 auto}
+.hui-doc {border:1px solid #e6e6e6;border-radius:16px;padding:4px;box-shadow:0 2px 5px #00000006;font-size:14px}
+.hui-doc button+button {flex:none}
+.hui-scroll {flex:1;overflow:auto;min-height:0;overscroll-behavior:contain}
+.hui-flow {padding:24px 6px;min-height:100%;display:flex;flex-direction:column;font-size:16px;overflow-wrap:anywhere}
+.hui-empty,.hui-welcome {margin:auto;text-align:center;padding:24px 0}
+.hui-welcome>svg,.hui-empty>svg {margin:auto;color:#6754bb}
+.hui h1 {margin:16px 0 24px;font-size:clamp(23px,3vw,32px);font-weight:550}
+.hui-welcome button {border:1px solid #e6e6e6;border-radius:24px;margin:4px;font-size:14px;padding:10px 16px}
+.hui-question {width:fit-content;max-width:84%;background:#f1f1f1;border-radius:22px;padding:10px 18px;margin:0 0 22px auto;white-space:pre-wrap}
+.hui-answer {display:flex;gap:14px;margin-bottom:26px;white-space:pre-wrap}
+.hui-answer svg {margin-top:4px;color:#6754bb}
+.hui-answer small,.hui-diff small:last-of-type {color:#057456;margin-top:12px}
+.hui-diff {padding:0 18px;border-left:3px solid #d8d5ea;margin:0 0 20px 8px}
+.hui-bottom {text-align:center;padding:8px 0 max(12px,env(safe-area-inset-bottom))}
+.hui-bottom>small {margin-top:10px}
+.hui-bottom>button {font-size:13px;color:#555}
+.hui-compose {padding:10px;border:1px solid #ddd;border-radius:28px;box-shadow:0 4px 20px #0000000d;align-items:end}
+.hui-compose textarea {resize:none;field-sizing:content;min-height:40px;max-height:150px;padding:8px 10px;border:none;font:16px/24px system-ui;background:none;outline:none}
+.hui-compose:focus-within {border-color:#969696}
+.hui .hui-dark {background:#202020;color:white;border-radius:24px}
+.hui .hui-dark:hover {background:#383838}
+.hui-compose button {flex:none;width:40px;height:40px}
+.hui-actions {justify-content:center;flex-wrap:wrap}
+.hui dialog {margin:auto;width:min(720px,95%);max-height:85dvh;padding:18px 26px 28px;border-radius:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.hui dialog button {position:sticky;top:0;background:white;margin:0 0 16px}
+.hui dialog::backdrop {background:#1116}
+@media(max-width:800px) {
+  .hui aside {display:none;position:fixed;inset:0 auto 0 0;z-index:3;max-width:85vw}
+  .hui .hui-menu,.hui[data-menu=true] aside {display:flex}
+  .hui[data-menu=true] .hui-shade {display:block;position:fixed;inset:0;z-index:2;background:#1116;border-radius:0}
+  .hui-top {padding:6px}
+  .hui-doc button {padding:6px 9px}
+  .hui-bottom small {font-size:11px}
+  .hui-welcome {padding:8px 0}
+  .hui-compose textarea {padding-left:5px}
+}

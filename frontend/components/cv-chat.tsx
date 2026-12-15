@@ -1,0 +1,173 @@
+"use client";
+import {useEffect, useRef, useState} from "react";
+import {ArrowLeft, ArrowUp, Check, Download, FileText, Menu, MessageCircle, PenLine, Sparkles, Undo2, X} from "lucide-react";
+import type {Report, Source} from "./vacancy-cv";
+import {downloadCV, useCVRequest} from "./cv-client";
+import "./cv-chat.css";
+
+type Proposal = Report & {chat: {message: string; changes: {before: string; after: string}[]}};
+type Thread = {
+  id: string; source: Source; report: Report; expires: number;
+  turns: {question: string; answer: string; applied?: boolean}[];
+  versions: {report: Report; count: number}[]; pending?: Proposal;
+};
+const storageKey = (mini: boolean) => mini ? "telegram.cvChats" : "workspace.cvChats";
+function read(mini: boolean): Thread[] {
+  const saved: Thread[] = JSON.parse(sessionStorage.getItem(storageKey(mini)) || "[]");
+  return saved.filter(item => item.expires > Date.now());
+}
+function save(mini: boolean, threads: Thread[]) {
+  sessionStorage.setItem(storageKey(mini), JSON.stringify(threads));
+}
+function compact(report: Report): Report {
+  return {...report, selection: undefined, quality: undefined, matched: [], included: [],
+    pipeline: report.pipeline && {id: report.pipeline.id, matrix: [], retrieved: 0}};
+}
+export function openChat(source: Source, report: Report, mini: boolean) {
+  const id = report.pipeline!.id!;
+  const threads = read(mini);
+  const current = threads.find(t => t.id === id) || {id, source, report: compact(report),
+    expires: Date.now() + 86400000, turns: [], versions: []};
+  save(mini, [current, ...threads.filter(t => t.id !== id)].slice(0, 8));
+  window.location.assign(mini ? "/telegram?view=chat" : "/chat");
+}
+
+export function ChatPage({telegram = false}: {telegram?: boolean}) {
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [ready, setReady] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const home = telegram ? "/telegram" : "/top";
+  useEffect(() => {
+    try { setThreads(read(telegram)); }
+    catch { setNotice("Не удалось загрузить историю вкладки."); }
+    setReady(true);
+  }, [telegram]);
+  function store(next: Thread[]) {
+    setThreads(next);
+    try { save(telegram, next); }
+    catch { setNotice("Не удалось сохранить историю. Скачайте PDF до закрытия страницы."); }
+  }
+  const active = threads[0];
+  return <div className="hui" data-menu={menu}>
+    {menu && <button className="hui-shade" aria-label="Закрыть меню" onClick={() => setMenu(false)}/>}
+    <aside>
+      <a href={home}><ArrowLeft size={18}/>JobPilot</a>
+      <a href={home}><PenLine size={18}/>Выбрать вакансию</a>
+      <small>Чаты в этой вкладке</small>
+      {threads.map(t => <button key={t.id} disabled={busy} aria-current={active === t} onClick={() => {
+        store([t, ...threads.filter(other => other !== t)]); setMenu(false);
+      }}><MessageCircle size={16}/><span>{t.report.vacancy.title}<small>{t.report.vacancy.company}</small></span></button>)}
+      <small className="hui-info">До 8 чатов в этой вкладке. Скачайте резюме в течение 24 часов после создания.</small>
+    </aside>
+    <div className="hui-body">
+      <div className="hui-top">
+        <button className="hui-menu" aria-label="Чаты" onClick={() => setMenu(true)}><Menu size={22}/></button>
+        <strong>Huihui</strong><span>Редактор CV</span>
+        <a href={home} aria-label="Вернуться к вакансиям"><X size={21}/></a>
+      </div>
+      {notice && <div role="alert">{notice}</div>}
+      {active ? <Conversation key={active.id} thread={active} telegram={telegram} busy={busy} setBusy={setBusy}
+        update={item => store([item, ...threads.slice(1)])}/> : ready &&
+        <div className="hui-empty"><Sparkles/><h1>Какое резюме доработаем?</h1>
+          <p>Создайте CV под вакансию и нажмите «Открыть чат с Huihui».</p>
+          <a className="hui-dark" href={home}>К вакансиям</a></div>}
+    </div>
+  </div>;
+}
+
+function Conversation({thread, telegram, busy, setBusy, update}: {
+  thread: Thread; telegram: boolean; busy: boolean; setBusy: (v: boolean) => void; update: (t: Thread) => void;
+}) {
+  const {source, report, turns, pending, versions} = thread;
+  const request = useCVRequest(telegram);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState("");
+  const log = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const preview = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [turns, sending]);
+
+  async function send() {
+    const instruction = text.trim();
+    if (!instruction || busy || pending) return;
+    setBusy(true); setSending(true); setStatus("");
+    try {
+      const response = await request("/chat", {...source, resume_id: report.resume.id, huihui_only: true,
+        case_snapshot: report.pipeline?.id, document_sha256: report.document_sha256, instruction});
+      const next: Proposal = await response.json();
+      const change = next.chat.changes.length > 0;
+      update({...thread, turns: [...turns, {question: instruction, answer: next.chat.message}],
+        pending: change ? next : undefined, report: change ? report : compact(next)});
+      setText("");
+    } catch (e) { setStatus(e instanceof Error ? e.message : "Ошибка запроса"); }
+    finally { setBusy(false); setSending(false); }
+  }
+  async function download() {
+    setBusy(true); setStatus("");
+    try { setStatus(await downloadCV(request, telegram, source, report)); }
+    catch (e) { setStatus(e instanceof Error ? e.message : "Не удалось скачать PDF"); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <div className="hui-doc">
+      <button onClick={() => preview.current?.showModal()}><FileText size={20}/>
+        <span>{report.vacancy.title} · {report.vacancy.company}<small>Просмотреть текст CV</small></span></button>
+      <button disabled={busy} onClick={download} aria-label={telegram ? "Получить CV в боте" : "Скачать CV (PDF)"}>
+        <Download size={17}/>{telegram ? "В бот" : "PDF"}</button>
+    </div>
+    <dialog ref={preview}><button onClick={() => preview.current?.close()}><X size={18}/>Закрыть</button>
+      <div>{report.preview_text}</div></dialog>
+    <div className="hui-scroll" role="log" ref={log}>
+      <div className="hui-flow">
+        {!turns.length && !sending && <div className="hui-welcome">
+          <Sparkles size={32}/><h1>Что улучшим в резюме?</h1>
+          {["Исправь ошибки в английском", "Сократи Summary до двух предложений", "Как усилить описание опыта?"].map(q =>
+            <button key={q} onClick={() => {setText(q); input.current?.focus();}}>{q}</button>)}
+        </div>}
+        {turns.map((turn, i) => <div key={i}>
+          <div className="hui-question">{turn.question}</div>
+          <div className="hui-answer"><Sparkles size={18}/><div>{turn.answer}
+            {turn.applied && <small>Правки применены</small>}</div></div>
+        </div>)}
+        {sending && <><div className="hui-question">{text}</div><div>Huihui отвечает…</div></>}
+        {pending?.chat.changes.map(({before, after}, i) => <div key={i} className="hui-diff">
+          <small>Было</small>{before}<small>Предложение</small>{after}</div>)}
+      </div>
+    </div>
+    <div className="hui-bottom">
+      {status && <div role="status">{status}</div>}
+      {pending ? <div className="hui-actions">
+        <button disabled={busy} className="hui-dark" onClick={() => {
+          update({...thread, report: compact(pending), pending: undefined,
+            turns: turns.map((t, i) => i === turns.length-1 ? {...t, applied: true} : t),
+            versions: [...versions, {report, count: turns.length-1}].slice(-10)});
+          setStatus("");
+        }}><Check size={16}/>Применить правки</button>
+        <button disabled={busy} onClick={() => {
+          setText(turns[turns.length-1].question);
+          update({...thread, turns: turns.slice(0,-1), pending: undefined});
+        }}>Отклонить</button>
+      </div> : <>
+        {!!versions.length && <button disabled={busy} onClick={() => {
+          const prev = versions[versions.length-1];
+          update({...thread, report: prev.report, turns: turns.slice(0,prev.count), versions: versions.slice(0,-1)});
+          setStatus("");
+        }}><Undo2 size={15}/>Отменить правку</button>}
+        <div className="hui-compose">
+          <textarea ref={input} rows={1} placeholder="Спросите Huihui или опишите правку" aria-label="Сообщение для Huihui"
+            value={text} maxLength={1200} disabled={busy} onChange={e => setText(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); void send();}
+            }}/>
+          <button className="hui-dark" aria-label="Отправить" disabled={!text.trim() || busy} onClick={send}><ArrowUp size={22}/></button>
+        </div>
+      </>}
+      <small>Проверьте факты перед применением. Исходное резюме не изменится.</small>
+    </div>
+  </>;
+}
