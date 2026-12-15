@@ -34,6 +34,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const started = useRef(false);
+  const generation = useRef(0);
   const startTime = useRef(0);
   const base = telegram ? "/api/telegram-assistant/cv" : "/api/backend/assistant/cv";
   const request = useCallback(async (suffix: string, body: unknown) => {
@@ -54,9 +55,12 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     startTime.current = Date.now();
     setBusy(true); setError(""); setMessage(""); setReport(null);
     try {
-      setReport(await (await request("", {...source, resume_id: confirmedResume || source.resume_id,
-        huihui_only:true, auto_cases:true, refresh_cases: Boolean(report)})).json());
-      if (confirmedResume) setMessage("Сценарий сохранён в опыте. CV пересобрано с учётом новой записи.");
+      const next: Report = await (await request("", {...source, resume_id: confirmedResume || source.resume_id,
+        huihui_only:true, auto_cases:true, refresh_cases:true, variation:generation.current++})).json();
+      setReport(next);
+      if (report && report.preview_text === next.preview_text)
+        setMessage("Генерация завершилась. Текст совпал с предыдущей версией.");
+      else if (confirmedResume) setMessage("Сценарий сохранён в опыте. CV пересобрано с учётом новой записи.");
     }
     catch (e) {setError(e instanceof Error ? e.message : "Не удалось подготовить CV");}
     finally {setBusy(false);}

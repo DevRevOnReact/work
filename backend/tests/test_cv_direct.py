@@ -49,9 +49,13 @@ def test_huihui_only_roundtrip_without_knowledge_base(request, monkeypatch):
         monkeypatch.setattr(module, name, forbidden)
     monkeypatch.setattr(settings(), "assistant_model_url", "http://model.test")
     calls = []
+    seeds = iter([111, 222])
+    monkeypatch.setattr(cv_direct.secrets, "randbits", lambda bits: next(seeds))
+    prompts = []
 
     def answer(url, json, timeout):
         calls.append(json["model"])
+        prompts.append((json["options"]["seed"], json["messages"][0]["content"]))
         assert "Jane Doe" not in str(json)
         return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": encoded}})
 
@@ -59,7 +63,9 @@ def test_huihui_only_roundtrip_without_knowledge_base(request, monkeypatch):
     encoded = json.dumps({"case_0": text})
     monkeypatch.setattr(httpx, "post", answer)
     data = {"vacancy_url": vacancy.canonical_url, "resume_id": resume.id, "huihui_only": True}
-    report = client.post("/assistant/cv", json=data).json()
+    first = client.post("/assistant/cv", json=data)
+    assert "no-store" in first.headers["cache-control"]
+    report = first.json()
     assert report["auto_count"] == 1 and text in report["preview_text"]
     assert not report["pipeline"]["gaps"]
     download = {
@@ -67,6 +73,25 @@ def test_huihui_only_roundtrip_without_knowledge_base(request, monkeypatch):
         "document_sha256": report["document_sha256"],
         "case_snapshot": report["pipeline"]["id"],
     }
+    encoded = json.dumps(
+        {
+            "case_0": "Configured Docker build stages to isolate Python dependencies for PostgreSQL services. Deployment images contain only runtime packages."
+        }
+    )
+    newer = client.post("/assistant/cv", json={**data, "refresh_cases": True, "variation": 1}).json()
+    assert newer["auto_count"] == 1
+    assert newer["document_sha256"] != report["document_sha256"]
+    assert newer["filename"] != report["filename"]
+    assert [p[0] for p in prompts] == [111, 222] and prompts[0][1] != prompts[1][1]
+    current = client.post(
+        "/assistant/cv/file",
+        json={
+            **download,
+            "case_snapshot": newer["pipeline"]["id"],
+            "document_sha256": newer["document_sha256"],
+        },
+    )
+    assert sha256(current.content).hexdigest() == newer["document_sha256"]
     pdf = client.post("/assistant/cv/file", json=download)
     assert sha256(pdf.content).hexdigest() == report["document_sha256"]
-    assert calls == ["huihui_ai/qwen3.5-abliterated:9b"]
+    assert calls == ["huihui_ai/qwen3.5-abliterated:9b"] * 2

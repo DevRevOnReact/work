@@ -2,6 +2,7 @@
 
 import json
 import re
+import secrets
 from time import monotonic
 
 import httpx
@@ -198,6 +199,7 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                                 "Describe a specific implementation. Do not transfer the hiring company's product to the candidate. "
                                 "Then explain what happens in a concrete edge case and why it matters. "
                                 "Keep each workflow separate. Avoid invented metrics, employer names, slogans, hedging, lists and markdown."
+                                + alt.variation_prompt(ctx)
                             ),
                         },
                         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
@@ -207,7 +209,7 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                         "num_thread": cfg.cv_model_threads,
                         "num_predict": 110 * len(batch),
                         "temperature": 0.45 if retry else 0.3,
-                        "seed": 19 if retry else 42,
+                        "seed": secrets.randbits(31),
                     },
                 },
             )

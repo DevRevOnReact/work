@@ -2,6 +2,7 @@
 
 import json
 import re
+import secrets
 from datetime import timedelta
 from time import monotonic
 
@@ -23,6 +24,16 @@ from .models import CVCaseCache, now
 
 MODELS = ("huihui_ai/qwen3.5-abliterated:9b", "gemma4:e4b-it-qat")
 VERSION = "cv-alternatives-4"
+
+
+def variation_prompt(ctx: dict | None) -> str:
+    angles = (
+        "",
+        " Lead with the user action, then describe the implementation that protects it.",
+        " Focus on one engineering decision and show what happens when input changes.",
+        " Emphasize how the system handles an interrupted operation and what the user sees.",
+    )
+    return angles[(ctx or {}).get("variation", 0) % len(angles)]
 
 
 def key(ctx: dict) -> str:
@@ -149,6 +160,7 @@ def draft(model: str, ctx: dict, seconds: float) -> list[str]:
             else "implementation choices and outcomes."
         )
     )
+    prompt += variation_prompt(ctx)
     schema = {
         "type": "object",
         "properties": {k: {"type": "string"} for k in "abc"},
@@ -169,7 +181,7 @@ def draft(model: str, ctx: dict, seconds: float) -> list[str]:
             ],
             "options": {
                 "num_ctx": 2048,
-                "seed": 42,
+                "seed": secrets.randbits(31),
                 "num_thread": settings().cv_model_threads,
                 "num_predict": 290,
                 "temperature": 0.42,

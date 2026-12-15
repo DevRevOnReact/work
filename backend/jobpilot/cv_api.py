@@ -40,6 +40,7 @@ class CVInput(BaseModel):
     refresh_cases: bool = False
     auto_cases: bool = False
     huihui_only: bool = False
+    variation: int = Field(default=0,ge=0)
 
 
 class CVDownloadInput(CVInput):
@@ -119,7 +120,9 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             elif body.huihui_only:
                 from .cv_direct import generate
                 db.commit()
-                items=generate(vacancy,trace["requirements"],blocks,synth.context(original,resume,trace,[]))
+                ctx = synth.context(original,resume,trace,[])
+                ctx["variation"] = body.variation
+                items=generate(vacancy,trace["requirements"],blocks,ctx)
             else:
                 items = proposals(db,trace["synthesis"],instant_cases) if trace.get("synthesis") else []
             trace.update(base_digest=hashlib.sha256(content).hexdigest(),resume_sha=resume.sha256)
@@ -135,6 +138,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
     name = re.sub(r"[^\w.-]+", "-", f"{vacancy.company}-{vacancy.title}", flags=re.UNICODE).strip("-.")[:100]
+    if body.huihui_only:
+        name = f"{name or 'tailored-cv'}-{hashlib.sha256(content).hexdigest()[:8]}"
     return {**plan, "resume": {"id": resume.id, "filename": resume.filename, "reason": reason},
             "vacancy": {"title": vacancy.title, "company": vacancy.company},
             "filename": (name or "tailored-cv") + ".pdf", "document_sha256": hashlib.sha256(content).hexdigest(),
@@ -155,7 +160,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
 
 
 @routes.post("/cv")
-def preview_cv(body: CVInput, db: Session = Depends(session)) -> dict:
+def preview_cv(body: CVInput, response: Response, db: Session = Depends(session)) -> dict:
+    response.headers["Cache-Control"] = "private, no-store"
     report, _ = build_cv(body, db)
     return report
 
