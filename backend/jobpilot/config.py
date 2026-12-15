@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     llm_provider: str = "openai"
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = ""
-    development_model: Literal["huihui", "qwen3.5:4b", "qwen2.5-coder:7b"] = "huihui"
+    development_model: Literal["huihui", "qwen3.5:4b", "qwen2.5-coder:7b"] = "qwen3.5:4b"
     assistant_model_url: str = ""
     cv_model_threads: int = Field(default=4, ge=1, le=32)
     cv_public_research: bool = True

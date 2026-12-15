@@ -302,3 +302,29 @@ async def test_switch_once_after_invalid_edits(setup, monkeypatch):
     await agent.run("check", job, None)
     assert calls == ["qwen3.5:4b", "qwen3.5:4b", agent.MODEL]
     assert job.state == "ready"
+
+
+async def test_abort_create_before_code_and_retry_as_edit(setup, monkeypatch):
+    attempts = []
+
+    async def chunks():
+        yield (json.dumps({"message": {"content": '{"action":"create",'}}) + "\n").encode()
+        yield (json.dumps({"message": {"content": '"path":"' + FILE + '",'}}) + "\n").encode()
+        pytest.fail("Must stop before generating code")
+
+    @asynccontextmanager
+    async def stream(self, method, url, **kwargs):
+        attempts.append(kwargs["json"]["format"]["properties"]["action"]["enum"])
+        req = httpx.Request(method, url)
+        if len(attempts) == 1:
+            yield httpx.Response(200, request=req, content=chunks())
+        else:
+            edit = step("edit", code="    return 42")
+            edit.complete = True
+            yield httpx.Response(200, request=req, json={"message": {"content": edit.model_dump_json()}, "done": True})
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", stream)
+    job = agent.Job("Update example.py")
+    await agent.run("collision", job, None)
+    assert "create" in attempts[0] and "create" not in attempts[1]
+    assert job.state == "ready" and job.step == 2
