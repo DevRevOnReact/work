@@ -155,3 +155,21 @@ docker compose --env-file .env.vps -f compose.vps.yaml -f compose.vps-proxy.yaml
 История хранится в PostgreSQL семь дней, её можно удалить раньше. Вложения для
 распознавания обрабатываются во временной памяти. Сообщения, которые пользователь
 переслал в Telegram, имеют отдельную историю в Telegram.
+
+### Сравнение моделей чата разработки
+
+После обновления контейнера app запустите в часы низкой нагрузки. Нужны свободное место под обе модели и доступ к реестру у установщика. Сравнение использует общий Ollama и может задержать другие запросы. Команды выполняются из корня проекта.
+
+```bash
+docker compose --env-file .env.vps -f compose.vps.yaml run --rm --no-deps assistant-seed '
+  ollama serve >/dev/null 2>&1 &
+  for i in 1 2 3 4 5 6 7 8 9 10; do ollama list >/dev/null 2>&1 && break; sleep 1; done
+  ollama pull qwen3.5:4b
+  ollama pull qwen2.5-coder:7b'
+umask 077
+docker compose --env-file .env.vps -f compose.vps.yaml exec -T app python - < scripts/benchmark_development.py > ~/jobpilot-benchmark.jsonl
+```
+
+Каждая модель получает две задачи на одной ревизии main. Первая проверяет точность замены подписи. Вторая сохраняет изменения для ручной проверки добавления вакансии и генерации CV. Скрипт не выполняет предложенный код и не публикует изменения. Время включает обращения к GitHub и загрузку модели, если она не была загружена. Для сравнения повторите замер при одинаковой нагрузке.
+
+После выбора задайте в .env.vps переменную DEVELOPMENT_MODEL со значением qwen3.5:4b, qwen2.5-coder:7b или huihui (по умолчанию). Пересоздайте app через docker compose --env-file .env.vps -f compose.vps.yaml up -d --no-deps --force-recreate app. В обычном чате при отсутствии выбранной модели или двух отклонённых ответах агент переходит на Huihui. Для замеров переход отключён.

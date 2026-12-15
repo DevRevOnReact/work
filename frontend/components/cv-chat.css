@@ -78,7 +78,24 @@
 .hui-dev .dev-patch {white-space:pre-wrap;overflow-wrap:anywhere}
 .hui-dev .dev-patch span {display:block}
 .agent-progress {margin:0 0 18px;border:1px solid #e6e6e6;border-radius:14px;padding:12px 16px}
-.agent-progress summary {font-size:14px;cursor:pointer}
-.agent-progress ol {padding:8px 0 0 18px;list-style:decimal;font-size:13px;color:#555}
+.agent-heading,.agent-current,.agent-metrics,.agent-progress li {display:flex;align-items:center;gap:9px}
+.agent-heading,.agent-metrics,.agent-progress li {color:#60606a;font-size:13px;font-variant-numeric:tabular-nums}
+.agent-heading strong {color:#24242a;font-size:14px}
+.agent-clock {margin-left:auto}
+.agent-current {margin-top:14px;font-size:15px}
+.agent-current svg {color:#6754bb}
+@media (prefers-reduced-motion:no-preference) {
+  .agent-current svg {animation:agent-spin 1.3s linear infinite}
+}
+@keyframes agent-spin {to {transform:rotate(360deg)}}
+.agent-metrics {flex-wrap:wrap;gap:2px 14px;padding-left:26px;margin-top:3px}
+.agent-progress ol,.agent-files {margin:10px 0 0;padding:8px 0 0;border-top:1px solid #eee}
+.agent-progress ol {max-height:30dvh;overflow:auto;overscroll-behavior:contain}
+.agent-progress li {align-items:flex-start;padding:3px 0}
+.agent-progress li span {flex:none;color:#71717a}
+.agent-files li {color:#07664b}
+.agent-files svg {margin-top:2px}
+.hui .agent-toggle {padding:5px 0 0;margin-top:5px;color:#5744ac;font-size:13px}
+.hui .agent-toggle:hover {background:transparent;text-decoration:underline}
 .hui-flow>.hui-dark {align-self:flex-start}
 .hui-flow .hui-answer p {color:inherit}

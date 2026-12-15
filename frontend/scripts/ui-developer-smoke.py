@@ -43,15 +43,19 @@ def main():
         page.route("**/api/backend/assistant/develop", route_api)
         starts = []
         finished = False
+        polls = []
 
         def task_api(route):
             if route.request.method == "POST":
                 starts.append(route.request.post_data_json)
                 route.fulfill(status=202, json={"id": "a" * 32})
                 return
+            polls.append(True)
             route.fulfill(json={
+                "progress": {"step": 2, "limit": 10, "elapsed": 74, "times": [0, 12, 18, 30],
+                             "idle": 0, "characters": 50 * min(2, len(polls)), "files": [path]},
                 "state": "ready" if finished else "running",
-                "steps": ["Ищу связанные файлы"], "instruction": starts[0]["instruction"],
+                "steps": ["Проверяю GitHub", "Подбираю исходники", "Открываю " + path, "Получаю ответ Huihui"], "instruction": starts[0]["instruction"],
                 "summary": "Заголовок обновлён", "result": {"sha": "initial", "tree": "tree",
                 "files": [{"path": path, "original": "Title", "text": "Заголовок", "mode": "100644"}]}
                 if finished else None})
@@ -61,7 +65,14 @@ def main():
         expect(page.get_by_label("Добавить файл")).to_have_count(0)
         page.get_by_label("Задача по коду").fill("Обнови заголовок")
         page.get_by_label("Отправить задачу").click()
-        expect(page.get_by_role("status")).to_contain_text("Ищу связанные файлы")
+        expect(page.get_by_role("status")).to_contain_text("Получаю ответ Huihui")
+        expect(page.locator(".agent-heading")).to_contain_text("Шаг 2 из 10")
+        expect(page.locator(".agent-clock")).to_have_text("1:14")
+        expect(page.locator(".agent-files")).to_contain_text(path)
+        expect(page.locator(".agent-metrics")).to_contain_text("Получено символов · 100")
+        page.get_by_role("button", name="Вся история · 3").click()
+        expect(page.get_by_text("Проверяю GitHub")).to_be_visible()
+        assert page.evaluate("document.body.scrollWidth <= innerWidth")
         finished = True
         page.reload()
         expect(page.get_by_text("Черновик готов", exact=True)).to_be_visible()

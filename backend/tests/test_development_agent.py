@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import json
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
@@ -44,13 +45,14 @@ async def test_agent_repairs_draft_and_continues(setup, monkeypatch):
                     step("finish"), step("read"), step("edit", code="    return 'updated'"), step("finish")])
     prompts = []
 
-    async def send(self, url, **kwargs):
+    @asynccontextmanager
+    async def send(self, method, url, **kwargs):
         assert url == "http://model.test/api/chat"
         prompts.append(json.loads(kwargs["json"]["messages"][1]["content"]))
         msg = {"message": {"content": next(actions).model_dump_json()}}
-        return httpx.Response(200, request=httpx.Request("POST", url), json=msg)
+        yield httpx.Response(200, request=httpx.Request(method, url), json={**msg, "done": True})
 
-    monkeypatch.setattr(httpx.AsyncClient, "post", send)
+    monkeypatch.setattr(httpx.AsyncClient, "stream", send)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         response = await client.request("POST", PATH, json={"instruction": "Измени подпись и добавь тест"})
         assert response.status_code == 202
@@ -109,7 +111,7 @@ def test_typescript_parser():
 async def test_partial_draft_survives_timeout_and_is_not_ready(setup, monkeypatch):
     actions = iter([step("read", start=1), step("edit", code="    return 'checkpoint'")])
 
-    async def infer(client, context):
+    async def infer(client, context, job):
         action = next(actions, None)
         if action is None:
             raise TimeoutError
@@ -131,12 +133,13 @@ async def test_repeated_read_requires_action(setup, monkeypatch, ignores_limit):
     actions = iter([read, read, read if ignores_limit else step("edit", code="    return 'new'"), step("finish")])
     choices = []
 
-    async def send(self, url, **kwargs):
+    @asynccontextmanager
+    async def send(self, method, url, **kwargs):
         choices.append(kwargs["json"]["format"]["properties"]["action"]["enum"])
         msg = {"message": {"content": next(actions).model_dump_json()}}
-        return httpx.Response(200, request=httpx.Request("POST", url), json=msg)
+        yield httpx.Response(200, request=httpx.Request(method, url), json={**msg, "done": True})
 
-    monkeypatch.setattr(httpx.AsyncClient, "post", send)
+    monkeypatch.setattr(httpx.AsyncClient, "stream", send)
     job = agent.Job("Исправь подпись")
     await agent.run("loop", job, None)
     assert sum(line.startswith("Изучаю") for line in job.steps) == 1
@@ -160,3 +163,142 @@ async def test_vacancy_request_prefetches_ui_and_api(setup):
     snippet = await agent.seed_context(None, ws, paths, "Добавлять по ссылке вакансию и генерировать cv")
     assert set(ws.windows) == {ui, api}
     assert ui in snippet and api in snippet
+
+
+async def test_live_progress_and_single_call_edit(setup, monkeypatch):
+    halfway, resume = asyncio.Event(), asyncio.Event()
+    calls = []
+    action = step("edit", code="    return 'done'")
+    action.complete = True
+    data = action.model_dump_json()
+
+    async def chunks():
+        yield b'{"message":{"content":" "},"done":false}\n'
+        yield (json.dumps({"message": {"content": data[:-2]}, "done": False}) + "\n").encode()
+        halfway.set()
+        await resume.wait()
+        yield json.dumps({"message": {"content": data[-2:]}, "done": True}).encode()
+
+    @asynccontextmanager
+    async def stream(self, method, url, **kwargs):
+        calls.append(kwargs["json"])
+        yield httpx.Response(200, request=httpx.Request(method, url), content=chunks())
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", stream)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        key = (await client.post(PATH, json={"instruction": "Update example.py"})).json()["id"]
+        try:
+            await asyncio.wait_for(halfway.wait(), timeout=3)
+            partial = (await client.get(PATH + "/" + key)).json()
+            assert partial["state"] == "running" and partial["result"] is None
+            assert partial["progress"]["characters"] == len(data) - 1
+            assert partial["progress"]["step"] == 1 and partial["steps"][-1] == "Готовлю правку"
+            assert "return 'done'" not in str(partial)
+            assert len(partial["steps"]) == len(partial["progress"]["times"])
+        finally:
+            resume.set()
+            await agent.jobs[key].task
+        final = (await client.get(PATH + "/" + key)).json()
+        assert final["state"] == "ready" and final["progress"]["files"] == [FILE]
+        assert len(calls) == 1 and calls[0]["stream"]
+        assert "finish" not in calls[0]["format"]["properties"]["action"]["enum"]
+        assert "return 'done'" in final["result"]["files"][0]["text"]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_interrupted_stream_never_applies_or_locks(setup, monkeypatch, cancel):
+    received = asyncio.Event()
+
+    async def chunks():
+        edit = step("edit", code="    return 'unfinished'")
+        edit.complete = True
+        yield (json.dumps({"message": {"content": edit.model_dump_json()}, "done": False}) + "\n").encode()
+        received.set()
+        if cancel:
+            await asyncio.sleep(60)
+
+    @asynccontextmanager
+    async def stream(self, method, url, **kwargs):
+        yield httpx.Response(200, request=httpx.Request(method, url), content=chunks())
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", stream)
+    job = agent.Job("Update example.py")
+    task = asyncio.create_task(agent.run("stream", job, None))
+    await asyncio.wait_for(received.wait(), timeout=3)
+    if cancel:
+        task.cancel()
+    await task
+    assert job.state == ("cancelled" if cancel else "failed")
+    assert not job.result and not agent._lock.locked()
+
+
+async def test_invalid_final_edit_requires_repair(setup, monkeypatch):
+    broken = step("edit", code="    return (")
+    broken.complete = True
+    repaired = step("edit", code="    return 42")
+    repaired.complete = True
+    actions = iter([broken, repaired])
+
+    async def infer(client, context, job):
+        return next(actions)
+
+    monkeypatch.setattr(agent, "infer", infer)
+    job = agent.Job("Update example.py")
+    await agent.run("fix", job, None)
+    assert job.state == "ready" and job.step == 2
+    assert "return 42" in job.result["files"][0]["text"]
+    assert any("отклонена" in value for value in job.steps)
+
+
+async def test_waiting_cancel_does_not_release_another_generation(setup):
+    job = agent.Job("Update example.py")
+    assert agent._lock.acquire(blocking=False)
+    try:
+        task = asyncio.create_task(agent.run("queued", job, None))
+        async with asyncio.timeout(3):
+            while not job.step:
+                await asyncio.sleep(0.01)
+        assert "другую генерацию" in job.steps[-1] and job.characters == 0
+        task.cancel()
+        await task
+        assert job.state == "cancelled" and agent._lock.locked()
+    finally:
+        agent._lock.release()
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+async def test_model_selection_and_benchmark_isolation(setup, monkeypatch, fallback):
+    calls = []
+
+    @asynccontextmanager
+    async def stream(self, method, url, **kwargs):
+        body = kwargs["json"]
+        calls.append(body["model"])
+        response = {"message": {"content": step("clarify").model_dump_json()}, "done": True}
+        if len(calls) == 1:
+            assert "think" not in body
+        yield httpx.Response(404 if len(calls) == 1 else 200, request=httpx.Request(method, url), json=response)
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", stream)
+    job = agent.Job("Update example.py", model="qwen2.5-coder:7b", fallback=fallback)
+    await agent.run("check", job, None)
+    assert calls == ["qwen2.5-coder:7b"] + ([agent.MODEL] if fallback else [])
+    assert job.state == ("clarify" if fallback else "failed")
+
+
+async def test_switch_once_after_invalid_edits(setup, monkeypatch):
+    calls = []
+
+    async def infer(client, context, job):
+        calls.append(job.model)
+        if job.model != agent.MODEL:
+            return step("edit", code="    return (")
+        edit = step("edit", code="    return 42")
+        edit.complete = True
+        return edit
+
+    monkeypatch.setattr(agent, "infer", infer)
+    job = agent.Job("Update example.py", model="qwen3.5:4b")
+    await agent.run("check", job, None)
+    assert calls == ["qwen3.5:4b", "qwen3.5:4b", agent.MODEL]
+    assert job.state == "ready"

@@ -1,6 +1,6 @@
 "use client";
 import {useEffect, useRef, useState} from "react";
-import {ArrowUp, Github, Sparkles} from "lucide-react";
+import {ArrowUp, FileCheck2, Github, LoaderCircle, Sparkles} from "lucide-react";
 import {github, repo, type DraftFile} from "@/lib/github-development";
 import {useAssistantRequest} from "./cv-client";
 import {PublishDraft} from "./publish-draft";
@@ -9,9 +9,58 @@ const storage = "jobpilot.developer.task";
 const endpoint = "/api/backend/assistant/develop/tasks/";
 type Job = {
   state: "running" | "failed" | "cancelled" | "ready" | "clarify";
+  progress?: {
+    model?: string; elapsed: number; times: number[]; step: number; limit: number;
+    characters: number; idle: number | null; files: string[];
+  };
   previous?: string; instruction: string; steps: string[]; summary: string;
   result: {sha: string; tree: string; files: DraftFile[]} | null;
 };
+
+function duration(seconds: number) {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function TaskProgress({job}: {job: Job}) {
+  const running = job.state === "running";
+  const [expanded, setExpanded] = useState(false);
+  const {steps, progress} = job;
+  const last = steps.length - 1;
+  const start = running ? Math.max(0, last - 2) : steps.length;
+  const end = running ? Math.max(last, 0) : steps.length;
+  const stepTime = progress && progress.elapsed - (progress.times[last] ?? 0);
+  const generating = running && progress && progress.idle !== null;
+  return <section className="agent-progress" aria-label="Ход работы">
+    <div className="agent-heading">
+      <strong>Ход работы</strong>
+      {!!progress?.step && <span>Шаг {progress.step} из {progress.limit}</span>}
+      {progress && <span className="agent-clock" aria-label="Прошло времени">{duration(progress.elapsed)}</span>}
+    </div>
+    {progress?.model && <small>{progress.model}</small>}
+    {running && <>
+      <div className="agent-current" role="status">
+        <LoaderCircle size={17} aria-hidden="true"/>
+        <strong>{steps[last] || "Запускаю задачу…"}</strong>
+      </div>
+      <div className="agent-metrics" aria-live="off">
+        {stepTime !== undefined && <span>На этапе {duration(stepTime)}</span>}
+        {generating && <span>Получено символов · {progress.characters.toLocaleString("ru-RU")}</span>}
+        {generating && progress.idle !== null && progress.idle >= 15 &&
+          <span>Без новых данных {duration(progress.idle)}</span>}
+      </div>
+    </>}
+    {!!progress?.files.length && <ul className="agent-files" aria-label="Файлы в черновике">
+      {progress.files.map(path => <li key={path}><FileCheck2 size={15} aria-hidden="true"/>{path}</li>)}
+    </ul>}
+    {start > 0 && <button className="agent-toggle" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
+      {expanded ? "Свернуть историю" : "Вся история · " + end}
+    </button>}
+    {end > (expanded ? 0 : start) && <ol>
+      {steps.map((step,i) => i < end && (expanded || i >= start) &&
+        <li key={i}>{progress && <span>{duration(progress.times[i])}</span>}{step}</li>)}
+    </ol>}
+  </section>;
+}
 
 export function DevelopmentAgent() {
   const request = useAssistantRequest(false);
@@ -23,6 +72,7 @@ export function DevelopmentAgent() {
   const [retry, setRetry] = useState(0);
   const [published, setPublished] = useState("");
   const log = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
   const running = !!key && (!job || job.state === "running");
   const ready = job?.state === "ready" && !!job.result?.files.length;
 
@@ -62,18 +112,17 @@ export function DevelopmentAgent() {
       } catch {
         if (stopped) return;
         if (++failures >= 3) {
-          setError("Не удалось проверить статус. Задача может ещё выполняться.");
-          return;
+          setError("Нет связи с сервером. Восстанавливаю соединение…");
         }
       }
-      timer = setTimeout(poll, 2000);
+      timer = setTimeout(poll, failures ? Math.min(10000, 1000 * 2 ** Math.min(failures, 4)) : 1000);
     }
     void poll();
     return () => { stopped = true; clearTimeout(timer); };
   }, [key, retry]);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [job?.steps.length, job?.state]);
+    if (log.current && follow.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [job?.steps.length, job?.state, job?.progress?.files.length]);
 
   async function start() {
     const instruction = text.trim();
@@ -83,6 +132,7 @@ export function DevelopmentAgent() {
       const response = await request("/develop/tasks", {instruction, previous: job?.result ? key : job?.previous},
         AbortSignal.timeout(15000));
       const {id} = await response.json();
+      follow.current = true;
       setJob({state:"running", instruction, steps:[], summary:"", result:null});
       setText(""); remember(id);
     } catch (e) { setError(e instanceof Error ? e.message : "Не удалось начать задачу."); }
@@ -101,20 +151,21 @@ export function DevelopmentAgent() {
       <a href={github+"/actions"} target="_blank" rel="noreferrer">Проверки GitHub</a>
       <a href="/chat?mode=develop&manual=1">Ручной режим</a>
     </div>
-    <div className="hui-scroll" role="log" ref={log}>
+    <div className="hui-scroll" ref={log} onScroll={({currentTarget: el}) => {
+      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    }}>
       <div className="hui-flow">
         {!key && <div className="hui-welcome">
           <Sparkles size={32}/><h1>Что изменить в JobPilot?</h1>
-          <p>Huihui найдёт файлы, внесёт правки и проверит черновик. Публикация — после вашего подтверждения.</p>
+          <p>Агент найдёт файлы, внесёт правки и проверит черновик. Публикация — после вашего подтверждения.</p>
         </div>}
+        {running && !job && <div role="status">Восстанавливаю ход работы…</div>}
+        {starting && <div role="status">Отправляю задачу…</div>}
         {job && <>
           <div className="hui-question">{job.instruction}</div>
-          <details className="agent-progress">
-            <summary>Ход работы · {job.steps.length}</summary>
-            <ol>{job.steps.map((step,i) => <li key={i}>{step}</li>)}</ol>
-          </details>
-          {running ? <div role="status">{job.steps.at(-1) || "Запускаю задачу…"}</div> :
-            <div className="hui-answer"><Sparkles size={18}/><div>
+          <TaskProgress key={key} job={job}/>
+          {!running &&
+            <div className="hui-answer" role="status"><Sparkles size={18}/><div>
               <strong>{ready ? "Черновик готов" : job.state === "clarify" ? "Нужно уточнение" :
                 job.state === "cancelled" ? "Задача отменена" : "Задача не завершена"}</strong>
               <p>{job.summary}</p>
