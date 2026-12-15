@@ -3,6 +3,7 @@ import {useEffect, useRef, useState} from "react";
 import {ArrowLeft, ArrowUp, Check, Download, FileText, Menu, MessageCircle, PenLine, Sparkles, Undo2, X} from "lucide-react";
 import type {Report, Source} from "./vacancy-cv";
 import {downloadCV, useCVRequest} from "./cv-client";
+import {DeveloperChat} from "./developer-chat";
 import {WorkspaceChat} from "./workspace-chat";
 import "./cv-chat.css";
 
@@ -35,6 +36,7 @@ export function openChat(source: Source, report: Report, mini: boolean) {
 
 export function ChatPage({telegram = false}: {telegram?: boolean}) {
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [develop, setDevelop] = useState(false);
   const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -44,6 +46,7 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
   useEffect(() => {
     try { setThreads(read(telegram)); }
     catch { setNotice("Не удалось загрузить историю вкладки."); }
+    setDevelop(!telegram && new URLSearchParams(window.location.search).get("mode") === "develop");
     setEditing(new URLSearchParams(window.location.search).get("mode") === "cv");
     setReady(true);
   }, [telegram]);
@@ -56,6 +59,7 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
   function switchMode(cv: boolean) {
     const url = new URL(window.location.href);
     if (cv) url.searchParams.set("mode", "cv"); else url.searchParams.delete("mode");
+    if (develop) {window.location.assign(url); return;}
     window.history.replaceState(null, "", url);
     setEditing(cv); setMenu(false);
   }
@@ -63,7 +67,8 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
     {menu && <button className="hui-shade" aria-label="Закрыть меню" onClick={() => setMenu(false)}/>}
     <aside>
       <a href={home}><ArrowLeft size={18}/>JobPilot</a>
-      <button disabled={busy} aria-current={!active} onClick={() => switchMode(false)}><Sparkles size={18}/>Общий чат</button>
+      <button disabled={busy} aria-current={!active && !develop} onClick={() => switchMode(false)}><Sparkles size={18}/>Общий чат</button>
+      {!telegram && <a href="/chat?mode=develop" aria-current={develop}>Разработка · GitHub</a>}
       <a href={home}><PenLine size={18}/>Выбрать вакансию</a>
       <small>Резюме в этой вкладке</small>
       {threads.map(t => <button key={t.id} disabled={busy} aria-current={active === t} onClick={() => {
@@ -74,12 +79,12 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
     <div className="hui-body">
       <div className="hui-top">
         <button className="hui-menu" aria-label="Чаты" onClick={() => setMenu(true)}><Menu size={22}/></button>
-        <strong>Huihui</strong><span>{active ? "Редактор CV" : "Помощник JobPilot"}</span>
-        {active && <button disabled={busy} onClick={() => switchMode(false)}>Общий чат</button>}
+        <strong>Huihui</strong><span>{develop ? "Разработка" : active ? "Редактор CV" : "Помощник JobPilot"}</span>
+        {(active || develop) && <button disabled={busy} onClick={() => switchMode(false)}>Общий чат</button>}
         <a href={home} aria-label="Вернуться к вакансиям"><X size={21}/></a>
       </div>
       {notice && <div role="alert">{notice}</div>}
-      {active ? <Conversation key={active.id} thread={active} telegram={telegram} busy={busy} setBusy={setBusy}
+      {develop ? <DeveloperChat/> : active ? <Conversation key={active.id} thread={active} telegram={telegram} busy={busy} setBusy={setBusy}
         update={item => store([item, ...threads.slice(1)])}/> : ready &&
         <WorkspaceChat telegram={telegram} busy={busy} setBusy={setBusy}/>}
     </div>

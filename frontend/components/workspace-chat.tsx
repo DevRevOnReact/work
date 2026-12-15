@@ -47,6 +47,7 @@ export function WorkspaceChat({telegram, busy, setBusy}: {
   }
   return <>
     <div className="hui-links">
+      {!telegram && <a href="/chat?mode=develop">Разработка · GitHub</a>}
       {Object.entries(sections).map(([id, [label, href]]) =>
         !telegram || id === "top" || id === "assistant" ?
           <a key={id} href={telegram ? (id === "top" ? "/telegram" : "/telegram?view=assistant") : href}>{label}</a> : null)}

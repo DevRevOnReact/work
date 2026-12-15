@@ -60,3 +60,20 @@
 .hui-answer>div {min-width:0}
 .hui-top button:not(.hui-menu) {font-size:14px;background:#f6f6f7}
 @media(max-width:550px) {.hui-top span {display:none}.hui-links {gap:2px}.hui-links a {padding:4px 8px}}
+.hui-dev {white-space:normal;min-width:0}
+.hui-dev>* {flex-shrink:0;min-width:0}
+.hui-dev input,.hui-dev select {width:100%;padding:9px;border:1px solid #ddd;border-radius:10px;margin:5px 0;font-size:16px;min-width:0}
+.hui-dev input[type=number] {width:85px}
+.dev-picker {display:grid;grid-template-columns:1fr 2fr;gap:8px}
+.hui-dev section {border-bottom:1px solid #eee;margin-bottom:16px;padding-bottom:12px}
+.hui-dev pre {max-height:280px;overflow:auto;font:13px/1.55 monospace;white-space:pre;background:#f6f6f6;border-radius:10px;padding:12px;margin:8px 0}
+.hui-dev .dev-before {background:#ffeded}
+.hui-dev .dev-after {background:#e4faee}
+.hui-dev summary {cursor:pointer}
+.hui dialog.hui-dev button {position:static;margin-top:14px}
+@media(max-width:600px) {.dev-picker {grid-template-columns:minmax(0,1fr)}}
+.hui-dev section label {display:inline-flex;align-items:center;gap:4px;margin:0 5px}
+.hui-dev section input[type=number] {width:75px;margin:0}
+.hui-dev dialog pre,.hui-dev pre {tab-size:4}
+.hui-dev .dev-patch {white-space:pre-wrap;overflow-wrap:anywhere}
+.hui-dev .dev-patch span {display:block}
