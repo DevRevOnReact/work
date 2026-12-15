@@ -79,6 +79,11 @@ def main():
                     else:
                         value["pipeline"] = {"id": "e"*64, "matrix": []}
                         preview.update(value)
+                elif path in {"/api/backend/assistant/chat", "/api/telegram-assistant/chat"}:
+                    assert body == {"question": "Какие вакансии мне подходят?", "history": []}
+                    if mini:
+                        assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
+                    value = {"message": "Рекомендую Frontend Engineer.", "section": "top", "jobs": records[:1]}
                 elif path.endswith("/cv/chat"):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
@@ -176,7 +181,7 @@ def main():
             expect(page.get_by_text("Kubernetes", exact=True)).to_be_visible()
             expect(page.get_by_text("Не подтверждено в опыте", exact=False)).to_have_count(0)
             page.get_by_role("button", name="Открыть чат с Huihui").click()
-            page.wait_for_url("**/telegram?view=chat" if mini else "**/chat")
+            page.wait_for_url("**/telegram?view=chat&mode=cv" if mini else "**/chat?mode=cv")
             page.get_by_label("Сообщение для Huihui").fill("Сократи описание")
             page.get_by_role("button", name="Отправить", exact=True).click()
             page.get_by_role("button", name="Применить правки").click()
@@ -250,6 +255,17 @@ def main():
             page.reload()
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
             assert len(posts) == 2, "reloading a retried packet must not duplicate generation"
+            page.goto(base + ("/telegram?view=chat" if mini else "/chat"))
+            page.get_by_role("button", name="Какие вакансии мне подходят?").click()
+            page.get_by_label("Сообщение для Huihui").press("Enter")
+            expect(page.get_by_role("log")).to_contain_text("Рекомендую Frontend Engineer.")
+            expect(page.get_by_role("button", name="Создать CV под вакансию")).to_be_visible()
+            if width < 800:
+                page.get_by_role("button", name="Чаты", exact=True).click()
+            page.locator(".hui aside").get_by_role("button", name="Frontend Engineer USA").click()
+            expect(page.get_by_role("log")).to_contain_text("Сократил описание.")
+            page.locator(".hui-top").get_by_role("button", name="Общий чат").click()
+            expect(page.get_by_role("log")).to_contain_text("Рекомендую Frontend Engineer.")
             checks.append(name)
             context.close()
         browser.close()

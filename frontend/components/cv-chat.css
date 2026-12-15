@@ -52,3 +52,11 @@
   .hui-welcome {padding:8px 0}
   .hui-compose textarea {padding-left:5px}
 }
+.hui-links {display:flex;gap:4px;flex-wrap:wrap;justify-content:center;font-size:13px}
+.hui-links a,.hui .hui-target {background:#f6f6f7;padding:6px 10px}
+.hui .hui-target {margin-top:10px;color:#5340a1}
+.hui-job {border:1px solid #dedee5;border-radius:16px;padding:16px;margin-bottom:16px}
+.hui-job .button.primary {color:white}
+.hui-answer>div {min-width:0}
+.hui-top button:not(.hui-menu) {font-size:14px;background:#f6f6f7}
+@media(max-width:550px) {.hui-top span {display:none}.hui-links {gap:2px}.hui-links a {padding:4px 8px}}

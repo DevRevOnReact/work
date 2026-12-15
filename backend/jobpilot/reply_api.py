@@ -19,6 +19,7 @@ from .reply_runtime import RETENTION, enqueue
 from .resume_api import resume_file
 from .resume_storage import read_file
 from .telegram_mini import authenticate_telegram
+from .workspace_chat import Question, ask
 
 routes = APIRouter()
 media_slot = BoundedSemaphore(1)
@@ -117,6 +118,12 @@ def selected_resume(draft_id: UUID, db: Session) -> Resume:
 @routes.get("/{draft_id}/file")
 def document(draft_id: UUID, db: Database) -> Response:
     return resume_file(selected_resume(draft_id, db).id, db)
+
+
+@routes.post("/chat")
+def workspace_chat(body: Question, response: Response, db: Database) -> dict:
+    response.headers["Cache-Control"] = "private, no-store"
+    return ask(db, body)
 
 
 routes.include_router(cv_routes)

@@ -3,6 +3,7 @@ import {useEffect, useRef, useState} from "react";
 import {ArrowLeft, ArrowUp, Check, Download, FileText, Menu, MessageCircle, PenLine, Sparkles, Undo2, X} from "lucide-react";
 import type {Report, Source} from "./vacancy-cv";
 import {downloadCV, useCVRequest} from "./cv-client";
+import {WorkspaceChat} from "./workspace-chat";
 import "./cv-chat.css";
 
 type Proposal = Report & {chat: {message: string; changes: {before: string; after: string}[]}};
@@ -29,11 +30,12 @@ export function openChat(source: Source, report: Report, mini: boolean) {
   const current = threads.find(t => t.id === id) || {id, source, report: compact(report),
     expires: Date.now() + 86400000, turns: [], versions: []};
   save(mini, [current, ...threads.filter(t => t.id !== id)].slice(0, 8));
-  window.location.assign(mini ? "/telegram?view=chat" : "/chat");
+  window.location.assign(mini ? "/telegram?view=chat&mode=cv" : "/chat?mode=cv");
 }
 
 export function ChatPage({telegram = false}: {telegram?: boolean}) {
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,6 +44,7 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
   useEffect(() => {
     try { setThreads(read(telegram)); }
     catch { setNotice("Не удалось загрузить историю вкладки."); }
+    setEditing(new URLSearchParams(window.location.search).get("mode") === "cv");
     setReady(true);
   }, [telegram]);
   function store(next: Thread[]) {
@@ -49,30 +52,36 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
     try { save(telegram, next); }
     catch { setNotice("Не удалось сохранить историю. Скачайте PDF до закрытия страницы."); }
   }
-  const active = threads[0];
+  const active = editing ? threads[0] : undefined;
+  function switchMode(cv: boolean) {
+    const url = new URL(window.location.href);
+    if (cv) url.searchParams.set("mode", "cv"); else url.searchParams.delete("mode");
+    window.history.replaceState(null, "", url);
+    setEditing(cv); setMenu(false);
+  }
   return <div className="hui" data-menu={menu}>
     {menu && <button className="hui-shade" aria-label="Закрыть меню" onClick={() => setMenu(false)}/>}
     <aside>
       <a href={home}><ArrowLeft size={18}/>JobPilot</a>
+      <button disabled={busy} aria-current={!active} onClick={() => switchMode(false)}><Sparkles size={18}/>Общий чат</button>
       <a href={home}><PenLine size={18}/>Выбрать вакансию</a>
-      <small>Чаты в этой вкладке</small>
+      <small>Резюме в этой вкладке</small>
       {threads.map(t => <button key={t.id} disabled={busy} aria-current={active === t} onClick={() => {
-        store([t, ...threads.filter(other => other !== t)]); setMenu(false);
+        store([t, ...threads.filter(other => other !== t)]); switchMode(true);
       }}><MessageCircle size={16}/><span>{t.report.vacancy.title}<small>{t.report.vacancy.company}</small></span></button>)}
       <small className="hui-info">До 8 чатов в этой вкладке. Скачайте резюме в течение 24 часов после создания.</small>
     </aside>
     <div className="hui-body">
       <div className="hui-top">
         <button className="hui-menu" aria-label="Чаты" onClick={() => setMenu(true)}><Menu size={22}/></button>
-        <strong>Huihui</strong><span>Редактор CV</span>
+        <strong>Huihui</strong><span>{active ? "Редактор CV" : "Помощник JobPilot"}</span>
+        {active && <button disabled={busy} onClick={() => switchMode(false)}>Общий чат</button>}
         <a href={home} aria-label="Вернуться к вакансиям"><X size={21}/></a>
       </div>
       {notice && <div role="alert">{notice}</div>}
       {active ? <Conversation key={active.id} thread={active} telegram={telegram} busy={busy} setBusy={setBusy}
         update={item => store([item, ...threads.slice(1)])}/> : ready &&
-        <div className="hui-empty"><Sparkles/><h1>Какое резюме доработаем?</h1>
-          <p>Создайте CV под вакансию и нажмите «Открыть чат с Huihui».</p>
-          <a className="hui-dark" href={home}>К вакансиям</a></div>}
+        <WorkspaceChat telegram={telegram} busy={busy} setBusy={setBusy}/>}
     </div>
   </div>;
 }
