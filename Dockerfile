@@ -10,6 +10,7 @@ FROM python:3.12-slim-bookworm
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberation && rm -rf /var/lib/apt/lists/*
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
+COPY --from=web /build/node_modules/typescript/lib/typescript.js /app/frontend/node_modules/typescript/lib/typescript.js
 COPY backend/requirements.runtime.lock /app/backend/requirements.runtime.lock
 RUN pip install --no-cache-dir -r backend/requirements.runtime.lock
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright

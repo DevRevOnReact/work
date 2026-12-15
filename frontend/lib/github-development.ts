@@ -55,7 +55,9 @@ export function applyEdits(files: FileDraft[], edits: Edit[]): FileDraft[] {
   });
 }
 
-export async function pullRequest(base: Revision, files: FileDraft[], title: string, token: string,
+export type DraftFile = Pick<FileDraft, "path" | "original" | "text" | "mode">;
+
+export async function pullRequest(base: Pick<Revision, "sha" | "tree">, files: DraftFile[], title: string, token: string,
   created: (compare: string) => void) {
   const changed = files.filter(f => f.text !== f.original);
   if (!changed.length || !token || !title.trim()) throw new Error("Проверьте название, токен и изменения.");

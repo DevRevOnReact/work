@@ -15,6 +15,7 @@ from .linkedin_api import router as linkedin_router
 from .linkedin_jobs import router as linkedin_jobs_router
 from .profile_api import router as profile_router
 from .developer_chat import router as developer_router
+from .development_agent import router as agent_router
 from .reply_api import mini as reply_mini, web as reply_web
 from .reply_runtime import ReplyWorker
 from .mobile_api import admin as mobile_admin, mobile
@@ -91,6 +92,7 @@ def ready(db: Session = Depends(session)) -> dict[str, str]:
 app.include_router(profile_router)
 app.include_router(reply_web)
 app.include_router(developer_router)
+app.include_router(agent_router)
 app.include_router(mobile_admin)
 app.include_router(mobile)
 app.include_router(reply_mini)

@@ -1,8 +1,10 @@
 "use client";
 import {useEffect, useRef, useState} from "react";
-import {ArrowUp, Github, GitPullRequest, X} from "lucide-react";
-import {applyEdits, github, loadFile, pullRequest, repo, revision, type Edit, type FileDraft, type Revision} from "@/lib/github-development";
+import {ArrowUp, Github, X} from "lucide-react";
+import {applyEdits, github, loadFile, repo, revision, type Edit, type FileDraft, type Revision} from "@/lib/github-development";
 import {useAssistantRequest} from "./cv-client";
+
+import {PublishDraft} from "./publish-draft";
 
 type Plan = {message: string; edits: Edit[]};
 const lines = (f: FileDraft) => f.text.split("\n");
@@ -46,18 +48,6 @@ function fit(files: FileDraft[]) {
   });
 }
 
-function Patch({file}: {file: FileDraft}) {
-  const before = file.original.split("\n"), after = lines(file);
-  let start = 0, tail = 0;
-  while (start < before.length && before[start] === after[start]) start++;
-  while (tail < Math.min(before.length,after.length)-start &&
-    before[before.length-tail-1] === after[after.length-tail-1]) tail++;
-  return <pre className="dev-patch">Строка {start+1}
-    <span className="dev-before">{before.slice(start,before.length-tail).map(l => "- "+l).join("\n")}</span>
-    <span className="dev-after">{after.slice(start,after.length-tail).map(l => "+ "+l).join("\n")}</span>
-  </pre>;
-}
-
 export function DeveloperChat() {
   const request = useAssistantRequest(false);
   const [base, setBase] = useState<Revision>();
@@ -70,10 +60,6 @@ export function DeveloperChat() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [compare, setCompare] = useState("");
-  const [pr, setPr] = useState("");
-  const [title, setTitle] = useState("");
-  const token = useRef<HTMLInputElement>(null);
-  const review = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const changed = files.filter(f => f.text !== f.original);
   const locked = !!busy || !!compare || !!proposed.length;
@@ -154,16 +140,6 @@ export function DeveloperChat() {
     } finally { controller.current = null; setBusy(""); }
   }
 
-  async function publish() {
-    if (!base || !token.current || busy || compare) return;
-    const secret = token.current.value.trim();
-    token.current.value = "";
-    setBusy("Создаю ветку и Pull Request…"); setError("");
-    try { setPr(await pullRequest(base, files, title.trim(), secret, setCompare)); }
-    catch (e) { setError(fail(e)); }
-    finally { review.current?.close(); setBusy(""); }
-  }
-
   return <>
     <div className="hui-links">
       <a href={github} target="_blank" rel="noreferrer"><Github size={16}/>{repo}</a>
@@ -203,26 +179,24 @@ export function DeveloperChat() {
           <pre className="dev-before">{lines(files.find(f => f.path === e.path)!).slice(e.start-1,e.end).join("\n")}</pre>
           <pre className="dev-after">{e.replacement || "Удалить строки"}</pre>
         </div>)}
-        {compare && <a className="hui-dark" href={pr || compare} target="_blank" rel="noreferrer">
-          {pr ? "Открыть Pull Request и проверки" : "Открыть созданную ветку и завершить PR"}</a>}
       </div>
     </div>
     <div className="hui-bottom">
       {error && <div role="alert">{error}</div>}
       {busy && <div role="status">{busy}
         {controller.current && <button onClick={() => controller.current?.abort()}>Отменить запрос</button>}</div>}
+      {!!changed.length && base && !proposed.length && <PublishDraft manual base={base} files={changed}
+        disabled={locked} onPublished={setCompare}/>}
       {!!proposed.length ? <div className="hui-actions">
         <button className="hui-dark" onClick={() => {
           setUndo([...undo, files]); setFiles(applyEdits(files, proposed)); setProposed([]);
-          if (!title) setTitle("Update " + proposed[0].path.split("/").pop());
+
         }}>Принять в черновик</button>
         <button onClick={() => setProposed([])}>Отклонить</button>
       </div> : !compare && <>
         {!!undo.length && <button disabled={locked} onClick={() => {
           setFiles(undo[undo.length-1]); setUndo(undo.slice(0,-1));
         }}>Отменить правку</button>}
-        {!!changed.length && <button disabled={locked} onClick={() => review.current?.showModal()}>
-          <GitPullRequest size={16}/>Проверить и создать PR</button>}
         <div className="hui-compose">
           <textarea aria-label="Задача по коду" placeholder="Что изменить в приложении?" disabled={locked}
             rows={1} maxLength={2000} value={text} onChange={e => setText(e.target.value)}
@@ -232,19 +206,5 @@ export function DeveloperChat() {
         <small>Код для Huihui · {size} / 16 000 символов. Не вставляйте секреты.</small>
       </>}
     </div>
-    <dialog className="hui-dev" ref={review} onCancel={e => {if (busy) e.preventDefault();}}
-      onClose={() => {if (token.current) token.current.value = "";}}>
-      <h2>Проверка перед публикацией</h2>
-      {changed.map(f => <details key={f.path} open><summary>{f.path}</summary>
-        <Patch file={f}/>
-      </details>)}
-      <label>Название PR<input value={title} maxLength={100} onChange={e => setTitle(e.target.value)}/></label>
-      <p>Название и код станут публичными. Будет создана отдельная ветка huihui/… и черновик PR в main. Проверьте CI перед слиянием. После слияния и успешной проверки обновится VPS.</p>
-      <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Создать fine-grained токен GitHub ↗</a>
-      <small>Только DevRevOnReact/work, Contents и Pull requests — Read and write. Токен отправляется напрямую в GitHub.</small>
-      <label>Токен GitHub<input type="password" autoComplete="off" ref={token}/></label>
-      <button disabled={!!busy} onClick={() => review.current?.close()}>Отмена</button>
-      <button className="hui-dark" disabled={!!busy || !title.trim()} onClick={publish}>{busy || "Создать черновик PR"}</button>
-    </dialog>
   </>;
 }

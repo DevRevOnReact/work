@@ -3,6 +3,7 @@ import {useEffect, useRef, useState} from "react";
 import {ArrowLeft, ArrowUp, Check, Download, FileText, Menu, MessageCircle, PenLine, Sparkles, Undo2, X} from "lucide-react";
 import type {Report, Source} from "./vacancy-cv";
 import {downloadCV, useCVRequest} from "./cv-client";
+import {DevelopmentAgent} from "./development-agent";
 import {DeveloperChat} from "./developer-chat";
 import {WorkspaceChat} from "./workspace-chat";
 import "./cv-chat.css";
@@ -36,6 +37,7 @@ export function openChat(source: Source, report: Report, mini: boolean) {
 
 export function ChatPage({telegram = false}: {telegram?: boolean}) {
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [manual, setManual] = useState(false);
   const [develop, setDevelop] = useState(false);
   const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
@@ -46,6 +48,7 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
   useEffect(() => {
     try { setThreads(read(telegram)); }
     catch { setNotice("Не удалось загрузить историю вкладки."); }
+    setManual(new URLSearchParams(window.location.search).get("manual") === "1");
     setDevelop(!telegram && new URLSearchParams(window.location.search).get("mode") === "develop");
     setEditing(new URLSearchParams(window.location.search).get("mode") === "cv");
     setReady(true);
@@ -58,6 +61,7 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
   const active = editing ? threads[0] : undefined;
   function switchMode(cv: boolean) {
     const url = new URL(window.location.href);
+    url.searchParams.delete("manual");
     if (cv) url.searchParams.set("mode", "cv"); else url.searchParams.delete("mode");
     if (develop) {window.location.assign(url); return;}
     window.history.replaceState(null, "", url);
@@ -84,7 +88,7 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
         <a href={home} aria-label="Вернуться к вакансиям"><X size={21}/></a>
       </div>
       {notice && <div role="alert">{notice}</div>}
-      {develop ? <DeveloperChat/> : active ? <Conversation key={active.id} thread={active} telegram={telegram} busy={busy} setBusy={setBusy}
+      {develop ? (manual ? <DeveloperChat/> : <DevelopmentAgent/>) : active ? <Conversation key={active.id} thread={active} telegram={telegram} busy={busy} setBusy={setBusy}
         update={item => store([item, ...threads.slice(1)])}/> : ready &&
         <WorkspaceChat telegram={telegram} busy={busy} setBusy={setBusy}/>}
     </div>

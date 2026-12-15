@@ -41,7 +41,37 @@ def main():
         page.set_default_timeout(8000)
         page.route("https://api.github.com/**", route_api)
         page.route("**/api/backend/assistant/develop", route_api)
+        starts = []
+        finished = False
+
+        def task_api(route):
+            if route.request.method == "POST":
+                starts.append(route.request.post_data_json)
+                route.fulfill(status=202, json={"id": "a" * 32})
+                return
+            route.fulfill(json={
+                "state": "ready" if finished else "running",
+                "steps": ["Ищу связанные файлы"], "instruction": starts[0]["instruction"],
+                "summary": "Заголовок обновлён", "result": {"sha": "initial", "tree": "tree",
+                "files": [{"path": path, "original": "Title", "text": "Заголовок", "mode": "100644"}]}
+                if finished else None})
+
+        page.route("**/api/backend/assistant/develop/tasks**", task_api)
         page.goto(base + "/chat?mode=develop")
+        expect(page.get_by_label("Добавить файл")).to_have_count(0)
+        page.get_by_label("Задача по коду").fill("Обнови заголовок")
+        page.get_by_label("Отправить задачу").click()
+        expect(page.get_by_role("status")).to_contain_text("Ищу связанные файлы")
+        finished = True
+        page.reload()
+        expect(page.get_by_text("Черновик готов", exact=True)).to_be_visible()
+        expect(page.locator("pre:visible")).to_have_count(0)
+        assert starts == [{"instruction": "Обнови заголовок"}] and not writes
+        page.get_by_text("Проверить и создать PR").click()
+        page.locator("dialog summary").click()
+        expect(page.locator("dialog .dev-after")).to_contain_text("Заголовок")
+        page.keyboard.press("Escape")
+        page.get_by_text("Ручной режим", exact=True).click()
         task = "сделай добавление ссылки на вакансию для которой хочу сгенерировать cv"
         page.get_by_label("Задача по коду").fill(task)
         page.get_by_label("Отправить задачу").click()
@@ -80,7 +110,7 @@ def main():
             assert route.request.post_data_json["files"] == []
             route.fulfill(json={"message": "План без кода", "edits": []})
         offline.route("**/api/backend/assistant/develop", consult)
-        offline.goto(base + "/chat?mode=develop")
+        offline.goto(base + "/chat?mode=develop&manual=1")
         composer = offline.get_by_label("Задача по коду")
         composer.fill(task)
         composer.press("Enter")
