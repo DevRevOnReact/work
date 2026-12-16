@@ -7,6 +7,8 @@ from pathlib import Path
 from jobpilot.domain import JobInput, Profile, evaluate
 from jobpilot.evidence import rank_passages, source_facts
 from jobpilot.retrieval import rank_candidates
+from jobpilot.searches import manual_review_reason
+from jobpilot.score_rules import ranking_key
 from jobpilot.resumes import extract_facts
 
 CASES = [
@@ -76,7 +78,11 @@ def measure() -> dict:
         rank_candidates(candidates, profile)
         ranked = [item["index"] for item in candidates]
         relevance = [grades[pindex] for _, _, grades in JOBS]
+        manual = sorted((i for i, r in enumerate(results) if manual_review_reason(r)),
+                        key=lambda i: ranking_key(results[i]))
         retrieval.append({"resume": title, "baseline": metrics(baseline, relevance), "hybrid": metrics(ranked, relevance),
+                          "manual_review": metrics(manual, relevance),
+                          "manual_titles": [jobs[i].title for i in manual],
                           "top": [{"title": jobs[i].title, "score": results[i]["score"], "gold_grade": relevance[i]} for i in ranked[:3]]})
     text = "\n".join(["Built React components."] * 40 + ["Reduced dashboard rendering latency by 37% using virtualization."])
     evidence = source_facts(Profile(resume_text=text, skills=["React"]), "dashboard rendering latency virtualization")

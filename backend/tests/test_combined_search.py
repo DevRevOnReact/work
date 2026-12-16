@@ -70,3 +70,41 @@ def test_unconfirmed_access_view_never_relaxes_recommendations_or_shows_rejected
     search.started_at = now()
     db.commit()
     assert combined_results(db, 0, 20, True)["review"] == 0
+
+
+def test_short_resume_only_opens_manual_matches_without_promoting_them(db):
+    import hashlib
+    from jobpilot.models import Resume, ResumeFile
+    from jobpilot.title_match import notification_allowed
+    search = install(db)
+    text = "Frontend React Engineer\nSkills\nReact TypeScript CSS accessible components rendering performance"
+    artifact = db.get(Resume, search.resume_id)
+    artifact.sha256 = hashlib.sha256(text.encode()).hexdigest()
+    db.get(ResumeFile, search.resume_id).content = text.encode()
+    candidate = db.get(Candidate, 1)
+    candidate.facts = {**candidate.facts, "resumes": {search.resume_id: {"text": text}}}
+    search.filters = {"direction": "frontend"}
+    search.started_at, search.status = now(), "complete"
+    db.commit()
+
+    def listing(key, title, description):
+        return job(description, title=title, description_complete=False).model_copy(update={
+            "canonical_url": "https://example.org/jobs/" + key, "external_id": key, "published_at": now()})
+
+    text = "Requirements: React TypeScript CSS. Build accessible components and optimize rendering performance."
+    jobs = [listing("1", "React UI Engineer", text),
+            listing("2", "React Native Engineer", text),
+            listing("3", "Frontend Developer", "Angular required. Build accessible components."),
+            listing("4", "React Developer", text + " Must reside in Germany."),
+            listing("5", "Frontend Developer", text + " NetSuite and SuiteScript development.")]
+    counts = {}
+    search.results, search.result_count = make_results(db, search, jobs, at=now(), persist=True,
+                                                       window_days=30, diagnostics=counts)
+    db.commit()
+    assert counts["unconfirmed_tasks"] == 1
+    result = combined_results(db, 0, 20, None)
+    assert result["showing_review"] and result["matched"] == 0 and result["review"] == 1
+    assert result["items"][0]["review_reason"] == "unconfirmed_tasks"
+    assert result["items"][0]["external_id"] == "1"
+    assert not notification_allowed(result["items"][0])
+    assert not combined_results(db, 0, 20, False)["items"]

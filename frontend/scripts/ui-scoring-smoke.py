@@ -48,8 +48,9 @@ def main():
             actions.append(("run-all", body))
             value = {"queued": 1, "busy": 0, "failed": 0, "created": 0, "covered": 1, "total": 1, "skipped": []}
         elif path == "searches/combined":
-            review = parse_qs(urlsplit(route.request.url).query)["review"] == ["true"]
-            value = {"matched": 0, "review": 1, "total": int(review), "items": [job] if review else []}
+            review = parse_qs(urlsplit(route.request.url).query).get("review", ["true"]) == ["true"]
+            value = {"matched": 0, "review": 1, "showing_review": review, "total": int(review),
+                     "items": [{**job, "review_reason": "unconfirmed_tasks"}] if review else []}
         elif path == "searches/search":
             value = search
         elif path == "search-policy":
@@ -87,7 +88,10 @@ def main():
             expect(page.get_by_role("heading", name="Frontend search")).to_be_visible()
             page.get_by_role("button", name="Искать по всем резюме", exact=True).click()
             expect(page.get_by_role("heading", name="Вакансии по всем резюме")).to_be_visible()
-            page.get_by_role("button", name="Проверить условия · 1").click()
+            expect(page.locator(".search-result > summary")).to_contain_text("В резюме не найден пример")
+            page.get_by_role("button", name="Подходящие · 0").click()
+            expect(page.get_by_text("Подтверждённых совпадений пока нет", exact=False)).to_be_visible()
+            page.get_by_role("button", name="Проверить вручную · 1").click()
             expect(page.locator(".search-result > summary")).to_contain_text("Frontend.pdf")
             expect(page.get_by_text("Автоотклик здесь отключён", exact=False)).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name + " combined overflow"

@@ -6,6 +6,7 @@ export type Filters = {
   min_score: number; posted_days: number; skills_mode: string; keywords_mode: string; sort: string;
 };
 export type JobResult = {
+  review_reason?: "unconfirmed_access" | "unconfirmed_tasks";
   vacancy_id?: string; search_id?: string; resume_id?: string; category?: string; pool?: string;
   score_min?: number; score_max?: number; discovered_at?: string; verified_at?: string | null;
   updated_at?: string | null; verification_status?: string; regions?: string[];

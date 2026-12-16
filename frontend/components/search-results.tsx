@@ -55,7 +55,10 @@ export function SearchResults({search, filename}: {search: SearchDetail; filenam
 function SearchJob({job, resume, previous, review}: {job: JobResult; resume?: string; previous?: boolean; review?: boolean}) {
   return <details className="search-result">
       <summary><div><strong>{job.title}</strong><span>{job.company} · {job.location || "Место не указано"}</span>
-        {resume && <span>{resume}{previous ? " · предыдущий запуск" : ""}</span>}</div>
+        {resume && <span>{resume}{previous ? " · предыдущий запуск" : ""}</span>}
+        {review && <span>{job.review_reason === "unconfirmed_tasks"
+          ? "Навыки совпадают. В резюме не найден пример выполнения этих задач."
+          : "Уточните страну, формат работы или часовой пояс."}</span>}</div>
         <ScoreRange score={job.score} min={job.score_min} max={job.score_max}/></summary>
       <p>{job.salary || "Зарплата не указана"} · {job.provider} · Публикация: {job.published_at ? new Date(job.published_at).toLocaleDateString("ru-RU") : "дата неизвестна"}</p>
       {job.updated_at && <small>Обновление источника: {new Date(job.updated_at).toLocaleString("ru-RU")}</small>}
@@ -79,20 +82,21 @@ function Pagination({total, page, setPage}: {total: number; page: number; setPag
     </div>;
 }
 
-type CombinedPage = {items: JobResult[]; total: number; matched: number; review: number};
+type CombinedPage = {items: JobResult[]; total: number; matched: number; review: number; showing_review: boolean};
 
 export function CombinedResults({searches, resumes}: {searches: SavedSearch[]; resumes: Resume[]}) {
-  const [review, setReview] = useState(false);
+  const [selection, setReview] = useState<boolean | null>(null);
   const [page, setPage] = useState(0);
   // Only refresh full cards when a search changes state, not on each progress event.
   const versions = searches.map(s => [s.id, s.completed_at, s.status]);
   const result = useQuery<CombinedPage>({
-    queryKey: ["combined-search", versions, review, page],
-    queryFn: () => api(`searches/combined?review=${review}&offset=${page * size}&limit=${size}`),
+    queryKey: ["combined-search", versions, selection, page],
+    queryFn: () => api(`searches/combined?offset=${page * size}&limit=${size}${selection === null ? "" : `&review=${selection}`}`),
     staleTime: 30_000, retry: false,
   });
   const running = searches.filter(s => busy(s.status)).length;
   const data = result.data;
+  const review = selection ?? data?.showing_review ?? false;
   return <section className="panel padded">
     <div className="panel-heading"><div><h2>Вакансии по всем резюме</h2>
       <p>У каждой вакансии указано резюме с лучшим совпадением. Повторы скрыты.</p></div></div>
@@ -100,9 +104,9 @@ export function CombinedResults({searches, resumes}: {searches: SavedSearch[]; r
       <button className={review ? "button" : "button primary"} aria-pressed={!review}
         onClick={() => {setReview(false); setPage(0);}}>Подходящие{data && ` · ${data.matched}`}</button>
       <button className={review ? "button primary" : "button"} aria-pressed={review}
-        onClick={() => {setReview(true); setPage(0);}}>Проверить условия{data && ` · ${data.review}`}</button>
+        onClick={() => {setReview(true); setPage(0);}}>Проверить вручную{data && ` · ${data.review}`}</button>
     </div>
-    {review && <p className="notice">Роль, стек и задачи совпадают. Уточните у работодателя страну, формат работы или часовой пояс. Автоотклик здесь отключён.</p>}
+    {review && <p className="notice">Вакансии с частичным совпадением. В карточке указано, что нужно проверить. Автоотклик здесь отключён.</p>}
     {running > 0 && <p role="status">Поисков в работе или очереди — {running}. Список обновится автоматически.</p>}
     {searches.some(s => s.status === "failed") && <p className="notice">Часть поисков завершилась ошибкой. Их прежние результаты отмечены в списке.</p>}
     {result.isPending && <p role="status">Загружаем вакансии…</p>}
@@ -112,10 +116,10 @@ export function CombinedResults({searches, resumes}: {searches: SavedSearch[]; r
       previous={searches.find(s => s.id === job.search_id)?.status !== "complete"}/>)}
     {data && !data.items.length && (page > 0 ?
       <button className="button" onClick={() => setPage(0)}>Вернуться к первой странице</button> :
-      <p>{review ? "Нет вакансий с неподтверждёнными условиями." : data.review ?
-        "Подтверждённых совпадений пока нет. Откройте «Проверить условия»." : running ?
+      <p>{review ? "Нет вакансий для ручной проверки." : data.review ?
+        "Подтверждённых совпадений пока нет. Откройте «Проверить вручную»." : running ?
         "Ждём результаты поиска." : "Совпадений пока нет. Выберите конкретный поиск выше, чтобы проверить источники и причины отсева."}</p>)}
-    {data && data.items.length > 0 && <Pagination total={data.total} page={page} setPage={setPage}/>}
+    {data && data.items.length > 0 && <Pagination total={data.total} page={page} setPage={next => {setReview(review); setPage(next);}}/>}
     {searches.some(s => s.result_count > 500) && <p className="hint">В общей выдаче учитываются первые 500 вакансий каждого поиска.</p>}
   </section>;
 }

@@ -54,7 +54,7 @@ def setup_searches(db: Session = Depends(session)) -> dict[str, int]:
 
 
 @router.get("/searches/combined")
-def combined_searches(review: bool = False, offset: int = Query(default=0, ge=0),
+def combined_searches(review: bool | None = None, offset: int = Query(default=0, ge=0),
                       limit: int = Query(default=20, ge=1, le=50),
                       db: Session = Depends(session)) -> dict[str, Any]:
     from .search_results import combined_results

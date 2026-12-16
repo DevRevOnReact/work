@@ -134,6 +134,27 @@ def matches(job: JobInput, filters: SearchFilters, result: dict[str, Any] | None
                              (not filters.eligibility or result["eligibility"] == filters.eligibility))
 
 
+def manual_review_reason(result: dict[str, Any]) -> str | None:
+    """Uncertain leads for the owner only. Never change recommendation eligibility."""
+    if (result.get("recommendable") is not False or result.get("eligibility") not in {"eligible", "unknown"}
+            or result.get("blockers") or result.get("title_match", {}).get("status") != "matched"):
+        return None
+    gate = result.get("recommendation_gate", {})
+    if gate.get("core_fit") and gate.get("work_access") is False and result["eligibility"] == "unknown":
+        return "unconfirmed_access"
+    scores = result.get("breakdown", {})
+    if (gate.get("work_access") and gate.get("engagement_fit") and gate.get("primary_stack_coverage") == 1
+            and not gate.get("unsupported_specialization") and not gate.get("missing_required_stack")
+            and result.get("description_quality", {}).get("supported_language")
+            and result.get("matched_skills") and not result.get("missing_skills")
+            and scores.get("role", 0) >= 7 and scores.get("stack", 0) >= 6
+            and scores.get("responsibilities", 0) >= 4):
+        tasks: dict[str, Any] = next((c for c in result.get("criteria", []) if c["key"] == "responsibilities"), {})
+        if not any(item.get("kind") == "project_task" for item in tasks.get("evidence", [])):
+            return "unconfirmed_tasks"
+    return None
+
+
 def published_today(job: JobInput, at: datetime | None = None) -> bool:
     from .config import settings
     if not job.published_at:
@@ -249,14 +270,12 @@ def make_results(db: Session, search: SavedSearch, jobs: list[JobInput], *,
             count_reason("title_" + title_match["status"])
         elif result["eligibility"] == "rejected":
             count_reason("geography")
-        elif result.get("recommendation_gate", {}).get("work_access") is False and result["recommendation_gate"].get("core_fit"):
-            count_reason("unconfirmed_access")
-        elif not result.get("recommendable", True):
-            count_reason("qualifications")
         elif result.get("score_max", result["score"]) < filters.min_score:
             count_reason("below_score")
-        else:
+        elif filters.eligibility and result["eligibility"] != filters.eligibility:
             count_reason("eligibility_filter")
+        else:
+            count_reason(manual_review_reason(result) or "qualifications")
     if observations_out is not None:
         observations_out.extend(observations)
     if persist and store:

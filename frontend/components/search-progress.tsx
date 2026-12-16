@@ -4,6 +4,7 @@ import { busy, statusLabel } from "@/lib/search-filters";
 const exclusions: Record<string, string> = {
   filters: "фильтры поиска", title_mismatch: "другое направление", title_unknown: "не распознана должность",
   geography: "несовместимые условия", unconfirmed_access: "нужно проверить условия",
+  unconfirmed_tasks: "в резюме нет примера задачи",
   qualifications: "недостаточно совпадений по опыту или стеку", below_score: "ниже порога оценки",
   eligibility_filter: "фильтр допуска", expired: "истёк срок", closed: "закрыты",
 };
