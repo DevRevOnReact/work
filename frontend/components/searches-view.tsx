@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { api } from "@/lib/api";
 import { busy, statusLabel } from "@/lib/search-filters";
 import type { SavedSearch } from "@/lib/types";
@@ -8,10 +9,28 @@ import { SearchProgress } from "./search-progress";
 import { SearchPolicySettings } from "./search-policy-settings";
 
 export function SearchesView({state: s}: {state: WorkspaceState}) {
+  const [report, setReport] = useState("");
+  async function runAll() {
+    setReport("");
+    await s.action(async () => {
+      const r = await api<{covered:number; total:number; queued:number; busy:number; failed:number; skipped:string[]}>(
+        "searches/run-all", "POST");
+      s.setEditing(false);
+      s.setSelected(null);
+      setReport(`Охвачено резюме: ${r.covered} из ${r.total}. Новых запусков: ${r.queued}. Уже выполнялись: ${r.busy}.`
+        + (r.failed ? ` Ошибок запуска: ${r.failed}.` : "")
+        + (r.skipped.length ? " Пропущены: " + r.skipped.join(", ") : ""));
+    }, "");
+  }
   return <>
     <section className="panel padded"><div className="panel-heading"><div><h2>Ваши поиски</h2>
       <p>Автопоиск каждые 3 часа. После пустой выдачи поиск повторно проверяет расширенный период.</p></div>
-      <button className="button primary" onClick={() => {s.setSelected(null); s.setEditing(true);}}>Новый поиск</button></div>
+      <div className="button-row">
+      <button className="button primary" disabled={s.pending || !s.resumes.data?.length}
+        onClick={() => void runAll()}>Искать по всем резюме</button>
+      <button className="button" onClick={() => {s.setSelected(null); s.setEditing(true);}}>Новый поиск</button></div></div>
+      <p className="hint">Общий запуск включает ручные поиски. Выберите название поиска ниже, чтобы посмотреть вакансии для конкретного резюме.</p>
+      {report && <p role="status">{report}</p>}
       <button className="text-button" disabled={s.pending || !s.resumes.data?.length} onClick={() => void s.action(
         () => api("searches/setup", "POST"), "Поиски для резюме настроены. Существующие параметры сохранены.")}>Настроить поиски для всех резюме</button>
       {s.searches.error && <p className="notice error" role="alert">{s.searches.error.message}</p>}

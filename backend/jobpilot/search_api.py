@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import session
 from .http import authenticate, serialize
-from .models import Audit, SavedSearch, SearchNotification, TopVacancy, now
+from .models import Audit, Candidate, Resume, SavedSearch, SearchNotification, TopVacancy, now
 from .progress import advance
 from .schedule import next_run
 from .search_setup import ensure_resume_searches
@@ -150,3 +150,40 @@ def run_search(search_id: str, request: Request, db: Session = Depends(session))
         raise HTTPException(503, "Очередь недоступна; проверьте Redis и worker") from exc
     return {"queued": True}
 
+
+
+@router.post("/searches/run-all")
+def run_all_searches(request: Request, db: Session = Depends(session)) -> dict[str, Any]:
+    """Run every current profile once, including manual-only searches."""
+    created = ensure_resume_searches(db, manual=True)
+    candidate = db.get(Candidate, 1)
+    records = candidate.facts.get("resumes", {}) if candidate else {}
+    resumes = {rid: name for rid, name in db.execute(select(Resume.id, Resume.filename))
+               if not records.get(rid, {}).get("search_retired")}
+    eligible = {rid for rid in resumes if records.get(rid, {}).get("text")}
+    rows = list(db.execute(select(SavedSearch.id, SavedSearch.resume_id, SavedSearch.status)
+                           .where(SavedSearch.resume_id.in_(eligible), SavedSearch.status != "archived")))
+    if not rows:
+        raise HTTPException(422, "Нет доступных резюме для поиска. Загрузите резюме с текстом.")
+    db.commit()
+    queued, busy, failed = 0, 0, 0
+    covered: set[str] = set()
+    for sid, rid, status in rows:
+        if status in {"queued", "running"}:
+            busy += 1
+        else:
+            try:
+                run_search(sid, request, db)
+                queued += 1
+            except HTTPException as error:
+                if error.status_code == 409:
+                    busy += 1
+                elif error.status_code in (404, 503):
+                    failed += 1
+                    continue
+                else:
+                    raise
+        covered.add(rid)
+    return {"queued": queued, "busy": busy, "failed": failed, "created": created,
+            "covered": len(covered), "total": len(resumes),
+            "skipped": [name for rid, name in resumes.items() if rid not in covered]}

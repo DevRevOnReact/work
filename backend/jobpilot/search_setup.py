@@ -30,11 +30,14 @@ def resume_filters(resume: Resume, record: dict[str, Any]) -> SearchFilters:
     return SearchFilters.model_validate({"direction": direction, "skills_mode": "any", "work_mode": "remote", "posted_days": 30})
 
 
-def ensure_resume_searches(db: Session) -> int:
+def ensure_resume_searches(db: Session, *, manual: bool = False) -> int:
     candidate = db.scalar(select(Candidate).where(Candidate.id == 1).with_for_update())
     if not candidate:
         return 0
-    existing = set(db.scalars(select(SavedSearch.resume_id)))
+    query = select(SavedSearch.resume_id)
+    if manual:
+        query = query.where(SavedSearch.status != "archived")
+    existing = set(db.scalars(query))
     records = dict(candidate.facts.get("resumes", {}))
     created = 0
     for resume in db.scalars(select(Resume).order_by(Resume.created_at)):
@@ -57,12 +60,14 @@ def ensure_resume_searches(db: Session) -> int:
             continue
         db.add(SavedSearch(
             name=f"{Path(resume.filename).stem} · основной поиск"[:120],
-            resume_id=resume.id, filters=resume_filters(resume, record).model_dump(), enabled=True,
+            resume_id=resume.id, filters=resume_filters(resume, record).model_dump(), enabled=not manual,
         ))
         existing.add(resume.id)
         created += 1
     candidate.facts = {**candidate.facts, "resumes": records}
     db.flush()
+    if manual:
+        return created
     from .search_policy import policy_for
     policy = policy_for(candidate.facts)
     if not any(s.filters.get("direction") == "backend" for s in db.scalars(select(SavedSearch))):

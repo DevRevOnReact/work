@@ -105,3 +105,27 @@ def test_failed_fetch_preserves_previous_results(db):
     search_runner.run_saved_search(search.id, factory, {"ashby": Adapter}, use_cache=False)
     db.refresh(search)
     assert search.status == "failed" and search.results == [{"title": "Previous"}] and search.result_count == 1
+
+
+def test_run_all_covers_manual_and_missing_without_restarting_busy(db, monkeypatch):
+    from jobpilot.config import settings
+    first, second = setup_resumes(db)
+    manual = SavedSearch(name="Manual", resume_id=first.id, filters={"title": "Vue"}, enabled=False)
+    busy = SavedSearch(name="Busy", resume_id=first.id, filters={}, status="running")
+    archived = SavedSearch(name="Old", resume_id=second.id, filters={}, status="archived", enabled=False)
+    db.add_all([manual, busy, archived])
+    db.commit()
+    monkeypatch.setattr(settings(), "embedded_searches", True)
+    runtime = Mock()
+    runtime.enqueue.return_value = True
+    monkeypatch.setattr(app.state, "search_runtime", runtime, raising=False)
+    app.dependency_overrides[session] = lambda: db
+    try:
+        response = TestClient(app).post("/searches/run-all")
+        assert response.status_code == 200, response.text
+        assert response.json() == dict(covered=2, total=2, busy=1, queued=2, failed=0, created=1, skipped=[])
+        added = db.scalar(select(SavedSearch).where(SavedSearch.resume_id == second.id, SavedSearch.status != "archived"))
+        assert not added.enabled and not manual.enabled and manual.filters == {"title": "Vue"}
+        assert {c.args[0] for c in runtime.enqueue.call_args_list} == {manual.id, added.id}
+    finally:
+        app.dependency_overrides.clear()
