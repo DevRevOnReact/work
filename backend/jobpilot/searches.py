@@ -78,15 +78,24 @@ def work_mode(job: JobInput) -> str:
     return classify(job.location, job.description, job.title)
 
 
+def matches_title(title: str, requested: str) -> bool:
+    from .title_match import normalized_title
+    terms = phrases(requested)
+    if not terms:
+        return True
+    normalized = normalized_title(title)
+    return any(re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", value)
+               for term in terms for phrase, value in ((term, title.casefold()), (normalized_title(term), normalized)))
+
+
 def matches(job: JobInput, filters: SearchFilters, result: dict[str, Any] | None = None, *,
             at: datetime | None = None) -> bool:
     title = job.title.casefold()
     text = (job.title + " " + job.description).casefold()
     location = job.location.casefold()
-    if phrases(filters.title) and not any(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", title)
-                                         for term in phrases(filters.title)):
+    if not matches_title(title, filters.title):
         return False
-    words = filters.keywords.casefold().split()
+    words = filters.keywords.casefold().replace(",", " ").split()
     if words and not (all if filters.keywords_mode == "all" else any)(word in text for word in words):
         return False
     if filters.exclude and any(term.strip().casefold() in text for term in filters.exclude.split(",") if term.strip()):
@@ -236,12 +245,18 @@ def make_results(db: Session, search: SavedSearch, jobs: list[JobInput], *,
                             "score_min": result.get("score_min", result["score"]), "score_max": result.get("score_max", result["score"]),
                             "category": result.get("category"), "pool": pool,
                             "eligibility": result["eligibility"], "explanation": result})
+        elif title_match["status"] != "matched":
+            count_reason("title_" + title_match["status"])
         elif result["eligibility"] == "rejected":
             count_reason("geography")
+        elif result.get("recommendation_gate", {}).get("work_access") is False and result["recommendation_gate"].get("core_fit"):
+            count_reason("unconfirmed_access")
         elif not result.get("recommendable", True):
             count_reason("qualifications")
-        elif result["score"] < filters.min_score:
+        elif result.get("score_max", result["score"]) < filters.min_score:
             count_reason("below_score")
+        else:
+            count_reason("eligibility_filter")
     if observations_out is not None:
         observations_out.extend(observations)
     if persist and store:

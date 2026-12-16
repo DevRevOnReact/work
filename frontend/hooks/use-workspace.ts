@@ -24,7 +24,9 @@ export function useWorkspace(initialPage: PageName = "search") {
     refetchInterval: state => ["search", "top"].includes(page) ? state.state.data?.some(s => busy(s.status)) ? 2000 : 15000 : false,
   });
   const resumes = useResource<Resume[]>("resumes");
-  const current = (selected ? searches.data?.find(s => s.id === selected) : !editing ? searches.data?.[0] : null) || null;
+  const combined = !editing && (selected === "combined" || (!selected && (searches.data?.length ?? 0) > 1));
+  const current = selected ? searches.data?.find(s => s.id === selected) ?? null :
+    !editing && !combined ? searches.data?.[0] ?? null : null;
   const detail = useQuery<SearchDetail>({
     queryKey: [`searches/${current?.id}`, current?.completed_at, current?.status], queryFn: () => api(`searches/${current?.id}`),
     enabled: Boolean(current && !editing && page === "search"), retry: false,
@@ -50,6 +52,6 @@ export function useWorkspace(initialPage: PageName = "search") {
     setPage(next); setMessage(""); setError("");
   }
   return {page, navigate, selected, setSelected, editing, setEditing, message, error, pending,
-    searches, resumes, current, detail, action};
+    searches, resumes, combined, current, detail, action};
 }
 export type WorkspaceState = ReturnType<typeof useWorkspace>;

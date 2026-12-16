@@ -1,7 +1,7 @@
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
@@ -51,6 +51,14 @@ def setup_searches(db: Session = Depends(session)) -> dict[str, int]:
     created = ensure_resume_searches(db)
     db.commit()
     return {"created": created}
+
+
+@router.get("/searches/combined")
+def combined_searches(review: bool = False, offset: int = Query(default=0, ge=0),
+                      limit: int = Query(default=20, ge=1, le=50),
+                      db: Session = Depends(session)) -> dict[str, Any]:
+    from .search_results import combined_results
+    return combined_results(db, offset, limit, review)
 
 
 @router.get("/searches/{search_id}")

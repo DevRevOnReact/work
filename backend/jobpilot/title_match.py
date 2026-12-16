@@ -18,15 +18,23 @@ PATTERNS = {
     "data": r"data (?:engineer|scientist|analyst)|analytics engineer|(?:research|applied) scientists?",
     "ml": r"machine learning|\bml engineer|\bai/ml engineer",
     "fullstack": r"full[ _-]?stack|фулл?ст[еэ]к",
-    "frontend": r"front[ _-]?end|фронт[еэ]нд|\bui (?:engineer|developer)|\bweb (?:engineer|developer)|(?:react|vue|angular|javascript|typescript|next\.?js) (?:engineer|developer)",
-    "backend": r"back[ _-]?end|б[эе]кенд|\bapi (?:engineer|developer)|(?:python|java|golang|go|c#|rust|ruby|php|kotlin|node\.?js) (?:engineer|developer)",
+    "frontend": r"front[ _-]?end|фронт[еэ]нд|\bui (?:engineer|developer)|\bweb (?:engineer|developer)|\b(?:react|vue|angular|javascript|typescript|nextjs)[ -]+(?:engineer|developer|разработчик)",
+    "backend": r"back[ _-]?end|б[эе]кенд|\bapi (?:engineer|developer)|\b(?:python|java|golang|go|c#|rust|ruby|php|kotlin|nodejs)[ -]+(?:engineer|developer|разработчик)",
     "ai": r"applied[ _-]?ai|\bai (?:software |product |application )?(?:engineer|developer)|\bllm (?:engineer|developer)|\bagentic (?:software )?(?:engineer|developer)|\bagent (?:systems |platform )?engineer|generative ai|genai",
     "software": r"software (?:development )?(?:engineer|developer)|product (?:engineer|developer)|founding engineer|разработчик программного обеспечения",
 }
 
 
+def normalized_title(title: str) -> str:
+    title = re.sub(r"[‐‑‒–—−]", "-", title.casefold())
+    title = re.sub(r"\b(front|back)[ _-]+end\b", r"\1end", title)
+    title = re.sub(r"\bfull[ _-]+stack\b", "fullstack", title)
+    title = re.sub(r"\b(node|next)[. -]?js\b", r"\1js", title)
+    return re.sub(r"\b(react|vue|angular)[. -]?js\b", r"\1", title)
+
+
 def families(title: str) -> set[str]:
-    title = title.casefold().replace("–", "-").replace("—", "-")
+    title = normalized_title(title)
     found = {key for key, pattern in PATTERNS.items() if re.search(pattern, title, re.I)}
     specialist = found - ENGINEERING
     if specialist - {"ml"}:

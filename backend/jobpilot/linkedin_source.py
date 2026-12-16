@@ -1,6 +1,7 @@
 """Bounded discovery from public LinkedIn pages, without a member session."""
 import asyncio
 import json
+from collections import deque
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from time import monotonic
@@ -25,6 +26,7 @@ class LinkedInSource:
         self.per_query_pages = 5
         self.search_plan: list[dict[str, str]] | None = None
         self.profile: Profile | None = None
+        self.title_filter = ""
         self.work_mode = ""
         self.posted_days = 30
         self.diagnostics: dict[str, Any] = {"complete": True, "pages": 0, "requests": 0, "stops": []}
@@ -62,6 +64,7 @@ class LinkedInSource:
     async def fetch(self, board: str, company: str) -> list[JobInput]:
         from .search_policy import SearchPolicy
         from .title_match import match_title
+        from .searches import matches_title
         plan = self.search_plan if self.search_plan is not None else SearchPolicy().plan()
         if self.work_mode == "remote":
             expanded = []
@@ -76,10 +79,27 @@ class LinkedInSource:
         # Fetch several queries before deep pagination. Reserve most HTTP calls
         # for live descriptions; search cards alone cannot establish a match.
         search_budget = min(self.page_budget, max(1, self.request_budget // 3))
-        candidates: dict[str, str] = {}
+        candidates: set[str] = set()
+        pending: dict[int, deque[str]] = {}
         active = list(enumerate(plan))
         seen: dict[int, set[str]] = {index: set() for index, _ in active}
         output: list[JobInput] = []
+
+        async def verify(url: str) -> None:
+            try:
+                identity = url.rsplit("/", 1)[-1]
+                html = await self.page("https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/" + identity)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in {404, 410}:
+                    self.diagnostics["stops"].append({"reason": "closed", "url": url})
+                    return
+                raise
+            try:
+                output.append(self.parse_detail(html, url, datetime.now(UTC)))
+            except ValueError:
+                self.stop("unverified_detail", url=url)
+
+        phase = "search"
         try:
             for page in range(self.per_query_pages):
                 following = []
@@ -93,6 +113,7 @@ class LinkedInSource:
                         params["f_TPR"] = f"r{self.posted_days * 86400}"
                     if self.work_mode:
                         params["f_WT"] = {"remote": "2", "hybrid": "3", "onsite": "1"}[self.work_mode]
+                    phase = "search"
                     html = await self.page("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?" + urlencode(params))
                     self.diagnostics["pages"] += 1
                     soup = BeautifulSoup(html, "html.parser")
@@ -111,9 +132,17 @@ class LinkedInSource:
                             continue
                         ids.add(url)
                         name = title.get_text(" ", strip=True)
+                        if url in candidates or not matches_title(name, self.title_filter):
+                            continue
                         if self.profile and match_title(name, self.profile)["status"] != "matched":
                             continue
-                        candidates.setdefault(url, name)
+                        candidates.add(url)
+                        pending.setdefault(index, deque()).append(url)
+                    # Verify one result per page up front. A later throttle must
+                    # not discard already checked listings or trigger retries.
+                    if pending.get(index) and self.diagnostics["requests"] < self.request_budget:
+                        phase = "detail"
+                        await verify(pending[index].popleft())
                     if not ids or ids <= seen[index]:
                         if ids:
                             self.stop("repeated_page", query=row["query"])
@@ -126,40 +155,21 @@ class LinkedInSource:
                 active = following
                 if not active:
                     break
-        except (httpx.HTTPError, ValueError) as exc:
-            # Stop immediately on login requirements, throttling and network
-            # failures. Other providers can finish without hiding this failure.
-            self.stop("search_unavailable", error=type(exc).__name__)
-            if not candidates:
-                raise
-            # A throttle applies to detail requests too; do not continue.
-            raise ValueError("LinkedIn: публичный поиск прерван; повторите позже") from exc
-        self.diagnostics["discovered"] = len(candidates)
-        for url in candidates:
-            if self.diagnostics["requests"] >= self.request_budget:
+            # Share remaining detail requests across queries, not just the
+            # first long page of the most generic search.
+            while any(pending.values()) and self.diagnostics["requests"] < self.request_budget:
+                for queue in pending.values():
+                    if queue and self.diagnostics["requests"] < self.request_budget:
+                        phase = "detail"
+                        await verify(queue.popleft())
+            if any(pending.values()):
                 self.stop("detail_budget")
-                break
-            try:
-                identity = url.rsplit("/", 1)[-1]
-                html = await self.page("https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/" + identity)
-                output.append(self.parse_detail(html, url, datetime.now(UTC)))
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in {404, 410}:
-                    self.diagnostics["stops"].append({"reason": "closed", "url": url})
-                    continue
-                self.stop("detail_unavailable", status=exc.response.status_code)
-                if not output:
-                    raise
-                break
-            except httpx.HTTPError:
-                self.stop("detail_unavailable")
-                if not output:
-                    raise
-                break
-            except ValueError:
-                self.stop("unverified_detail", url=url)
-                if type(self)._blocked_until > monotonic():
-                    break
+        except (httpx.HTTPError, ValueError) as exc:
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            self.stop(f"{phase}_unavailable", error=type(exc).__name__, status=status)
+            if not output:
+                raise
+        self.diagnostics["discovered"] = len(candidates)
         self.diagnostics["verified"] = len(output)
         if candidates and not output and any(s["reason"] != "closed" for s in self.diagnostics["stops"]):
             raise ValueError("LinkedIn: описания найденных вакансий не удалось проверить")

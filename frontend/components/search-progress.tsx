@@ -1,6 +1,21 @@
 import type { SearchProgress as Progress } from "@/lib/types";
 import { busy, statusLabel } from "@/lib/search-filters";
 
+const exclusions: Record<string, string> = {
+  filters: "фильтры поиска", title_mismatch: "другое направление", title_unknown: "не распознана должность",
+  geography: "несовместимые условия", unconfirmed_access: "нужно проверить условия",
+  qualifications: "недостаточно совпадений по опыту или стеку", below_score: "ниже порога оценки",
+  eligibility_filter: "фильтр допуска", expired: "истёк срок", closed: "закрыты",
+};
+
+export function exclusionSummary(progress?: Progress) {
+  if (progress?.fetched === 0) return "Источники не вернули вакансий.";
+  const counts = progress?.selection;
+  if (!counts) return "";
+  return Object.keys(exclusions).filter(key => counts[key] > 0).sort((a, b) => counts[b] - counts[a])
+    .map(key => counts[key] + " — " + exclusions[key]).join(" · ");
+}
+
 export function SearchProgress({progress, status, errors = []}: {progress?: Progress; status: string; errors?: string[]}) {
   const events = progress?.events || [];
   if (!progress?.message && !errors.length && !busy(status)) return null;
@@ -15,6 +30,7 @@ export function SearchProgress({progress, status, errors = []}: {progress?: Prog
     {progress?.selection && <p>Уникальных: {progress.unique_vacancies ?? "—"} · повторов: {progress.duplicates ?? progress.selection.duplicates ?? 0} ·
       неизвестных условий: {progress.selection.unknown_conditions || 0} · неизвестных дат: {progress.unknown_dates || 0} ·
       исключено: {progress.selection.excluded || 0} · фильтры: {progress.selection.filters || 0}.</p>}
+    {progress?.selection && progress.fetched !== 0 && <p className="hint">{exclusionSummary(progress)}</p>}
     {progress?.source_diagnostics && <details><summary>Охват источников и причины остановки</summary>
       {Object.entries(progress.source_diagnostics).map(([key, source]) => <div className="criterion" key={key}>
         <strong>{source.company} · {source.provider} · {source.complete ? "завершён" : "неполный"}</strong>

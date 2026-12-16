@@ -159,12 +159,9 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
         country = ""
         if any(source.provider == "himalayas" for source in sources):
             from .domain import _countries
-            from .searches import search_profile
-            with session_factory() as db:
-                profile = search_profile(db, search.resume_id)
-                places = profile.search_locations or [profile.location]
-                countries = {name for place in places for name in _countries(place)}
-                country = next(iter(countries)) if len(countries) == 1 else ""
+            places = profile.search_locations or [profile.location]
+            countries = {name for place in places for name in _countries(place)}
+            country = next(iter(countries)) if len(countries) == 1 else ""
         report("fetching", f"Загружаем источники: {len(sources)}", total=len(sources), done=0)
 
         async def fetch_all() -> None:
@@ -176,7 +173,7 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                     async with semaphore:
                         import hashlib, json
                         signature = hashlib.sha256(json.dumps([plan, policy.model_dump(), profile.model_dump(),
-                            filters.work_mode, filters.posted_days or window_days], sort_keys=True).encode()).hexdigest()[:16]
+                            filters.title, filters.work_mode, filters.posted_days or window_days], sort_keys=True).encode()).hexdigest()[:16]
                         key = source.provider, source.board + (":" + signature if source.provider in {"himalayas", "linkedin"} else ""), source.company
                         cached = _cache.get(key) if use_cache else None
                         instance = None
@@ -198,6 +195,7 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                                 instance.search_plan = plan
                                 if source.provider == "linkedin":
                                     instance.profile = profile
+                                    instance.title_filter = filters.title
                                     instance.work_mode = filters.work_mode
                                     instance.posted_days = filters.posted_days or window_days
                                 if isinstance(instance, HimalayasSource):
@@ -219,7 +217,7 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                             }) for job in jobs)
                             source.error, source.synced_at = None, now()
                             message = f"{source.company}: получено {len(jobs)} вакансий"
-                            if source.provider == "linkedin" and any(stop.get("reason") in {"detail_unavailable", "unverified_detail"}
+                            if source.provider == "linkedin" and any(stop.get("reason") in {"search_unavailable", "detail_unavailable", "unverified_detail"}
                                     for stop in source_diagnostics[source.id].get("stops", [])):
                                 source.error = "Часть описаний LinkedIn не удалось проверить; охват неполный"
                                 errors.append(f"{source.company}: {source.error}")

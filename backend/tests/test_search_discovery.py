@@ -199,3 +199,76 @@ def test_empty_run_rotates_limited_discovery_and_keeps_user_titles():
     assert [q["query"] for q in second[:2]] == ["Angular", "Vue"]
     assert discovery_plan(base, "Web Developer, React", {"matched": 1}, 2) == (first, 0)
     assert discovery_plan([], "React", {}, 2) == ([], 0)
+
+
+@pytest.mark.parametrize(("title", "requested", "direction"), [
+    ("Senior Front‑End Engineer", "Frontend Engineer", "frontend"),
+    ("React.js Developer", "React developer", "frontend"),
+    ("VueJS Developer", "Vue.js", "frontend"),
+    ("Python-разработчик", "Python", "backend"),
+    ("Full Stack Developer", "Full-stack", "fullstack"),
+    ("Node JS Engineer", "Node.js", "backend"),
+])
+def test_equivalent_title_spellings_pass_filter_and_role_checks(title, requested, direction):
+    from jobpilot.searches import matches, SearchFilters
+    assert matches(job(title=title), SearchFilters(title=requested, keywords="React, TypeScript"))
+    assert match_title(title, Profile(resume_text=CV, search_direction=direction))["status"] == "matched"
+    assert not matches(job(title="JavaScript Engineer"), SearchFilters(title="Java"))
+
+
+@pytest.mark.asyncio
+async def test_linkedin_details_reach_later_queries_and_respect_title_filter(monkeypatch):
+    monkeypatch.setattr(LinkedInSource, "REQUEST_INTERVAL", 0)
+    monkeypatch.setattr(LinkedInSource, "_blocked_until", 0)
+    def respond(request):
+        if "/search" in request.url.path:
+            if request.url.params["keywords"] == "first":
+                return httpx.Response(200, text=card("111111", "Software Engineer") + card("222222") + card("333333") + card("444444") + card("555555"))
+            return httpx.Response(200, text=card("666666"))
+        return httpx.Response(200, text=detail())
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        source = LinkedInSource(client)
+        source.search_plan = [{"direction": "frontend", "query": query, "country": ""} for query in ("first", "second")]
+        source.title_filter = "Front End"
+        source.per_query_pages = 1
+        source.request_budget = 6
+        jobs = await source.fetch("public", "LinkedIn")
+    assert [j.external_id for j in jobs] == ["222222", "666666", "333333", "444444"]
+    assert source.diagnostics["requests"] == 6
+
+
+@pytest.mark.asyncio
+async def test_later_linkedin_throttle_keeps_verified_jobs_and_stops_immediately(monkeypatch):
+    monkeypatch.setattr(LinkedInSource, "REQUEST_INTERVAL", 0)
+    monkeypatch.setattr(LinkedInSource, "_blocked_until", 0)
+    calls = []
+    def respond(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(200, text=card() + card("345678"))
+        if len(calls) == 2:
+            return httpx.Response(200, text=detail())
+        return httpx.Response(429)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        source = LinkedInSource(client)
+        jobs = await source.fetch("public", "LinkedIn")
+    assert [j.external_id for j in jobs] == ["123456"]
+    assert len(calls) == 3 and not source.diagnostics["complete"]
+    assert source.diagnostics["stops"][-1]["reason"] == "search_unavailable"
+
+
+def test_linkedin_keeps_selected_direction_when_himalayas_is_enabled(db):
+    search = install(db)
+    search.filters = {"direction": "frontend"}
+    db.add_all([Source(provider=p, company=p, board=p) for p in ("linkedin", "himalayas")])
+    db.commit()
+    directions = []
+    class Feed:
+        def __init__(self, client): pass
+        async def fetch(self, board, company):
+            if board == "linkedin":
+                directions.append(self.profile.search_direction)
+            return []
+    run_saved_search(search.id, sessionmaker(db.bind, expire_on_commit=False),
+                     {key: Feed for key in ("ashby", "linkedin", "himalayas")}, False)
+    assert directions == ["frontend"]
