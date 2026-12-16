@@ -188,3 +188,14 @@ def test_linkedin_runs_for_company_filter_and_failure_keeps_other_providers(db):
     assert any("LinkedIn" in error for error in search.errors) and len(plans) == 2
     assert all(row["direction"] == "frontend" for plan in plans for row in plan)
     assert search.progress["integrations"]["linkedin"]["automatic_discovery"]
+
+
+def test_empty_run_rotates_limited_discovery_and_keeps_user_titles():
+    from jobpilot.search_runner import discovery_plan
+    base = [{"direction": "frontend", "query": q, "country": "DE"} for q in ["React", "Angular", "Vue"]]
+    first, offset = discovery_plan(base, "Web Developer, React", {}, 2)
+    assert [q["query"] for q in first[:2]] == ["web developer", "react"]
+    second, offset = discovery_plan(base, "Web Developer, React", {"matched": 0, "query_offset": offset}, 2)
+    assert [q["query"] for q in second[:2]] == ["Angular", "Vue"]
+    assert discovery_plan(base, "Web Developer, React", {"matched": 1}, 2) == (first, 0)
+    assert discovery_plan([], "React", {}, 2) == ([], 0)

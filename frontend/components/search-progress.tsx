@@ -10,6 +10,8 @@ export function SearchProgress({progress, status, errors = []}: {progress?: Prog
       aria-label="Прогресс поиска"/> <span>{progress?.done || 0} / {progress!.total}</span></div>}
     {progress?.updated_at && <small>Последняя активность: {new Date(progress.updated_at).toLocaleString("ru-RU")}</small>}
     {progress?.complete === false && <p className="notice">Поиск неполный. Достигнут бюджет, использован неполный кеш или есть ошибка источника.</p>}
+    {progress?.stage === "complete" && <p>Загружено с источников: {progress.fetched ?? "—"} · окно поиска: {progress.search_window_days ?? "—"} дн.</p>}
+    {progress?.stage === "complete" && progress.fetched === 0 && <p className="notice">Источники не вернули вакансий. Проверьте охват источников ниже.</p>}
     {progress?.selection && <p>Уникальных: {progress.unique_vacancies ?? "—"} · повторов: {progress.duplicates ?? progress.selection.duplicates ?? 0} ·
       неизвестных условий: {progress.selection.unknown_conditions || 0} · неизвестных дат: {progress.unknown_dates || 0} ·
       исключено: {progress.selection.excluded || 0} · фильтры: {progress.selection.filters || 0}.</p>}

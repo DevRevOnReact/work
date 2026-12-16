@@ -76,14 +76,36 @@ def verify_himalayas(jobs: list[dict[str, Any]]) -> tuple[list[Any], list[str]]:
     return output, errors
 
 
+def discovery_plan(base: list[dict[str, str]], title: str, previous: dict[str, Any],
+                   budget: int) -> tuple[list[dict[str, str]], int]:
+    """Try requested titles upstream, then rotate queries after an empty run."""
+    if not base:
+        return [], 0
+    countries = list(dict.fromkeys(row["country"] for row in base))
+    requested = [{**base[0], "country": country, "query": term[:150]}
+                 for country in countries for term in phrases(title)]
+    plan = []
+    seen = set()
+    for row in requested + base:
+        key = row["query"].casefold(), row["country"]
+        if key not in seen:
+            plan.append(row)
+            seen.add(key)
+    offset = 0
+    if previous.get("matched") == 0 and len(plan) > budget:
+        offset = (int(previous.get("query_offset", 0)) + budget) % len(plan)
+    return plan[offset:] + plan[:offset], offset
+
+
 def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                      adapters: Any = ADAPTERS, use_cache: bool = True, *,
                      enqueue_without_credentials: bool = False) -> None:
     started = now()
     progress = advance({}, "starting", "Начинаем поиск по резюме и сохранённым фильтрам", done=0, total=0)
     with session_factory() as db:
-        prior_success = db.scalar(select(Audit.id).where(Audit.kind == "search_completed",
-            Audit.detail["search_id"].as_string() == search_id).limit(1)) is not None
+        last_run = db.scalar(select(Audit.detail).where(Audit.kind == "search_completed",
+            Audit.detail["search_id"].as_string() == search_id).order_by(Audit.id.desc()).limit(1))
+        previous = (last_run or {}).get("progress", {})
         claimed = db.execute(update(SavedSearch).where(
             SavedSearch.id == search_id,
             (SavedSearch.status != "running") | (SavedSearch.started_at < started - timedelta(minutes=20)),
@@ -114,7 +136,9 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             filters = SearchFilters.model_validate(search.filters)
             candidate = db.get(Candidate, 1)
             policy = policy_for(candidate.facts if candidate else {})
-            window_days = policy.repeat_days if prior_success else policy.initial_days
+            window_days = policy.repeat_days if last_run is not None else policy.initial_days
+            if previous.get("matched") == 0:
+                window_days = max(window_days, policy.initial_days)
             sources = [source for source in db.scalars(select(Source).where(Source.enabled.is_(True)))
                        if (not filters.provider or source.provider == filters.provider)
                        and (source.provider in {"remotive", "arbeitnow", "himalayas", "linkedin"} or not phrases(filters.company) or
@@ -125,7 +149,12 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
             profile = search_profile(db, search.resume_id)
             if filters.direction:
                 profile = profile.model_copy(update={"search_direction": filters.direction})
-            plan = policy.plan_for_profile(profile, filters.direction)
+            budget = min(policy.source_page_budget, max(1, policy.source_request_budget // 3))
+            if filters.work_mode == "remote":
+                budget = max(1, budget // 2)
+            plan, offset = discovery_plan(policy.plan_for_profile(profile, filters.direction),
+                                          filters.title, previous, budget)
+            progress["query_offset"] = offset
             db.commit()
         country = ""
         if any(source.provider == "himalayas" for source in sources):
