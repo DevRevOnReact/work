@@ -11,6 +11,7 @@ from .db import SessionLocal, session
 from .history_api import router as history_router
 from .http import authenticate, serialize as serialize
 from .job_api import router as job_router
+from .vacancy_import_api import router as vacancy_import_router
 from .linkedin_api import router as linkedin_router
 from .linkedin_jobs import router as linkedin_jobs_router
 from .profile_api import router as profile_router
@@ -99,6 +100,7 @@ app.include_router(reply_mini)
 app.include_router(resume_router)
 app.include_router(source_router)
 app.include_router(job_router)
+app.include_router(vacancy_import_router)
 app.include_router(history_router)
 app.include_router(search_router)
 from .assessment_api import router as assessment_router

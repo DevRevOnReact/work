@@ -171,6 +171,7 @@ def main():
             expect(page.get_by_role("link", name="Frontend Engineer USA", exact=False)).to_be_visible()
             expect(page.get_by_role("link", name="Frontend Engineer Europe", exact=False)).to_have_count(0)
             page.get_by_role("button", name="Создать CV под вакансию", exact=True).click()
+            page.get_by_text("Разбор CV", exact=True).click()
             expect(page.get_by_text("В CV включено терминов вакансии: 2.", exact=True)).to_be_visible()
             page.get_by_text("Редакционная оценка CV · 1 стр.", exact=True).click()
             expect(page.get_by_text("Соответствие вакансии: 9/10", exact=True)).to_be_visible()
@@ -204,6 +205,7 @@ def main():
             page.get_by_role("button", name="USA", exact=False).click()
             page.get_by_role("link", name="Подготовить сообщение").first.click()
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
+            page.get_by_text("Разбор CV", exact=True).click()
             expect(page.get_by_text("В CV включено терминов вакансии: 2.", exact=True)).to_be_visible()
             assert len(cv_posts) >= 2, "opening the assistant must generate a CV automatically"
             page.get_by_text("Просмотреть текст CV", exact=True).click()

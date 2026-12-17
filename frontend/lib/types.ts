@@ -39,7 +39,7 @@ export type SearchProgress = {
     requests?: number; cached?: boolean; error?: string; stops?: {query?: string; reason: string; page?: number}[]}>;
   integrations?: Record<string, {mode: string; automatic_discovery: boolean; reason: string}>;
   stage?: string; message?: string; updated_at?: string; done?: number; total?: number;
-  fetched?: number; fresh?: number; failures?: number;
+  matched?: number; fetched?: number; fresh?: number; failures?: number;
   events?: {at: string; message: string; level: string}[];
 };
 export type CompanyDiscovery = {

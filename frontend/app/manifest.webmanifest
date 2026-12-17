@@ -6,9 +6,15 @@
   "start_url": "/?view=assistant",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f6f7fb",
-  "theme_color": "#6754bb",
+  "background_color": "#101113",
+  "theme_color": "#141517",
   "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "/jobpilot-192.png",
       "sizes": "192x192",

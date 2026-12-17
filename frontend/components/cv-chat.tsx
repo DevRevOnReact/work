@@ -1,6 +1,6 @@
 "use client";
 import {useEffect, useRef, useState} from "react";
-import {ArrowLeft, ArrowUp, Check, Download, FileText, Menu, MessageCircle, PenLine, Sparkles, Undo2, X} from "lucide-react";
+import {ArrowLeft, ArrowUp, Check, Download, FileText, Menu, MessageCircle, Sparkles, Undo2, X} from "lucide-react";
 import type {Report, Source} from "./vacancy-cv";
 import {downloadCV, useCVRequest} from "./cv-client";
 import {DevelopmentAgent} from "./development-agent";
@@ -73,12 +73,11 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
       <a href={home}><ArrowLeft size={18}/>JobPilot</a>
       <button disabled={busy} aria-current={!active && !develop} onClick={() => switchMode(false)}><Sparkles size={18}/>Общий чат</button>
       {!telegram && <a href="/chat?mode=develop" aria-current={develop}>Разработка · GitHub</a>}
-      <a href={home}><PenLine size={18}/>Выбрать вакансию</a>
-      <small>Резюме в этой вкладке</small>
+      {threads.length > 0 && <small>Резюме в этой вкладке</small>}
       {threads.map(t => <button key={t.id} disabled={busy} aria-current={active === t} onClick={() => {
         store([t, ...threads.filter(other => other !== t)]); switchMode(true);
       }}><MessageCircle size={16}/><span>{t.report.vacancy.title}<small>{t.report.vacancy.company}</small></span></button>)}
-      <small className="hui-info">До 8 чатов в этой вкладке. Скачайте резюме в течение 24 часов после создания.</small>
+      {threads.length > 0 && <small className="hui-info">Скачайте резюме в течение 24 часов.</small>}
     </aside>
     <div className="hui-body">
       <div className="hui-top">

@@ -68,6 +68,13 @@ for six hours and retain attribution and links to Remotive. Arbeitnow reads up
 to five pages per run. These feeds extend coverage; they are not an index of
 every company worldwide.
 
+**CV for a single vacancy.** Open **Вакансия по ссылке**, paste a public HTTPS job link and select **Добавить**.
+If the page requires sign-in or blocks reading, enter the title, company and job description manually.
+Check the saved details, choose a resume or leave automatic selection enabled, then use **Создать CV под вакансию**
+and **Скачать CV (PDF)**. If Huihui is unavailable, **Собрать CV без ИИ** uses the existing resume.
+Reopening a link reuses its saved copy. **Исправить данные** updates only that copy.
+Adding a link keeps it out of the automated search, notification and application queues.
+
 1. Upload PDF, DOCX or TXT resumes (maximum 10 MB). Each readable new resume gets a remote search with a 30-day publication filter. Both the period and workplace filter are editable. Existing uploads are configured at API startup, and **Настроить поиски для всех резюме** fills any gaps. Existing searches retain their filters, schedule and selected resume. Common location, relocation, salary and authorization preferences are retained. Each search uses the skills and experience of its own selected resume. Scanned PDFs require OCR before upload.
 2. **Искать по всем резюме** queues all current searches, including manual searches, once per launch. Searches already in progress continue. Each readable resume without a current search gets a manual search. **Все резюме** combines the first 500 results of each search, respects publication filters and shows the highest-ranked assessment for each vacancy with its resume. **Проверить вручную** separately lists jobs with unresolved work conditions or matching skills without a confirmed project example. If the combined search has only these leads, it opens the manual view automatically. This view does not trigger notifications or applications. Select a search by name to inspect exclusions, provider errors and its archive.
 3. Configure searches with grouped controls and removable filter chips. Comma-separated titles, companies and locations are alternatives; different fields combine with AND. Choose any/all skills and keywords. Skills respect word boundaries. All previous filter fields remain available under the grouped or advanced controls. Sort by resume score, publication date or company. Saving changed filters clears the previous filter results; run the search to refresh them.

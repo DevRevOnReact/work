@@ -210,6 +210,7 @@ def main():
         page.get_by_role("button", name="Сохранить ручной режим", exact=True).click()
         expect(page.get_by_text("○ Ручной режим", exact=True)).to_be_visible()
         assert settings["auto_apply"] is False
+        page.get_by_text("Право на работу", exact=True).click()
         page.get_by_label("Страна", exact=True).fill("Georgia")
         page.get_by_label("Подтверждённый статус", exact=False).select_option("yes")
         page.get_by_role("button", name="Сохранить статус", exact=True).click()

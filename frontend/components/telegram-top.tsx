@@ -43,11 +43,9 @@ export function TelegramTop() {
     finally {setSaving(false);}
   }
   return <main className="panel padded" style={{maxWidth: 720, margin: "0 auto"}}>
-    <h1>Топ вакансий</h1><p>{favorites ? "Избранное без ограничения срока" : "Приоритетные, перспективные и требующие уточнения"} · 10 критериев</p>
+    <h1>Топ вакансий</h1>
     <VacancyTabs favorites={favorites} onChange={value => {setFavorites(value); setPage(0); setData(null);}}/>
     <RegionTabs value={region} counts={data?.region_counts} total={data?.all_count} onChange={value => {setRegion(value); setPage(0); setData(null);}}/>
-    <p className="hint">География вакансии не подтверждает допуск к работе. Worldwide и неизвестный регион — OTHER.</p>
-    <p className="hint">Избранные вакансии сохраняются после окна поиска.</p>
     {favoriteError && <p className="notice error" role="alert">{favoriteError}</p>}
     {error && <p className="notice error" role="alert">{error}</p>}
     {!data && !error && <p>Загружаем вакансии…</p>}
@@ -59,7 +57,6 @@ export function TelegramTop() {
       <MatchExplanation value={job.explanation}/>
       {job.salary && <p>{job.salary}</p>}
       <VacancyReplyLink job={job} telegram/>
-      <a className="button" href={job.canonical_url} target="_blank" rel="noreferrer">Открыть вакансию ↗</a>
       {job.provider === "himalayas" && <small>Источник · Himalayas · дата обновления: {job.updated_at || "неизвестна"}</small>}
       {job.application_url && <a className="button" href={job.application_url} target="_blank" rel="noreferrer">Открыть отклик ↗</a>}
     </article>)}{!data.items.length && <p>{favorites ? "В избранном пока пусто. Добавьте вакансию сердечком." : "Подходящих вакансий пока нет."}</p>}

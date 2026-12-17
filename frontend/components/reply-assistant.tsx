@@ -29,7 +29,6 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
   const initialized = useRef(false);
   const autoStarted = useRef("");
   const [instruction, setInstruction] = useState("");
-  const [language, setLanguage] = useState("en");
   const [resume, setResume] = useState("");
   const [notify, setNotify] = useState(false);
   const [active, setActive] = useState("");
@@ -138,7 +137,7 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
 
   async function submit() {
     const body = {question:question.trim() || (mode === "application" ? applicationQuestion : ""), instruction:instruction.trim(), vacancy:mode === "application" ? "" : vacancy.trim(),
-      language, resume_id:resume || null, notify, mode, vacancy_id: mode === "application" ? source?.vacancy_id || null : null,
+      language: "en", resume_id:resume || null, notify, mode, vacancy_id: mode === "application" ? source?.vacancy_id || null : null,
       vacancy_url: mode === "application" ? source?.vacancy_url || "" : ""};
     const signature = JSON.stringify(body);
     if (retry.current.signature !== signature) retry.current = {signature, id:crypto.randomUUID()};
@@ -162,7 +161,7 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
     setMode(draft.mode || "reply"); setSource({vacancy_id: draft.vacancy_id, vacancy_url: draft.vacancy_url,
       title: draft.result.vacancy?.title, company: draft.result.vacancy?.company, location: draft.result.vacancy?.location});
     setQuestion(draft.question === applicationQuestion ? "" : draft.question); setInstruction(draft.instruction);
-    setVacancy(draft.vacancy || ""); setLanguage(draft.language); setResume(draft.resume_id || "");
+    setVacancy(draft.vacancy || ""); setResume(draft.resume_id || "");
   }
   const applicationView = mode === "application" || selected?.mode === "application";
   const requestForm = <form className="panel padded" onSubmit={e => {e.preventDefault(); void act(submit);}}>
@@ -183,23 +182,15 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
       {mode !== "application" && <details open={vacancy ? true : undefined}><summary>Контекст вакансии</summary>
         <label>Название и описание<textarea rows={3} maxLength={3000} value={vacancy} onChange={e => setVacancy(e.target.value)}/></label>
       </details>}
-      <div className="form-grid two">
         <label>Резюме<select value={resume} onChange={e => setResume(e.target.value)}>
           <option value="">Подобрать по сообщению</option>
           {data?.resumes.map(r => <option key={r.id} value={r.id}>{r.filename}</option>)}</select></label>
-        <label>Язык ответа<select value={language} onChange={e => setLanguage(e.target.value)}>
-          <option value="en">English</option>
-        </select></label>
-      </div>
       {data?.notify_enabled && <label className="check-label"><input type="checkbox" checked={notify}
         onChange={e => setNotify(e.target.checked)}/>Прислать готовый ответ мне в Telegram</label>}
       <button className="button primary" disabled={busy || !data || selected?.summary || (mode === "reply" && !question.trim())}>{mode === "application" ? "Подготовить ответы на вопросы" : "Подготовить ответ"}</button>
     </form>;
   return <div className="reply-assistant">
-    <p className="hint">Каждый запрос готовится отдельно по текущей вакансии и вашим данным.</p>
-    {!telegram && !applicationView && <p><a href="/android">Установить помощник для Android</a></p>}
     {applicationView && <section className="panel padded"><h2>{source?.title || selected?.result.vacancy?.title || "Ответы по вакансии"}</h2><p>{source?.company || selected?.result.vacancy?.company} · {source?.location || selected?.result.vacancy?.location}</p>
-      <p>Ответы на английском с учётом задач вакансии, выбранного резюме и подхода к решению. Предлагаемый план отделён от фактов об опыте.</p>
       <button type="button" className="text-button" onClick={() => {setMode("reply"); setSource(null); setAutoSource(null); setQuestion(""); setActive("new");}}>Обычное сообщение</button></section>}
     {applicationView && (source?.vacancy_id || source?.vacancy_url || selected?.vacancy_id || selected?.vacancy_url) &&
       <VacancyCV source={{vacancy_id: source?.vacancy_id || selected?.vacancy_id,
@@ -208,6 +199,7 @@ export function ReplyAssistant({telegram = false}: {telegram?: boolean}) {
     {applicationView ? <details className="panel padded" onToggle={event => {
       if (event.currentTarget.open && selected?.mode === "application" && mode !== "application") loadDraft(selected);
     }}><summary>Добавить вопросы или изменить подготовку</summary>{requestForm}</details> : requestForm}
+    {!telegram && !applicationView && <a className="hint" href="/android">Помощник для Android</a>}
     {error && <p role="alert" className="notice error">{error}</p>}
     {feedback && <p role="status" className="notice">{feedback}</p>}
     {selected?.summary && <p role="status">Загружаем выбранную подготовку…</p>}

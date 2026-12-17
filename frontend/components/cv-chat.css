@@ -1,9 +1,9 @@
-.hui {display:flex;height:100dvh;background:white;color:#212121;font:15px/1.55 system-ui,sans-serif;overflow:hidden}
+.hui {display:flex;height:100dvh;background:var(--bg);color:var(--text);font:15px/1.55 var(--font);overflow:hidden}
 .hui button,.hui a {display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:9px 12px;border-radius:12px;color:inherit;text-decoration:none;min-width:0}
-.hui button:hover,.hui a:hover,.hui button[aria-current=true] {background:#ebebeb}
+.hui button:hover,.hui a:hover,.hui button[aria-current=true] {background:var(--surface)}
 .hui svg {flex:none}
-.hui small {display:block;color:#666;line-height:1.5}
-.hui aside {display:flex;flex-direction:column;gap:4px;background:#f8f8f8;width:262px;padding:12px;overflow:auto;flex:none}
+.hui small {display:block;color:var(--muted);line-height:1.5}
+.hui aside {display:flex;flex-direction:column;gap:4px;background:var(--panel);width:262px;padding:12px;overflow:auto;flex:none}
 .hui aside>a,.hui aside>button {justify-content:start;text-align:left;font-size:14px}
 .hui aside>a:first-child {font-weight:650;font-size:17px;margin-bottom:12px}
 .hui aside>small {padding:20px 12px 5px}
@@ -12,35 +12,35 @@
 .hui-body {flex:1;display:flex;flex-direction:column;min-width:0}
 .hui-top,.hui-doc,.hui-compose,.hui-actions {display:flex;align-items:center;gap:8px}
 .hui-top {padding:8px 16px;font-size:18px}
-.hui-top span {color:#737373;font-size:14px}
+.hui-top span {color:var(--muted);font-size:14px}
 .hui-top a,.hui-doc button+button {margin-left:auto}
 .hui .hui-menu,.hui .hui-shade {display:none}
 .hui-doc,.hui-bottom,.hui-flow {width:min(740px,94%);margin:0 auto}
-.hui-doc {border:1px solid #e6e6e6;border-radius:16px;padding:4px;box-shadow:0 2px 5px #00000006;font-size:14px}
+.hui-doc {border:1px solid var(--border);border-radius:16px;padding:4px;box-shadow:0 2px 5px #00000006;font-size:14px}
 .hui-doc button+button {flex:none}
 .hui-scroll {flex:1;overflow:auto;min-height:0;overscroll-behavior:contain}
 .hui-flow {padding:24px 6px;min-height:100%;display:flex;flex-direction:column;font-size:16px;overflow-wrap:anywhere}
 .hui-empty,.hui-welcome {margin:auto;text-align:center;padding:24px 0}
-.hui-welcome>svg,.hui-empty>svg {margin:auto;color:#6754bb}
+.hui-welcome>svg,.hui-empty>svg {margin:auto;color:var(--accent)}
 .hui h1 {margin:16px 0 24px;font-size:clamp(23px,3vw,32px);font-weight:550}
-.hui-welcome button {border:1px solid #e6e6e6;border-radius:24px;margin:4px;font-size:14px;padding:10px 16px}
-.hui-question {width:fit-content;max-width:84%;background:#f1f1f1;border-radius:22px;padding:10px 18px;margin:0 0 22px auto;white-space:pre-wrap}
+.hui-welcome button {border:1px solid var(--border);border-radius:24px;margin:4px;font-size:14px;padding:10px 16px}
+.hui-question {width:fit-content;max-width:84%;background:var(--surface);border-radius:22px;padding:10px 18px;margin:0 0 22px auto;white-space:pre-wrap}
 .hui-answer {display:flex;gap:14px;margin-bottom:26px;white-space:pre-wrap}
-.hui-answer svg {margin-top:4px;color:#6754bb}
-.hui-answer small,.hui-diff small:last-of-type {color:#057456;margin-top:12px}
-.hui-diff {padding:0 18px;border-left:3px solid #d8d5ea;margin:0 0 20px 8px}
+.hui-answer svg {margin-top:4px;color:var(--accent)}
+.hui-answer small,.hui-diff small:last-of-type {color:var(--good);margin-top:12px}
+.hui-diff {padding:0 18px;border-left:3px solid var(--border);margin:0 0 20px 8px}
 .hui-bottom {text-align:center;padding:8px 0 max(12px,env(safe-area-inset-bottom))}
 .hui-bottom>small {margin-top:10px}
-.hui-bottom>button {font-size:13px;color:#555}
-.hui-compose {padding:10px;border:1px solid #ddd;border-radius:28px;box-shadow:0 4px 20px #0000000d;align-items:end}
-.hui-compose textarea {resize:none;field-sizing:content;min-height:40px;max-height:150px;padding:8px 10px;border:none;font:16px/24px system-ui;background:none;outline:none}
-.hui-compose:focus-within {border-color:#969696}
-.hui .hui-dark {background:#202020;color:white;border-radius:24px}
-.hui .hui-dark:hover {background:#383838}
+.hui-bottom>button {font-size:13px;color:var(--muted)}
+.hui-compose {padding:10px;border:1px solid var(--border);border-radius:28px;box-shadow:0 4px 20px #0000000d;align-items:end}
+.hui-compose textarea {resize:none;field-sizing:content;min-height:40px;max-height:150px;padding:8px 10px;border:none;font:16px/24px var(--font);background:none;outline:none}
+.hui-compose:focus-within {border-color:var(--accent)}
+.hui .hui-dark {background:var(--accent);color:var(--accent-ink);border-radius:24px}
+.hui .hui-dark:hover {background:#ffa46c}
 .hui-compose button {flex:none;width:40px;height:40px}
 .hui-actions {justify-content:center;flex-wrap:wrap}
 .hui dialog {margin:auto;width:min(720px,95%);max-height:85dvh;padding:18px 26px 28px;border-radius:20px;white-space:pre-wrap;overflow-wrap:anywhere}
-.hui dialog button {position:sticky;top:0;background:white;margin:0 0 16px}
+.hui dialog button {position:sticky;top:0;background:var(--bg);margin:0 0 16px}
 .hui dialog::backdrop {background:#1116}
 @media(max-width:800px) {
   .hui aside {display:none;position:fixed;inset:0 auto 0 0;z-index:3;max-width:85vw}
@@ -53,22 +53,22 @@
   .hui-compose textarea {padding-left:5px}
 }
 .hui-links {display:flex;gap:4px;flex-wrap:wrap;justify-content:center;font-size:13px}
-.hui-links a,.hui .hui-target {background:#f6f6f7;padding:6px 10px}
-.hui .hui-target {margin-top:10px;color:#5340a1}
-.hui-job {border:1px solid #dedee5;border-radius:16px;padding:16px;margin-bottom:16px}
-.hui-job .button.primary {color:white}
+.hui-links a,.hui .hui-target {background:var(--surface);padding:6px 10px}
+.hui .hui-target {margin-top:10px;color:var(--accent)}
+.hui-job {border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:16px}
+.hui-job .button.primary {color:var(--accent-ink)}
 .hui-answer>div {min-width:0}
-.hui-top button:not(.hui-menu) {font-size:14px;background:#f6f6f7}
+.hui-top button:not(.hui-menu) {font-size:14px;background:var(--surface)}
 @media(max-width:550px) {.hui-top span {display:none}.hui-links {gap:2px}.hui-links a {padding:4px 8px}}
 .hui-dev {white-space:normal;min-width:0}
 .hui-dev>* {flex-shrink:0;min-width:0}
-.hui-dev input,.hui-dev select {width:100%;padding:9px;border:1px solid #ddd;border-radius:10px;margin:5px 0;font-size:16px;min-width:0}
+.hui-dev input,.hui-dev select {width:100%;padding:9px;border:1px solid var(--border);border-radius:10px;margin:5px 0;font-size:16px;min-width:0}
 .hui-dev input[type=number] {width:85px}
 .dev-picker {display:grid;grid-template-columns:1fr 2fr;gap:8px}
-.hui-dev section {border-bottom:1px solid #eee;margin-bottom:16px;padding-bottom:12px}
-.hui-dev pre {max-height:280px;overflow:auto;font:13px/1.55 monospace;white-space:pre;background:#f6f6f6;border-radius:10px;padding:12px;margin:8px 0}
-.hui-dev .dev-before {background:#ffeded}
-.hui-dev .dev-after {background:#e4faee}
+.hui-dev section {border-bottom:1px solid var(--border);margin-bottom:16px;padding-bottom:12px}
+.hui-dev pre {max-height:280px;overflow:auto;font:13px/1.55 monospace;white-space:pre;background:var(--surface);border-radius:10px;padding:12px;margin:8px 0}
+.hui-dev .dev-before {background:#3c2426}
+.hui-dev .dev-after {background:#19362c}
 .hui-dev summary {cursor:pointer}
 .hui dialog.hui-dev button {position:static;margin-top:14px}
 @media(max-width:600px) {.dev-picker {grid-template-columns:minmax(0,1fr)}}
@@ -77,25 +77,33 @@
 .hui-dev dialog pre,.hui-dev pre {tab-size:4}
 .hui-dev .dev-patch {white-space:pre-wrap;overflow-wrap:anywhere}
 .hui-dev .dev-patch span {display:block}
-.agent-progress {margin:0 0 18px;border:1px solid #e6e6e6;border-radius:14px;padding:12px 16px}
+.agent-progress {margin:0 0 18px;border:1px solid var(--border);border-radius:14px;padding:12px 16px}
 .agent-heading,.agent-current,.agent-metrics,.agent-progress li {display:flex;align-items:center;gap:9px}
-.agent-heading,.agent-metrics,.agent-progress li {color:#60606a;font-size:13px;font-variant-numeric:tabular-nums}
-.agent-heading strong {color:#24242a;font-size:14px}
+.agent-heading,.agent-metrics,.agent-progress li {color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.agent-heading strong {color:var(--text);font-size:14px}
 .agent-clock {margin-left:auto}
 .agent-current {margin-top:14px;font-size:15px}
-.agent-current svg {color:#6754bb}
+.agent-current svg {color:var(--accent)}
 @media (prefers-reduced-motion:no-preference) {
   .agent-current svg {animation:agent-spin 1.3s linear infinite}
 }
 @keyframes agent-spin {to {transform:rotate(360deg)}}
 .agent-metrics {flex-wrap:wrap;gap:2px 14px;padding-left:26px;margin-top:3px}
-.agent-progress ol,.agent-files {margin:10px 0 0;padding:8px 0 0;border-top:1px solid #eee}
+.agent-progress ol,.agent-files {margin:10px 0 0;padding:8px 0 0;border-top:1px solid var(--border)}
 .agent-progress ol {max-height:30dvh;overflow:auto;overscroll-behavior:contain}
 .agent-progress li {align-items:flex-start;padding:3px 0}
-.agent-progress li span {flex:none;color:#71717a}
-.agent-files li {color:#07664b}
+.agent-progress li span {flex:none;color:var(--muted)}
+.agent-files li {color:var(--good)}
 .agent-files svg {margin-top:2px}
-.hui .agent-toggle {padding:5px 0 0;margin-top:5px;color:#5744ac;font-size:13px}
+.hui .agent-toggle {padding:5px 0 0;margin-top:5px;color:var(--accent);font-size:13px}
 .hui .agent-toggle:hover {background:transparent;text-decoration:underline}
 .hui-flow>.hui-dark {align-self:flex-start}
 .hui-flow .hui-answer p {color:inherit}
+.hui .hui-compose,.hui dialog,.hui-doc,.hui-job {background:var(--panel);color:var(--text)}
+.hui .hui-compose:focus-within {border-color:#995835}
+.hui aside>[aria-current=true],.hui aside>[aria-current=true]:hover {color:var(--accent);background:var(--accent-light)}
+.hui h1 {font-weight:800;letter-spacing:-.9px}
+.hui .hui-dark {font-weight:700}
+.hui-question {background:#282b2f}
+.hui .hui-welcome button {background:var(--panel);border-color:#363b41}
+.hui .hui-welcome button:hover {background:var(--surface);border-color:var(--accent)}

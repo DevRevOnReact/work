@@ -43,6 +43,17 @@ def main():
             value = [search]
         elif path == "resumes":
             value = [{"id": "resume", "filename": "Frontend.pdf", "variant": "frontend"}]
+        elif path == "vacancies/imported":
+            value = []
+        elif path == "vacancies/import":
+            assert method == "POST" and body["url"] == job["canonical_url"]
+            value = {**job, "vacancy_id": "a" * 64}
+        elif path == "assistant/cv":
+            assert body["vacancy_id"] == "a" * 64 and body["resume_id"] == "resume"
+            assert body["vacancy_url"] == job["canonical_url"] and body["huihui_only"]
+            value = {"vacancy": job, "resume": {"id": "resume", "filename": "Frontend.pdf"},
+                     "filename": "tailored.pdf", "preview_text": "Frontend CV", "document_sha256": "b" * 64,
+                     "matched": [], "warnings": []}
         elif path == "searches/run-all":
             assert method == "POST"
             actions.append(("run-all", body))
@@ -86,6 +97,17 @@ def main():
             page.route("**/api/backend/**", route_api)
             page.goto(base + "/")
             expect(page.get_by_role("heading", name="Frontend search")).to_be_visible()
+            page.get_by_role("button", name="Вакансия по ссылке").click()
+            dialog = page.get_by_role("dialog")
+            dialog.get_by_label("Ссылка на вакансию").fill(job["canonical_url"])
+            dialog.get_by_role("button", name="Добавить", exact=True).click()
+            expect(dialog.get_by_role("link", name=job["title"])).to_have_attribute("href", job["canonical_url"])
+            dialog.get_by_label("Исходное резюме").select_option("resume")
+            dialog.get_by_role("button", name="Создать CV под вакансию").click()
+            expect(dialog.get_by_role("button", name="Скачать CV (PDF)")).to_be_visible()
+            assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth"), name + " dialog overflow"
+            page.keyboard.press("Escape")
+            expect(dialog).to_be_hidden()
             page.get_by_role("button", name="Искать по всем резюме", exact=True).click()
             expect(page.get_by_role("heading", name="Вакансии по всем резюме")).to_be_visible()
             expect(page.locator(".search-result > summary")).to_contain_text("В резюме не найден пример")

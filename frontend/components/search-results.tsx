@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import type { SearchDetail, JobResult, Resume, SavedSearch } from "@/lib/types";
 import { activeFilters, busy, emptyFilters } from "@/lib/search-filters";
@@ -23,7 +24,7 @@ export function SearchResults({search, filename}: {search: SearchDetail; filenam
   const total = archive ? stored.data?.total || 0 : search.results.length;
   return <section className="panel padded"><div className="panel-heading"><div>
     <h2>{search.name}</h2><p>{filename} · {search.result_count} вакансий</p></div>
-    <span className="badge purple">Соответствие резюме</span></div>
+  </div>
     <div className="button-row"><button className="button" onClick={() => {setArchive(v => !v); setPage(0);}}>
       {archive ? "Текущие результаты" : "Все сохранённые, резервные и исключённые"}</button>
       <button className="button" disabled={rechecking} onClick={async () => {
@@ -33,7 +34,7 @@ export function SearchResults({search, filename}: {search: SearchDetail; filenam
         catch (error) {setActionMessage(error instanceof Error ? error.message : "Ошибка переоценки");}
         finally {setRechecking(false);}
       }}>Переоценить сохранённые</button></div>
-    <p role="status">{actionMessage}</p>
+    {actionMessage && <p role="status">{actionMessage}</p>}
     {archive && <div className="button-row"><label>Категория<select aria-label="Категория" value={category} onChange={e => {setCategory(e.target.value); setPage(0);}}>
       <option value="">Все категории</option>{Object.entries(categoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select></label><label>Даты<select value={pool} onChange={e => {setPool(e.target.value); setPage(0);}}>
@@ -54,23 +55,26 @@ export function SearchResults({search, filename}: {search: SearchDetail; filenam
 
 function SearchJob({job, resume, previous, review}: {job: JobResult; resume?: string; previous?: boolean; review?: boolean}) {
   return <details className="search-result">
-      <summary><div><strong>{job.title}</strong><span>{job.company} · {job.location || "Место не указано"}</span>
-        {resume && <span>{resume}{previous ? " · предыдущий запуск" : ""}</span>}
+      <summary>
+        <span className="employer-mark" aria-hidden="true">{job.company.trim().slice(0, 1).toUpperCase()}</span>
+        <div className="role-title"><strong>{job.title}</strong>
+        <span>{[job.company, job.location, resume, previous && "предыдущий запуск"].filter(Boolean).join(" · ")}</span>
         {review && <span>{job.review_reason === "unconfirmed_tasks"
-          ? "Навыки совпадают. В резюме не найден пример выполнения этих задач."
+          ? "В резюме не найден пример такой задачи."
           : "Уточните страну, формат работы или часовой пояс."}</span>}</div>
-        <ScoreRange score={job.score} min={job.score_min} max={job.score_max}/></summary>
-      <p>{job.salary || "Зарплата не указана"} · {job.provider} · Публикация: {job.published_at ? new Date(job.published_at).toLocaleDateString("ru-RU") : "дата неизвестна"}</p>
+        <ScoreRange score={job.score} min={job.score_min} max={job.score_max}/><ChevronDown className="role-expand" size={17}/></summary>
+      <p>{job.salary || "Зарплата не указана"} · {job.provider} · <span>{job.published_at ? "Опубликовано " + new Date(job.published_at).toLocaleDateString("ru-RU") : "Дата публикации неизвестна"}</span></p>
       {job.updated_at && <small>Обновление источника: {new Date(job.updated_at).toLocaleString("ru-RU")}</small>}
       <a href={job.canonical_url} target="_blank" rel="noreferrer">Открыть вакансию ↗</a>
       {job.application_url && <a href={job.application_url} target="_blank" rel="noreferrer">Открыть отклик ↗</a>}
       {!review && job.provider !== "himalayas" && <AutoApplyButton canonicalUrl={job.canonical_url}/>}
       <VacancyReplyLink job={job}/>
-      <p>{job.pool === "unknown_date" ? "Дата публикации неизвестна" : job.pool === "reserve" ? "Резервная вакансия" : "В окне поиска"}</p>
-      <small>Обнаружено: {job.discovered_at || "—"} · Проверено: {job.verified_at || "—"} · {job.verification_status || "не проверено"}</small>
+      {job.pool === "reserve" && <small>Резервная вакансия</small>}
+
       <MatchExplanation value={job.explanation}/><OutcomeForm vacancyId={job.vacancy_id} searchId={job.search_id}/>
       <VacancyHistory vacancyId={job.vacancy_id}/>
-      <details><summary>Полное описание</summary><p className="description">{job.description}</p></details>
+      <details><summary>Полное описание</summary><p className="description">{job.description}</p>
+        {job.verified_at && <small>Проверено {new Date(job.verified_at).toLocaleString("ru-RU")}</small>}</details>
     </details>;
 }
 
@@ -98,15 +102,14 @@ export function CombinedResults({searches, resumes}: {searches: SavedSearch[]; r
   const data = result.data;
   const review = selection ?? data?.showing_review ?? false;
   return <section className="panel padded">
-    <div className="panel-heading"><div><h2>Вакансии по всем резюме</h2>
-      <p>У каждой вакансии указано резюме с лучшим совпадением. Повторы скрыты.</p></div></div>
+    <div className="panel-heading"><h2>Вакансии по всем резюме</h2>
     <div className="button-row">
       <button className={review ? "button" : "button primary"} aria-pressed={!review}
         onClick={() => {setReview(false); setPage(0);}}>Подходящие{data && ` · ${data.matched}`}</button>
       <button className={review ? "button primary" : "button"} aria-pressed={review}
         onClick={() => {setReview(true); setPage(0);}}>Проверить вручную{data && ` · ${data.review}`}</button>
-    </div>
-    {review && <p className="notice">Вакансии с частичным совпадением. В карточке указано, что нужно проверить. Автоотклик здесь отключён.</p>}
+    </div></div>
+    {review && <p className="notice">Частичные совпадения. Автоотклик здесь отключён.</p>}
     {running > 0 && <p role="status">Поисков в работе или очереди — {running}. Список обновится автоматически.</p>}
     {searches.some(s => s.status === "failed") && <p className="notice">Часть поисков завершилась ошибкой. Их прежние результаты отмечены в списке.</p>}
     {result.isPending && <p role="status">Загружаем вакансии…</p>}

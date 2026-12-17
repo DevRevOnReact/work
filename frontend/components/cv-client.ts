@@ -1,4 +1,5 @@
 import {useCallback} from "react";
+import {ApiError} from "@/lib/api";
 import type {Report, Source} from "./vacancy-cv";
 
 export function useAssistantRequest(telegram: boolean, prefix = "") {
@@ -13,7 +14,7 @@ export function useAssistantRequest(telegram: boolean, prefix = "") {
     const response = await fetch(base + prefix + suffix, {method: "POST", headers, signal, body: JSON.stringify(body), cache: "no-store"});
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      throw new Error(typeof data.detail === "string" ? data.detail : "Не удалось получить ответ. Попробуйте ещё раз.");
+      throw new ApiError(response.status, typeof data.detail === "string" ? data.detail : "Не удалось получить ответ. Попробуйте ещё раз.");
     }
     return response;
   }, [base, prefix, telegram]);

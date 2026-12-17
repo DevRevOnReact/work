@@ -1,3 +1,7 @@
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {super(message);}
+}
+
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const file = body instanceof FormData;
   const response = await fetch(`/api/backend/${path}`, {
@@ -7,7 +11,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(typeof data.detail === "string" ? data.detail :
+    throw new ApiError(response.status, typeof data.detail === "string" ? data.detail :
       response.status === 422 ? "Проверьте значения и длину полей." : "Не удалось выполнить запрос.");
   }
   return response.json();

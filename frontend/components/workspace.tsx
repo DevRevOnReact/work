@@ -1,36 +1,39 @@
 "use client";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Building2, FileText, MessageSquareText, Search, Trophy } from "lucide-react";
+import { Building2, FileText, MessageCircle, MessageSquareText, Search, Trophy } from "lucide-react";
 import { ReplyAssistant } from "./reply-assistant";
 import { useWorkspace } from "@/hooks/use-workspace";
 import type { PageName } from "@/lib/types";
 import { SearchesView } from "./searches-view";
 import { CompaniesView } from "./companies-view";
 import { ResumesView } from "./resumes-view";
-import { MessageCircle } from "lucide-react";
+import { VacancyImport } from "./vacancy-import";
 import { TopVacanciesView } from "./top-vacancies-view";
 import { ApplicationPanel } from "./application-panel";
 
 const pages = [
-  {key: "assistant" as PageName, label: "Помощник", icon: MessageSquareText, description: "Ответьте рекрутеру и подберите резюме для разговора."},
-  {key: "search" as PageName, label: "Поиски", icon: Search, description: "Работа, которая подходит вашему опыту."},
-  {key: "top" as PageName, label: "Топ вакансий", icon: Trophy, description: "Категории, диапазоны оценки и подтверждающие сведения по десяти критериям."},
-  {key: "companies" as PageName, label: "Компании", icon: Building2, description: "Новые работодатели и люди, с которыми можно познакомиться."},
-  {key: "resumes" as PageName, label: "Резюме и профиль", icon: FileText, description: "Ваш опыт и условия — основа каждого поиска."},
-];
+  {key: "search", label: "Поиски", short: "Поиск", icon: Search},
+  {key: "top", label: "Топ вакансий", short: "Топ", icon: Trophy},
+  {key: "companies", label: "Компании", short: "Компании", icon: Building2},
+  {key: "resumes", label: "Резюме и профиль", short: "Резюме", icon: FileText},
+  {key: "assistant", label: "Помощник", short: "Ответы", icon: MessageSquareText},
+] as const;
 function Workspace({initialPage, initialApplication}: {initialPage: PageName; initialApplication: string | null}) {
   const state = useWorkspace(initialPage);
   const [application, setApplication] = useState(initialApplication);
   const currentPage = pages.find(page => page.key === state.page)!;
-  return <div className="shell"><aside className="sidebar"><div className="brand">jobpilot<span className="brand-dot">.</span></div>
-    <div className="nav-label">ВАШ СЛЕДУЮЩИЙ ШАГ</div><nav aria-label="Основная навигация">{pages.map(page =>
-      <button key={page.key} className={state.page === page.key ? "active" : ""} aria-current={state.page === page.key ? "page" : undefined}
-        onClick={() => {setApplication(null); state.navigate(page.key);}}><page.icon size={18}/><span>{page.label}</span></button>)}
-      <button type="button" onClick={() => window.location.assign("/chat")}><MessageCircle size={18}/>Чат с Huihui</button></nav>
-    <div className="sidebar-bottom"><span className="local-indicator"/> Локальная версия</div></aside>
-    <div className="main-shell"><main><div className="page-heading"><div><div className="eyebrow">JOBPILOT / ВАША КАРЬЕРА</div>
-      <h1>{application ? "Отклик" : currentPage.label}</h1><p>{application ? "Вопросы работодателя, подготовленные ответы и результат отправки." : currentPage.description}</p></div></div>
+  return <div className="shell"><aside className="sidebar"><div className="brand"><span aria-hidden="true"/>JobPilot</div>
+    <nav aria-label="Основная навигация">{pages.map(page =>
+      <button key={page.key} aria-label={page.label} className={state.page === page.key ? "active" : ""} aria-current={state.page === page.key ? "page" : undefined}
+        onClick={() => {setApplication(null); state.navigate(page.key);}}><page.icon size={18}/><span className="wide-label">{page.label}</span><span className="short-label">{page.short}</span></button>)}
+      <button type="button" aria-label="Чат с Huihui" onClick={() => window.location.assign("/chat")}><MessageCircle size={18}/>
+        <span className="wide-label">Чат с Huihui</span><span className="short-label">Чат</span></button>
+    </nav></aside>
+    <div className="main-shell"><main><div className="page-heading">
+      <h1>{application ? "Отклик" : state.page === "search" ? "Вакансии" : currentPage.label}</h1>
+      <VacancyImport resumes={state.resumes} onUpload={() => {setApplication(null); state.navigate("resumes");}}/>
+    </div>
       {state.message && <div className="notice" role="status">{state.message}</div>}
       {(state.error || state.searches.error || state.resumes.error) && <div className="notice error" role="alert">
         {state.error || state.searches.error?.message || state.resumes.error?.message}</div>}

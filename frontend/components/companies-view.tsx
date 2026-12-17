@@ -27,22 +27,19 @@ export function CompaniesView({state: s}: {state: WorkspaceState}) {
     }, "Поиск вакансий компании запущен");
   }
   return <>
-    <section className="panel padded"><div className="panel-heading"><div><h2>Откройте новых работодателей</h2>
-      <p>IT-работодатели по всему миру, программы рекомендаций и публичные профили потенциальных контактов.</p></div>
-      <button className="button" disabled={s.pending} onClick={() => void s.action(() => api("companies/starter", "POST"), "Каталог обновлён")}>Добавить проверенные компании</button></div>
+    <section className="panel padded">
       <form className="discovery-form" onSubmit={e => {e.preventDefault(); void c.discover();}}>
         <label>Регион поиска<select value={c.country} disabled={c.discovering} onChange={e => c.setCountry(e.target.value)}>
           {c.countries.map(country => <option key={country} value={country}>{c.countryLabels[country]}</option>)}</select></label>
         <button className="button primary" disabled={s.pending || c.discovering}>{c.discovering ? "Ищем компании…" : `Найти новые компании${c.country !== "Worldwide" && c.page > 1 ? ` · страница ${c.page}` : ""}`}</button>
       </form>
-      <p className="hint">«Весь мир» подключает каталог IT-работодателей и их страницы вакансий. Выбор страны ищет компании через публичные профили GitHub.
-        Они требуют проверки и не подтверждают гражданство, занятость или готовность дать рекомендацию. Лимиты GitHub могут временно ограничить поиск.</p>
+      <button className="text-button" disabled={s.pending} onClick={() => void s.action(() => api("companies/starter", "POST"), "Каталог обновлён")}>Добавить проверенные компании</button>
+      {c.country !== "Worldwide" && <small>Публичные профили GitHub требуют проверки.</small>}
       {c.regions?.error && <p className="notice error">Не удалось загрузить регионы поиска</p>}
       {c.discoveries.error && <p className="notice error">{c.discoveries.error.message}</p>}
       {c.job && <><p>{c.countryLabels[c.job.country] || c.job.country} · запуск {new Date(c.job.started_at).toLocaleString("ru-RU")}</p>
         <SearchProgress progress={c.job.progress} status={c.job.status} errors={c.job.result.errors || []}/></>}
-    </section>
-    <section className="panel padded"><div className="form-grid two">
+    <div className="form-grid two">
       <label>Поиск компаний<input type="search" value={c.q} onChange={e => c.setQ(e.target.value)} placeholder="Название или регион"/></label>
       <label>Сигнал<select value={c.signal} onChange={e => c.setSignal(e.target.value)}>
         <option value="">Все компании</option><option value="referrals">Программа рекомендаций</option>
@@ -55,11 +52,11 @@ export function CompaniesView({state: s}: {state: WorkspaceState}) {
       <div className="company-grid">{c.companies.map(company => <article className="company-card" key={company.id}>
         <div className="panel-heading"><h3>{company.name}</h3><span className="company-mark">{company.name.slice(0, 2).toUpperCase()}</span></div>
         <div className="tags">{[...new Set(company.signals.map(signal => signal.kind))].map(kind => <span className="badge purple" key={kind}>{signalLabels[kind] || kind}</span>)}</div>
-        {!company.signals.length && <p className="hint">Сигналы ещё не проверены</p>}
+        {company.signals.length > 0 && <details><summary>Источники · {company.signals.length}</summary>
         {company.signals.map((signal, i) => <div className="company-evidence" key={i}>
           <p>{signal.rank ? `№ ${signal.rank}. ` : ""}{signal.note}</p><a href={signal.url} target="_blank" rel="noreferrer">{signal.confidence === "official" ? "Официальный источник" : ["resume_fit", "it_catalog"].includes(signal.kind) ? "Вакансия / карьера" : "Публичный профиль"} ↗</a>
           <small>{signal.location} · проверено {signal.checked_at}</small></div>)}
-        <p className="hint">{company.sources.length ? `${company.sources.filter(source => source.enabled).length} активных страниц вакансий` : "Страница вакансий ещё не подключена"}</p>
+        </details>}
         <div className="button-row">{company.careers_url && <a className="button" href={company.careers_url} target="_blank" rel="noreferrer">Карьера ↗</a>}
           <a className="button" href={`https://www.linkedin.com/search/results/people/?${new URLSearchParams({keywords: `${company.name}${c.country === "Worldwide" ? "" : ` ${c.country}`}`})}`} target="_blank" rel="noreferrer">Люди в LinkedIn ↗</a>
           {company.sources.some(source => source.enabled) && <button className="button primary" disabled={s.pending || !s.resumes.data?.length}
@@ -68,10 +65,10 @@ export function CompaniesView({state: s}: {state: WorkspaceState}) {
       </article>)}</div>
       {!c.data.isPending && !c.companies.length && <p className="empty-state">Компаний по этим условиям нет. Измените запрос или запустите поиск новых компаний.</p>}
     </section>
-    <form className="panel padded" onSubmit={e => {e.preventDefault(); const form = e.currentTarget; const body = Object.fromEntries(new FormData(form));
+    <details className="panel padded settings-group"><summary>Добавить компанию вручную</summary><form onSubmit={e => {e.preventDefault(); const form = e.currentTarget; const body = Object.fromEntries(new FormData(form));
       void s.action(async () => {await api("companies", "POST", body); form.reset();}, "Компания сохранена");
-    }}><h2>Добавить компанию вручную</h2><fieldset disabled={s.pending}><div className="form-grid two">
+    }}><fieldset disabled={s.pending}><div className="form-grid two">
       <label>Название<input name="name" required maxLength={200}/></label><label>Карьерная страница<input name="careers_url" type="url" maxLength={1000} placeholder="https://…"/></label>
-    </div><button className="button">Добавить компанию</button></fieldset></form>
+    </div><button className="button">Добавить компанию</button></fieldset></form></details>
   </>;
 }

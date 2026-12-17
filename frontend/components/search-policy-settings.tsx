@@ -33,9 +33,11 @@ function PolicyForm({initial}: {initial: Policy}) {
     <button className="button primary" disabled={pending}>Сохранить матрицу поиска</button><p role="status">{message}</p>
   </form>;
 }
-export function SearchPolicySettings() {
+export function SearchPolicySettings({state: s}: {state: import("@/hooks/use-workspace").WorkspaceState}) {
   const query = useQuery<Policy>({queryKey: ["search-policy"], queryFn: () => api("search-policy")});
   return <details className="panel padded"><summary>Направления, матрица запросов и бюджет поиска</summary>
+    <button className="text-button" disabled={s.pending || !s.resumes.data?.length} onClick={() => void s.action(
+      () => api("searches/setup", "POST"), "Существующие параметры сохранены.")}>Настроить поиски для всех резюме</button>
     {query.data && <PolicyForm initial={query.data}/>}{query.error && <p className="notice error">{query.error.message}</p>}
   </details>;
 }

@@ -55,7 +55,11 @@ def resolve_listing(db: Session, request: DraftInput) -> JobInput:
     value = record.data if record else None
     url = canonical_url(request.vacancy_url)
     if not value and url:
-        value = db.scalar(select(VacancyRecord.data).where(VacancyRecord.data["canonical_url"].as_string() == url))
+        # Linked drafts use their own ID. A manually edited copy must never
+        # replace the employer's text for an existing URL-based application.
+        value = db.scalar(select(VacancyRecord.data).where(
+            VacancyRecord.data["canonical_url"].as_string() == url,
+            VacancyRecord.data["imported_by_link"].as_boolean().is_not(True)))
         if value is None:
             value = db.scalar(select(TopVacancy.data).where(TopVacancy.data["canonical_url"].as_string() == url))
         if value is None:

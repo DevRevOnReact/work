@@ -33,7 +33,6 @@ function SettingsForm({settings, onSaved}: {settings: Settings; onSaved: () => v
         "Автоотправка выключена. Вы сами выбираете вакансию и подтверждаете отправку."}</p>
       {automatic && review.length > 0 && <button className="text-button" type="button" onClick={() => setReview([])}>Использовать подтверждённые ответы без дополнительных вопросов</button>}
     </div>
-    <p className="hint">Учитываются содержание загруженных резюме, требования вакансии и данные профиля. Если сведений не хватает или сайт требует участия человека, отклик остановится и попросит вашей помощи.</p>
     {automatic && <div className="form-grid two">
       <label>Не больше откликов в день<input name="daily_limit" type="number" min={1} max={100} required defaultValue={settings.daily_limit}/></label>
       <label>Минимальное совпадение<input name="min_score" type="number" min={0} max={100} required defaultValue={settings.min_score}/><small>От 0 до 100 баллов</small></label>

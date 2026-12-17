@@ -1,5 +1,6 @@
 """UI regressions against controlled API fixtures; never changes user records."""
 import json
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -36,6 +37,8 @@ def main():
             state["company_runs"] += 1
             state["search_polls"] = 0
             result = {"queued": True}
+        elif path == "companies/regions":
+            result = {"Worldwide": "Весь мир", "Japan": "Япония", "United States": "США"}
         elif path == "companies":
             result = [{"id": "smoke-company", "name": "Acme", "careers_url": "https://example.com/careers", "signals": [], "contacts": [],
                        "sources": [{"id": "smoke-source", "company": "Acme", "provider": "ashby", "board": "acme", "enabled": True, "error": None}]}]
@@ -65,7 +68,7 @@ def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/api/backend/**", handler)
-        page.goto("http://127.0.0.1:3000", wait_until="networkidle")
+        page.goto(sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3000", wait_until="networkidle")
         expect(page.get_by_role("progressbar")).to_have_attribute("value", "1")
         expect(page.locator(".search-log")).to_contain_text("Acme: запрос к ashby")
         page.screenshot(path=str(output / "search-progress-desktop.png"), full_page=True)
