@@ -51,6 +51,7 @@ def main():
                     assert body["vacancy_id"] == records[0]["vacancy_id"] and body["resume_id"] == resume_id
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
+                    assert body["all_resumes"]
                     cv_posts.append(body)
                     value = {"resume": {"id": resume_id, "filename": "Frontend.pdf", "reason": "Selected CV"},
                         "vacancy": {"title": records[0]["title"], "company": "Fixture"}, "filename": "Fixture-Frontend.pdf",
@@ -87,10 +88,17 @@ def main():
                 elif path.endswith("/cv/chat"):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
-                    assert body["case_snapshot"] == "e"*64 and body["instruction"] == "Сократи описание"
-                    value = {**preview, "document_sha256": "f"*64, "pipeline": {"id": "b"*64, "matrix": []},
-                             "preview_text": "Built React forms.", "chat": {"message": "Сократил описание.",
-                             "changes": [{"before": "Built React components and forms.", "after": "Built React forms."}]}}
+                    assert body["case_snapshot"] == "e"*64 and body["all_resumes"]
+                    if "Недостаточно раскрыто" in body["instruction"]:
+                        assert len(body["instruction"]) > 1200
+                        value = {**preview, "chat": {"message": "Подготовлены два примера.", "changes": [
+                            {"before": "", "after": "Protected checkout against CSRF.", "topic": "Web Security", "employer": "Fixture"},
+                            {"before": "", "after": "Tested checkout flows.", "topic": "Testing", "employer": "Fixture"}]}}
+                    else:
+                        assert body["instruction"] == "Сократи описание"
+                        value = {**preview, "document_sha256": "f"*64, "pipeline": {"id": "b"*64, "matrix": []},
+                                 "preview_text": "Built React forms.", "chat": {"message": "Сократил описание.",
+                                 "changes": [{"before": "Built React components and forms.", "after": "Built React forms."}]}}
                 elif path.endswith("/cv/synthesis"):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
@@ -183,6 +191,14 @@ def main():
             expect(page.get_by_text("Не подтверждено в опыте", exact=False)).to_have_count(0)
             page.get_by_role("button", name="Открыть чат с Huihui").click()
             page.wait_for_url("**/telegram?view=chat&mode=cv" if mini else "**/chat?mode=cv")
+            page.get_by_label("Сообщение для Huihui").fill(
+                "| Навык | 9/10 |\n" * 90 + "Web Security Недостаточно раскрыто\nTesting Недостаточно раскрыто")
+            page.get_by_role("button", name="Отправить", exact=True).click()
+            expect(page.locator(".hui-diff")).to_have_count(2)
+            expect(page.locator(".hui-answer").last).to_be_in_viewport(ratio=1)
+            expect(page.locator(".hui-diff").first).to_contain_text("Новый пример · Fixture")
+            expect(page.locator(".hui-diff").last).to_contain_text("Testing")
+            page.get_by_role("button", name="Отклонить", exact=True).click()
             page.get_by_label("Сообщение для Huihui").fill("Сократи описание")
             page.get_by_role("button", name="Отправить", exact=True).click()
             page.get_by_role("button", name="Применить правки").click()

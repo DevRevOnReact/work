@@ -73,6 +73,7 @@ export function VacancyImport({resumes, onUpload}: Pick<WorkspaceState, "resumes
                 <option value="">Подобрать автоматически</option>
                 {resumes.data.map(r => <option key={r.id} value={r.id}>{r.filename}</option>)}
               </select></label>
+              <small>Выбранный файл задаёт основу CV. Подходящие примеры ищем во всех ваших резюме.</small>
               <VacancyCV source={{vacancy_id: job.vacancy_id, vacancy_url: job.canonical_url, resume_id: resume || undefined}}/>
             </> : <>
               <p>Вакансия сохранена. Для создания CV загрузите резюме.</p>

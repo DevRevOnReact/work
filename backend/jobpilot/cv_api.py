@@ -15,7 +15,8 @@ from .cv_concepts import ProjectConcept
 from .cv_cache import cached, experience_for
 from .cv_experience import ExperienceEdit, validate_edits
 from .cv_pdf import Block, prepare_pdf, render_pdf
-from .cv_chat import propose
+from .cv_chat import add_cases, propose
+from .cv_feedback import feedback_topics
 from .cv_role import declared_skills, role_plan
 from .db import session
 from .domain import Profile
@@ -42,6 +43,7 @@ class CVInput(BaseModel):
     auto_cases: bool = False
     huihui_only: bool = False
     base_only: bool = False
+    all_resumes: bool = False
     variation: int = Field(default=0,ge=0)
 
 
@@ -51,7 +53,7 @@ class CVDownloadInput(CVInput):
 
 
 class CVChatInput(CVDownloadInput):
-    instruction: str = Field(min_length=1, max_length=1200)
+    instruction: str = Field(min_length=1, max_length=6000)
     case_snapshot: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
@@ -62,43 +64,55 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                          **body.model_dump(include={"vacancy_id", "vacancy_url", "resume_id"}))
     try:
         vacancy = resolve_listing(db, request)
-        if body.resume_id:
+        direct = body.huihui_only or body.base_only
+        contexts = []
+        if direct and body.all_resumes:
+            candidate = db.get(Candidate, 1)
+            shared = Profile.model_validate(candidate.facts if candidate else {})
+            identities: dict[str, tuple[str, str]] = {}
+            available = resume_contexts(db, shared, identities=identities)
+            if body.resume_id:
+                selected = next((pair for pair in available if pair[0].id == str(body.resume_id)), None)
+                if not selected:
+                    raise AssistantError("Выбранное резюме недоступно. Выберите другое.")
+                resume, profile = selected
+                reason = "Выбранный файл задаёт основу CV."
+            else:
+                resume, profile = select_resume(db, vacancy, shared, contexts=available)
+                reason = "Основа CV подобрана по вакансии."
+            name, email = identities[resume.id]
+            for other, context in available:
+                other_name, other_email = identities[other.id]
+                if other.id == resume.id or (name and name == other_name and
+                        (not email or not other_email or email == other_email)):
+                    contexts.append((other, context))
+        elif body.resume_id:
             resume, profile, reason = choose_resume(db, request, vacancy.title + "\n" + vacancy.description)
         else:
             candidate = db.get(Candidate, 1)
             resume, profile = select_resume(db, vacancy, Profile.model_validate(candidate.facts if candidate else {}))
             reason = "Подобрано подходящее направление резюме."
-        resume_only = body.huihui_only or body.base_only
-        contexts = [] if resume_only else resume_contexts(db, profile)
+        if not direct:
+            contexts = resume_contexts(db, profile)
         original = profile
-        profile, trace = prepare_context(db, profile, vacancy, contexts, resume_only=resume_only,
-            online=bool(not resume_only and generate_concept and body.experience_edits is None and settings().cv_public_research
+        profile, trace = prepare_context(db, profile, vacancy, contexts, resume_only=direct, combine=direct and body.all_resumes,
+            online=bool(not direct and generate_concept and body.experience_edits is None and settings().cv_public_research
                         and settings().assistant_model_url))
         plan = role_plan(profile, vacancy)
         edits = body.experience_edits or []
         concept_note = ""
         cache_hit = False
-        if not resume_only and body.experience_edits is None and generate_concept:
+        if not direct and body.experience_edits is None and generate_concept:
             edits, concept_note, cache_hit = experience_for(db, profile, vacancy, refresh=body.refresh_cases,
                                                            attempts=trace.setdefault("attempts", []))
         validate_edits(edits, profile, vacancy, declared=declared_skills(vacancy))
         blocks, selection, content = prepare_pdf(profile, vacancy, plan, [edit.model_dump() for edit in edits])
         final_review(trace, profile, vacancy, blocks, edits, content)
-        required = trace["mandatory_coverage"]["requirements"]
-        if required:
-            demonstrated = trace["mandatory_coverage"]["covered"]
-            quality = selection["quality"]
-            quality["demonstrated_required"] = demonstrated
-            practice = next(r for r in quality["criteria"] if r["key"] == "practice")
-            practice["score"] = round(10 * demonstrated / len(required), 1)
-            practice["details"] = (f"Реализация в Experience с привязкой к источнику: "
-                                   f"{demonstrated}/{len(required)} обязательных задач.")
-            quality["minimum"] = min(r["score"] for r in quality["criteria"])
         trace.update(selection=selection, cache_hit=cache_hit, generation_note=concept_note)
         gaps = []
         anchors = []
         instant_cases: list[dict] = []
-        if not resume_only and generate_concept and settings().assistant_model_url:
+        if not direct and generate_concept and settings().assistant_model_url:
             owner = db.get(Candidate, 1)
             saved = owner.facts.get("resumes", {}).get(resume.id, {}) if owner else {}
             cards = saved.get("experience_cards", []) if saved.get("sha256") == resume.sha256 else []
@@ -113,10 +127,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
         chat: dict = {}
         saved_run: dict = {}
         used: list[dict] = []
-        if body.auto_cases or resume_only:
+        if body.auto_cases or direct:
             from .cv_assembly import assemble, proposals
-            from io import BytesIO
-            from pypdf import PdfReader
             if isinstance(body,CVDownloadInput) and (body.case_snapshot or body.auto_cases):
                 snapshot = cached(db,body.case_snapshot) if body.case_snapshot else None
                 saved_run = snapshot.projects[0] if snapshot and snapshot.note==VERSION else {}
@@ -130,7 +142,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             elif body.huihui_only:
                 from .cv_direct import generate
                 db.commit()
-                ctx = synth.context(original,resume,trace,[])
+                ctx = ({"evidence": trace["evidence"], "all_resumes": True} if body.all_resumes
+                       else synth.context(profile, resume, trace, []))
                 ctx["variation"] = body.variation
                 if body.refresh_cases:
                     ctx["draft_id"] = request.id.hex
@@ -143,9 +156,16 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             trace.update(base_digest=hashlib.sha256(content).hexdigest(),resume_sha=resume.sha256)
             blocks,content,used=assemble(blocks,content,items)
             trace["auto_cases"]=used
-            patches = dict(saved_run.get("chat_patches", {}))
             history = list(saved_run.get("chat_history", []))
-            if patches:
+            # Additions move line numbers. Replay the server's reviewed layout
+            # only after verifying the source, vacancy and base document above.
+            start = next((i for i, b in enumerate(blocks) if b.kind == "heading"), len(blocks))
+            layout = saved_run.get("chat_blocks")
+            patches = saved_run.get("chat_patches", {})  # older, replacement-only chats
+            if layout:
+                blocks = blocks[:start] + [Block(**row) for row in layout]
+                content = render_pdf(blocks, compact=True)
+            elif patches:
                 for index, text in patches.items():
                     blocks[int(index)] = Block(blocks[int(index)].kind, text)
                 content = render_pdf(blocks, compact=True)
@@ -153,31 +173,45 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 if hashlib.sha256(content).hexdigest() != body.document_sha256:
                     raise HTTPException(409, "Версия CV изменилась. Откройте актуальную версию.")
                 db.commit()
-                reply = propose(blocks, body.instruction, vacancy.title, history)
-                chat = {"message": reply.message, "changes": [
-                    {"before": blocks[c.index].text, "after": c.text} for c in reply.changes]}
-                for change in reply.changes:
-                    patches[str(change.index)] = change.text
-                    blocks[change.index] = Block(blocks[change.index].kind, change.text)
-                history.append({"request": body.instruction, "answer": reply.message})
-                trace.update(chat_patches=patches, chat_history=history[-3:])
-                if reply.changes:
-                    content = render_pdf(blocks, compact=True)
-            if patches:
+                topics = feedback_topics(body.instruction)
+                if topics:
+                    blocks, content, chat = add_cases(blocks, content, vacancy, trace, topics)
+                else:
+                    reply = propose(blocks, body.instruction, vacancy, history, trace)
+                    chat = {"message": reply.message, "changes": [
+                        {"before": blocks[c.index].text, "after": c.text} for c in reply.changes]}
+                    for change in reply.changes:
+                        blocks[change.index] = Block(blocks[change.index].kind, change.text)
+                    if reply.changes:
+                        content = render_pdf(blocks, compact=True)
+                history.append({"request": body.instruction, "answer": chat["message"]})
+                trace["chat_history"] = history[-3:]
+                if layout or patches or chat["changes"]:
+                    trace["chat_blocks"] = [{"kind": b.kind, "text": b.text} for b in blocks[start:]]
+            if used or layout or patches or chat.get("changes"):
                 final_review(trace, profile, vacancy, blocks, edits, content)
-            if used or patches:
-                selection["quality"]["pages"]=len(PdfReader(BytesIO(content)).pages)
-                selection["words"]=sum(len(b.text.split()) for b in blocks)
-                trace["validation"].update(pages=selection["quality"]["pages"],sha256=hashlib.sha256(content).hexdigest())
+                from .cv_editor import scorecard
+                selection["quality"] = scorecard(blocks, vacancy, content)
+                selection["words"] = selection["quality"]["words"]
+        required = trace["mandatory_coverage"]["requirements"]
+        if required:
+            demonstrated = trace["mandatory_coverage"]["covered"]
+            quality = selection["quality"]
+            quality["demonstrated_required"] = demonstrated
+            practice = next(r for r in quality["criteria"] if r["key"] == "practice")
+            practice["score"] = round(10 * demonstrated / len(required), 1)
+            practice["details"] = (f"Реализация в Experience с привязкой к источнику: "
+                                   f"{demonstrated}/{len(required)} обязательных задач.")
+            quality["minimum"] = min(r["score"] for r in quality["criteria"])
         if body.base_only:
             plan["warnings"] = [*plan.get("warnings", []), "CV собрано из резюме без генерации новых примеров опыта."]
-        elif body.huihui_only and not used:
+        elif body.huihui_only and not used and not chat:
             plan["warnings"]=[*plan.get("warnings",[]),"Нет новых кейсов для размещения в Experience. Сохранён исходный опыт."]
         run_id = save_trace(db, trace) if generate_concept or chat else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
     name = re.sub(r"[^\w.-]+", "-", f"{vacancy.company}-{vacancy.title}", flags=re.UNICODE).strip("-.")[:100]
-    if resume_only:
+    if direct:
         name = f"{name or 'tailored-cv'}-{hashlib.sha256(content).hexdigest()[:8]}"
     return {**plan, **({"chat": chat} if chat else {}), "resume": {"id": resume.id, "filename": resume.filename, "reason": reason},
             "vacancy": {"title": vacancy.title, "company": vacancy.company},

@@ -8,7 +8,7 @@ import {DeveloperChat} from "./developer-chat";
 import {WorkspaceChat} from "./workspace-chat";
 import "./cv-chat.css";
 
-type Proposal = Report & {chat: {message: string; changes: {before: string; after: string}[]}};
+type Proposal = Report & {chat: {message: string; changes: {before: string; after: string; topic?: string; employer?: string}[]}};
 type Thread = {
   id: string; source: Source; report: Report; expires: number;
   turns: {question: string; answer: string; applied?: boolean}[];
@@ -103,11 +103,13 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState("");
   const log = useRef<HTMLDivElement>(null);
+  const latestAnswer = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const preview = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [turns, sending]);
+    if (pending && latestAnswer.current) latestAnswer.current.scrollIntoView({block: "start"});
+    else if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [turns, sending, pending]);
 
   async function send() {
     const instruction = text.trim();
@@ -119,7 +121,7 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
       const next: Proposal = await response.json();
       const change = next.chat.changes.length > 0;
       update({...thread, turns: [...turns, {question: instruction, answer: next.chat.message}],
-        pending: change ? next : undefined, report: change ? report : compact(next)});
+        pending: change ? {...compact(next), chat: next.chat} : undefined, report: change ? report : compact(next)});
       setText("");
     } catch (e) { setStatus(e instanceof Error ? e.message : "Ошибка запроса"); }
     finally { setBusy(false); setSending(false); }
@@ -148,12 +150,14 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
         </div>}
         {turns.map((turn, i) => <div key={i}>
           <div className="hui-question">{turn.question}</div>
-          <div className="hui-answer"><Sparkles size={18}/><div>{turn.answer}
+          <div className="hui-answer" ref={i === turns.length - 1 ? latestAnswer : null}><Sparkles size={18}/><div>{turn.answer}
             {turn.applied && <small>Правки применены</small>}</div></div>
         </div>)}
         {sending && <><div className="hui-question">{text}</div><div>Huihui отвечает…</div></>}
-        {pending?.chat.changes.map(({before, after}, i) => <div key={i} className="hui-diff">
-          <small>Было</small>{before}<small>Предложение</small>{after}</div>)}
+        {pending?.chat.changes.map(({before, after, topic, employer}, i) => <div key={i} className="hui-diff">
+          {topic && <strong>{topic}</strong>}
+          {before && <><small>Было</small>{before}</>}
+          <small>{employer ? "Новый пример · " + employer : "Предложение"}</small>{after}</div>)}
       </div>
     </div>
     <div className="hui-bottom">
@@ -176,8 +180,8 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
           setStatus("");
         }}><Undo2 size={15}/>Отменить правку</button>}
         <div className="hui-compose">
-          <textarea ref={input} rows={1} placeholder="Спросите Huihui или опишите правку" aria-label="Сообщение для Huihui"
-            value={text} maxLength={1200} disabled={busy} onChange={e => setText(e.target.value)}
+          <textarea ref={input} rows={1} placeholder="Опишите правку или вставьте разбор вакансии" aria-label="Сообщение для Huihui"
+            value={text} maxLength={6000} disabled={busy} onChange={e => setText(e.target.value)}
             onKeyDown={e => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); void send();}
             }}/>

@@ -70,8 +70,15 @@ every company worldwide.
 
 **CV for a single vacancy.** Open **Вакансия по ссылке**, paste a public HTTPS job link and select **Добавить**.
 If the page requires sign-in or blocks reading, enter the title, company and job description manually.
-Check the saved details, choose a resume or leave automatic selection enabled, then use **Создать CV под вакансию**
-and **Скачать CV (PDF)**. If Huihui is unavailable, **Собрать CV без ИИ** uses the existing resume.
+Check the saved details, choose a base resume or leave automatic selection enabled, then use **Создать CV под вакансию**.
+JobPilot looks for relevant work across uploads with the same parsed name and compatible email addresses.
+It keeps examples with the corresponding employer and period. **Собрать CV без ИИ** uses the same sources if Huihui is unavailable.
+
+Use **Открыть чат с Huihui** to paste a review in Russian or English, including a Markdown table.
+The editor treats rows marked “Недостаточно раскрыто” or “Not sufficiently explored” as separate requests for examples in Experience.
+It lists topics left without an example. Check generated details and employers before choosing **Применить правки**.
+Use **Скачать CV (PDF)** to download the current version. Choose **Создать CV заново** to start a fresh draft from the available uploads.
+
 Reopening a link reuses its saved copy. **Исправить данные** updates only that copy.
 Adding a link keeps it out of the automated search, notification and application queues.
 

@@ -25,7 +25,8 @@ def _job_input(job: Job | JobInput) -> JobInput:
     return job_input(job) if isinstance(job, Job) else job
 
 
-def resume_contexts(db: Session, profile: Profile) -> list[tuple[Resume, Profile]]:
+def resume_contexts(db: Session, profile: Profile, *,
+                    identities: dict[str, tuple[str, str]] | None = None) -> list[tuple[Resume, Profile]]:
     """Read and verify each upload once for a batch of vacancy evaluations."""
     shared = (
         "full_name", "email", "phone", "location", "search_locations",
@@ -42,6 +43,10 @@ def resume_contexts(db: Session, profile: Profile) -> list[tuple[Resume, Profile
         except (OSError, ValueError):
             continue
         facts: dict[str, Any] = dict(parsed.facts)
+        if identities is not None:
+            # Compare the original identities before applying shared profile overrides.
+            identities[resume.id] = (str(facts.get("full_name") or "").casefold().strip(),
+                                     str(facts.get("email") or "").casefold().strip())
         for field in shared:
             value = getattr(profile, field)
             if value not in (None, "", [], {}):

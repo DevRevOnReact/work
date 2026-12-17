@@ -63,14 +63,15 @@ def requirements(job: JobInput) -> dict:
 
 
 def prepare_context(
-    db: Session, p: Profile, job: JobInput, contexts: list[tuple[Resume, Profile]], *, online: bool, resume_only: bool = False
+    db: Session, p: Profile, job: JobInput, contexts: list[tuple[Resume, Profile]], *, online: bool,
+    resume_only: bool = False, combine: bool = False
 ) -> tuple[Profile, dict]:
     req = requirements(job)
     topics = tuple(dict.fromkeys(r["topic"] for r in req["mandatory"] if r["topic"]))
     guides = research(job, online, topics)
     from .cv_studies import references_for
     supplemental = references_for(req["mandatory"], online)
-    candidate = None if resume_only else db.get(Candidate, 1)
+    candidate = None if resume_only and not combine else db.get(Candidate, 1)
     saved = candidate.facts.get("resumes", {}) if candidate else {}
     cards = {
         r.id: saved[r.id].get("experience_cards", [])
@@ -79,7 +80,11 @@ def prepare_context(
     }
     diagnostics: dict = {}
     added: list[dict]
-    if resume_only:
+    if combine:
+        enriched, added = retrieve(p, job, [other for _, other in contexts], cards, diagnostics=diagnostics,
+                                   expand=True)
+        diagnostics.update(mode="vacancy", resumes=len(contexts))
+    elif resume_only:
         enriched,added=p,[]
         diagnostics["mode"]="selected-resume"
     else:
@@ -88,7 +93,7 @@ def prepare_context(
     # programming language, client library or deployment from the job listing.
     text = enriched.resume_text
     narrative = " ".join(text.split())
-    if "React and TypeScript interfaces for consumer apps and CRM dashboards" in narrative:
+    if not combine and "React and TypeScript interfaces for consumer apps and CRM dashboards" in narrative:
         text = text.replace("Flabu's React song editor with", "Flabu's React song editor in TypeScript with")
     enriched = enriched.model_copy(update={"resume_text": text})
     facts = records(enriched)

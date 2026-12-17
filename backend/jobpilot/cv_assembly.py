@@ -29,7 +29,8 @@ def proposals(db: Session, ctx: dict, instant: list[dict]) -> list[dict]:
     return result + [item for item in instant if not set(item["covers"]).issubset(covered)]
 
 
-def assemble(blocks: list[Block], content: bytes, items: list[dict]) -> tuple[list[Block], bytes, list[dict]]:
+def assemble(blocks: list[Block], content: bytes, items: list[dict], *,
+             allow_replace: bool = True) -> tuple[list[Block], bytes, list[dict]]:
     positions = {}
     section = ""
     for i, b in enumerate(blocks):
@@ -66,7 +67,7 @@ def assemble(blocks: list[Block], content: bytes, items: list[dict]) -> tuple[li
         text = item["text"]
         duplicates = [old for old in existing if similar_claim(text, old)]
         remove = None
-        if duplicates and "index" in match:
+        if allow_replace and duplicates and "index" in match:
             for j in range(pos, len(blocks)):
                 if blocks[j].kind in {"subheading", "heading"}:
                     break

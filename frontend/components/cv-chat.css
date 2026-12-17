@@ -25,7 +25,7 @@
 .hui h1 {margin:16px 0 24px;font-size:clamp(23px,3vw,32px);font-weight:550}
 .hui-welcome button {border:1px solid var(--border);border-radius:24px;margin:4px;font-size:14px;padding:10px 16px}
 .hui-question {width:fit-content;max-width:84%;background:var(--surface);border-radius:22px;padding:10px 18px;margin:0 0 22px auto;white-space:pre-wrap}
-.hui-answer {display:flex;gap:14px;margin-bottom:26px;white-space:pre-wrap}
+.hui-answer {display:flex;gap:14px;margin-bottom:26px;white-space:pre-wrap;scroll-margin-top:12px}
 .hui-answer svg {margin-top:4px;color:var(--accent)}
 .hui-answer small,.hui-diff small:last-of-type {color:var(--good);margin-top:12px}
 .hui-diff {padding:0 18px;border-left:3px solid var(--border);margin:0 0 20px 8px}

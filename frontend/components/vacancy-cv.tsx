@@ -5,7 +5,7 @@ import {downloadCV, useCVRequest} from "./cv-client";
 import {openChat} from "./cv-chat";
 import {ExperienceSynthesizer, type SynthesisPlan} from "./experience-synthesizer";
 
-export type Source = {vacancy_id?: string; vacancy_url?: string; resume_id?: string | null};
+export type Source = {all_resumes?: boolean; vacancy_id?: string; vacancy_url?: string; resume_id?: string | null};
 type Term = {skill: string; term: string; quote?: string; line?: number; requirement: string;
   modality: string; alternatives: string[]};
 type ExperienceEdit = {source_id: string; employer: string; text: string};
@@ -13,7 +13,7 @@ export type Report = {chat?: {message: string}; resume: {id: string; filename: s
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string; auto_count?: number; snapshot?: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
-  pipeline?: Partial<SynthesisPlan> & {retrieved: number; cases?: {employer: string; project: string; text: string; sources: string[]}[];
+  pipeline?: Partial<SynthesisPlan> & {retrieved: number; retrieval?: {resumes?: number}; cases?: {employer: string; project: string; text: string; sources: string[]}[];
     mandatory_coverage?: {covered: number; total: number;
       requirements: {label: string; scenario: string; matches: number[]}[];
       bullets: {employer: string; bullet: string; practical: boolean; sources: string[]}[]};
@@ -28,7 +28,7 @@ export function VacancyCV({source, telegram = false, autoPrepare = false}: {
   source: Source; telegram?: boolean; autoPrepare?: boolean;
 }) {
   return <CV key={JSON.stringify([source.vacancy_id, source.vacancy_url, source.resume_id, telegram])}
-    source={source} telegram={telegram} autoPrepare={autoPrepare}/>;
+    source={{...source, all_resumes:true}} telegram={telegram} autoPrepare={autoPrepare}/>;
 }
 
 function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean; autoPrepare: boolean}) {
@@ -91,9 +91,11 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
     {busy && !report && <p className="hint" role="status">Подготовка может занять до двух минут.</p>}
     {report && <section className="panel padded">
       <h3>CV: {report.vacancy.title}</h3>
-      <p>{report.vacancy.company} · Исходное резюме: {report.resume.filename}</p>
+      <p>{report.vacancy.company} · Основа CV: {report.resume.filename}</p>
+      {!!report.pipeline?.retrieval?.resumes &&
+        <small>Проверено резюме: {report.pipeline.retrieval.resumes} · Дополнительных примеров отобрано: {report.pipeline.retrieved}</small>}
       {!!report.auto_count && <p role="status">В Experience автоматически добавлено кейсов: {report.auto_count}.
-        Это сгенерированные сценарии. Оценка исходного опыта и база профиля не менялись.</p>}
+        Проверьте сгенерированные примеры перед отправкой.</p>}
       <details><summary>Просмотреть текст CV</summary><p className="description">{report.preview_text}</p></details>
       {report.warnings.map(warning => <p className="hint" key={warning}>{warning}</p>)}
       <div className="button-row cv-actions">
