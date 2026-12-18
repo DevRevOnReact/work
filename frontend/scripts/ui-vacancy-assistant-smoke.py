@@ -26,6 +26,9 @@ def main():
             drafts, posts, cv_posts = [], [], []
             steps, approvals = [], []
             preview = {}
+            blocks = [{"kind": "heading", "text": "Experience"}, {"kind": "subheading", "text": "Fixture"},
+                      {"kind": "bullet", "section": "Experience", "group": 1, "generate": True, "text": "Built React forms."}]
+            new_case = "Validated fields before checkout."
             anchor = {"id": "b"*24, "period": "2021 2024", "employer": "Fixture | Engineer",
                       "text": "Built typed React checkout forms with validation."}
             drafts.append({"id": "00000000-0000-4000-8000-000000000002", "question": "Earlier recruiter message", "instruction": "Earlier saved instruction",
@@ -92,6 +95,18 @@ def main():
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
                     value = {"message": "Рекомендую Frontend Engineer.", "section": "top", "jobs": records[:1]}
+                elif path.endswith("/cv/blocks") or (path.endswith("/cv/chat") and body.get("block_edit")):
+                    if mini:
+                        assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
+                    assert body["case_snapshot"] == "b"*64 and body["document_sha256"] == "f"*64
+                    if path.endswith("/cv/blocks"):
+                        value = {"blocks": blocks}
+                    else:
+                        assert body["block_edit"] == {"indices": [2], "action": "before"}
+                        value = {**preview, "document_sha256": "d"*64, "pipeline": {"id": "c"*64, "matrix": []},
+                                 "blocks": [*blocks[:2], {**blocks[2], "text": new_case}, blocks[2]],
+                                 "chat": {"message": "Проверьте кейс.", "changes": [
+                                     {"index": 2, "before": "", "after": new_case}]}}
                 elif path.endswith("/cv/chat"):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
@@ -222,6 +237,17 @@ def main():
             expect(page.get_by_role("log")).to_contain_text("Сократил описание.")
             page.get_by_text("Просмотреть текст CV", exact=True).click()
             expect(page.get_by_text("Built React forms.", exact=True)).to_be_visible()
+            editor = page.get_by_role("dialog", name="Редактор резюме")
+            editor.get_by_text("Включить редактор").click()
+            editor.get_by_role("button", name="Built React forms.").click()
+            editor.get_by_role("button", name="Новый кейс").click()
+            editor.get_by_role("button", name="До выделения").click()
+            editor.get_by_role("button", name="Создать кейс").click()
+            expect(editor.locator(".cv-paragraph")).to_have_text([new_case, "Built React forms."])
+            editor.get_by_role("button", name="Применить", exact=True).click()
+            editor.get_by_role("button", name="Отменить последнюю правку").click()
+            expect(editor.locator(".cv-paragraph")).to_have_text(["Built React forms."])
+            assert editor.evaluate("d => d.scrollWidth <= d.clientWidth + 1")
             page.keyboard.press("Escape")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
             if mini:

@@ -15,6 +15,7 @@ from .cv_concepts import ProjectConcept
 from .cv_cache import cached, experience_for
 from .cv_experience import ExperienceEdit, validate_edits
 from .cv_pdf import Block, prepare_pdf, render_pdf
+from .cv_blocks import BlockEdit, describe, edit_blocks
 from .cv_chat import add_cases, propose
 from .cv_feedback import feedback_topics, requests_cases
 from .cv_role import declared_skills, role_plan, role_terms, term_present
@@ -54,6 +55,7 @@ class CVDownloadInput(CVInput):
 
 
 class CVChatInput(CVDownloadInput):
+    block_edit: BlockEdit | None = None
     instruction: str = Field(min_length=1, max_length=6000)
     case_snapshot: str = Field(pattern=r"^[a-f0-9]{64}$")
 
@@ -176,8 +178,10 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 if hashlib.sha256(content).hexdigest() != body.document_sha256:
                     raise HTTPException(409, "Версия CV изменилась. Откройте актуальную версию.")
                 db.commit()
-                topics = feedback_topics(body.instruction)
-                if topics or requests_cases(body.instruction):
+                if body.block_edit:
+                    blocks, chat = edit_blocks(blocks, body.block_edit, body.instruction, vacancy, trace)
+                    content = render_pdf(blocks, compact=True)
+                elif (topics := feedback_topics(body.instruction)) or requests_cases(body.instruction):
                     blocks, content, chat = add_cases(blocks, content, vacancy, trace, topics, profile)
                 else:
                     reply = propose(blocks, body.instruction, vacancy, history, trace)
@@ -194,7 +198,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                         blocks = cv_alignment.align(blocks, profile, vacancy)
                     if reply.changes:
                         content = render_pdf(blocks, compact=True)
-                history.append({"request": body.instruction, "answer": chat["message"]})
+                if not body.block_edit:
+                    history.append({"request": body.instruction, "answer": chat["message"]})
                 trace["chat_history"] = history[-3:]
                 if layout or patches or chat["changes"]:
                     trace["chat_blocks"] = [{"kind": b.kind, "text": b.text} for b in blocks[start:]]
@@ -228,6 +233,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             plan["warnings"] = [*plan.get("warnings", []), "Проверьте замечания в «Разбор CV → Версии технологий и API»."]
         run_id = save_trace(db, trace) if generate_concept or chat else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
+        if str(exc) == "CV exceeds two pages":
+            raise HTTPException(422, "CV не помещается на две страницы. Сократите текст или замените один из пунктов.") from None
         raise HTTPException(422, str(exc)) from None
     name = re.sub(r"[^\w.-]+", "-", f"{vacancy.company}-{vacancy.title}", flags=re.UNICODE).strip("-.")[:100]
     if direct:
@@ -249,6 +256,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                         "validation":trace["validation"], "generation_note":concept_note},
             "case_cache_hit": cache_hit,
             "project_concept": None, "concept_note": "",
+            "blocks": describe(blocks),
             "preview_text": "\n".join(block.text for block in blocks)}, content
 
 
@@ -285,6 +293,16 @@ def review_run(run_id: str, db: Session = Depends(session)) -> Response:
     if not row or row.note != VERSION or not row.projects:
         raise HTTPException(404, "Отчёт не найден или истёк срок хранения")
     return JSONResponse(row.projects[0], headers={"Cache-Control":"private, no-store"})
+
+
+@routes.post("/cv/blocks")
+def restore_blocks(body: CVDownloadInput, response: Response, db: Session = Depends(session)) -> dict:
+    """Upgrade a text-only chat in this tab without running the model again."""
+    if not body.huihui_only or not body.case_snapshot or body.experience_edits:
+        raise HTTPException(422, "Откройте сохранённую версию CV.")
+    response.headers["Cache-Control"] = "private, no-store"
+    report, _ = reviewed_cv(body, db)
+    return {"blocks": report["blocks"]}
 
 
 @routes.post("/cv/file")

@@ -19,7 +19,7 @@ async function forward(req: NextRequest, context: { params: Promise<{parts?: str
   const allowed = (!path && ["GET", "POST"].includes(req.method))
     || (req.method === "DELETE" && draft.test(path))
     || (req.method === "POST" && (media || sendFile.test(path)
-      || ["chat", "cv", "cv/chat", "cv/document", "cv/synthesis", "cv/synthesis/confirm"].includes(path)));
+      || ["chat", "cv", "cv/chat", "cv/blocks", "cv/document", "cv/synthesis", "cv/synthesis/confirm"].includes(path)));
   if (!allowed) return new Response(null, {status: 404});
   if (req.method !== "GET" && !sameOrigin(req)) return new Response(null, {status: 403});
   const signature = req.headers.get("X-Telegram-Init-Data") || "";

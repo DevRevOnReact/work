@@ -13,7 +13,8 @@ type TechnologyReview = {
   sources: {name: string; release: string; url: string; guide: string}[];
   issues: string[];
 };
-export type Report = {chat?: {message: string}; resume: {id: string; filename: string; reason: string}; filename: string;
+export type CVBlock = {kind: string; text: string; section?: string; group?: number; generate?: boolean};
+export type Report = {blocks?: CVBlock[]; chat?: {message: string}; resume: {id: string; filename: string; reason: string}; filename: string;
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string; auto_count?: number; snapshot?: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;

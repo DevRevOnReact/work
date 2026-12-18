@@ -7,8 +7,8 @@ import {DevelopmentAgent} from "./development-agent";
 import {DeveloperChat} from "./developer-chat";
 import {WorkspaceChat} from "./workspace-chat";
 import "./cv-chat.css";
+import {CVBlockEditor, type BlockEdit, type Proposal} from "./cv-block-editor";
 
-type Proposal = Report & {chat: {message: string; changes: {before: string; after: string; topic?: string; employer?: string}[]}};
 type Thread = {
   id: string; source: Source; report: Report; expires: number;
   turns: {question: string; answer: string; applied?: boolean}[];
@@ -106,25 +106,61 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
   const latestAnswer = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const preview = useRef<HTMLDialogElement>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   useEffect(() => {
     if (pending && latestAnswer.current) latestAnswer.current.scrollIntoView({block: "start"});
     else if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [turns, sending, pending]);
 
-  async function send() {
-    const instruction = text.trim();
+  function apply() {
+    if (!pending || busy) return;
+    update({...thread, report: compact(pending), pending: undefined,
+      turns: turns.map((t, i) => i === turns.length-1 ? {...t, applied: true} : t),
+      versions: [...versions, {report, count: turns.length-1}].slice(-10)});
+    setStatus("");
+  }
+  function reject() {
+    if (!pending || busy) return;
+    if (!pending.chat.changes.some(c => c.index !== undefined)) setText(turns[turns.length-1].question);
+    update({...thread, turns: turns.slice(0,-1), pending: undefined});
+    setStatus("");
+  }
+  function undo() {
+    if (!versions.length || busy || pending) return;
+    const prev = versions[versions.length-1];
+    update({...thread, report: prev.report, turns: turns.slice(0,prev.count), versions: versions.slice(0,-1)});
+    setStatus("");
+  }
+  async function send(instruction: string, edit?: BlockEdit) {
     if (!instruction || busy || pending) return;
-    setBusy(true); setSending(true); setStatus("");
+    setBusy(true); setSending(!edit); setStatus("");
     try {
       const response = await request("/chat", {...source, resume_id: report.resume.id, huihui_only: true,
-        case_snapshot: report.pipeline?.id, document_sha256: report.document_sha256, instruction});
+        case_snapshot: report.pipeline?.id, document_sha256: report.document_sha256, instruction, block_edit: edit});
       const next: Proposal = await response.json();
       const change = next.chat.changes.length > 0;
-      update({...thread, turns: [...turns, {question: instruction, answer: next.chat.message}],
-        pending: change ? {...compact(next), chat: next.chat} : undefined, report: change ? report : compact(next)});
-      setText("");
+      const manual = edit?.action === "edit";
+      const target = edit && report.blocks?.[edit.indices[0]];
+      const label = target?.group !== undefined ? report.blocks?.[target.group].text : "";
+      const question = edit ? label + " · " + (manual ? "Ручная правка" : instruction) : instruction;
+      update({...thread, turns: [...turns, {question, answer: next.chat.message, applied: manual}],
+        pending: change && !manual ? {...compact(next), chat: next.chat} : undefined,
+        versions: manual ? [...versions, {report, count: turns.length}].slice(-10) : versions,
+        report: change && !manual ? report : compact(next)});
+      if (!edit) setText("");
     } catch (e) { setStatus(e instanceof Error ? e.message : "Ошибка запроса"); }
     finally { setBusy(false); setSending(false); }
+  }
+  async function restoreBlocks() {
+    if (busy || pending || report.blocks) return;
+    setBusy(true); setStatus("");
+    try {
+      const response = await request("/blocks", {...source, resume_id: report.resume.id, huihui_only: true,
+        case_snapshot: report.pipeline?.id, document_sha256: report.document_sha256});
+      const {blocks} = await response.json();
+      update({...thread, report: {...report, blocks}});
+    } catch (e) { setStatus(e instanceof Error ? e.message : "Не удалось открыть редактор"); }
+    finally { setBusy(false); }
   }
   async function download() {
     setBusy(true); setStatus("");
@@ -134,13 +170,15 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
   }
   return <>
     <div className="hui-doc">
-      <button onClick={() => preview.current?.showModal()}><FileText size={20}/>
-        <span>{report.vacancy.title} · {report.vacancy.company}<small>Просмотреть текст CV</small></span></button>
+      <button onClick={() => {setStatus(""); setEditorOpen(true); preview.current?.showModal();}}><FileText size={20}/>
+        <span>{report.vacancy.title} · {report.vacancy.company}<small>{report.blocks ? "Открыть редактор CV" : "Просмотреть текст CV"}</small></span></button>
       <button disabled={busy} onClick={download} aria-label={telegram ? "Получить CV в боте" : "Скачать CV (PDF)"}>
         <Download size={17}/>{telegram ? "В бот" : "PDF"}</button>
     </div>
-    <dialog ref={preview}><button onClick={() => preview.current?.close()}><X size={18}/>Закрыть</button>
-      <div>{report.preview_text}</div></dialog>
+    <CVBlockEditor dialog={preview} report={report} pending={pending} busy={busy} telegram={telegram}
+      send={send} apply={apply} reject={reject} undo={versions.length ? undo : undefined} download={download}
+      restoreBlocks={restoreBlocks} onClose={() => setEditorOpen(false)}
+      status={editorOpen ? status : ""} clearStatus={() => setStatus("")}/>
     <div className="hui-scroll" role="log" ref={log}>
       <div className="hui-flow">
         {!turns.length && !sending && <div className="hui-welcome">
@@ -161,31 +199,19 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
       </div>
     </div>
     <div className="hui-bottom">
-      {status && <div role="status">{status}</div>}
+      {!editorOpen && status && <div role="status">{status}</div>}
       {pending ? <div className="hui-actions">
-        <button disabled={busy} className="hui-dark" onClick={() => {
-          update({...thread, report: compact(pending), pending: undefined,
-            turns: turns.map((t, i) => i === turns.length-1 ? {...t, applied: true} : t),
-            versions: [...versions, {report, count: turns.length-1}].slice(-10)});
-          setStatus("");
-        }}><Check size={16}/>Применить правки</button>
-        <button disabled={busy} onClick={() => {
-          setText(turns[turns.length-1].question);
-          update({...thread, turns: turns.slice(0,-1), pending: undefined});
-        }}>Отклонить</button>
+        <button disabled={busy} className="hui-dark" onClick={apply}><Check size={16}/>Применить правки</button>
+        <button disabled={busy} onClick={reject}>Отклонить</button>
       </div> : <>
-        {!!versions.length && <button disabled={busy} onClick={() => {
-          const prev = versions[versions.length-1];
-          update({...thread, report: prev.report, turns: turns.slice(0,prev.count), versions: versions.slice(0,-1)});
-          setStatus("");
-        }}><Undo2 size={15}/>Отменить правку</button>}
+        {!!versions.length && <button disabled={busy} onClick={undo}><Undo2 size={15}/>Отменить правку</button>}
         <div className="hui-compose">
           <textarea ref={input} rows={1} placeholder="Опишите правку или вставьте разбор вакансии" aria-label="Сообщение для Huihui"
             value={text} maxLength={6000} disabled={busy} onChange={e => setText(e.target.value)}
             onKeyDown={e => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); void send();}
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); void send(text.trim());}
             }}/>
-          <button className="hui-dark" aria-label="Отправить" disabled={!text.trim() || busy} onClick={send}><ArrowUp size={22}/></button>
+          <button className="hui-dark" aria-label="Отправить" disabled={!text.trim() || busy} onClick={() => void send(text.trim())}><ArrowUp size={22}/></button>
         </div>
       </>}
       <small>Проверьте факты перед применением. Исходное резюме не изменится.</small>
