@@ -284,7 +284,17 @@ def fonts() -> tuple[str, str]:
     raise NeedsAttention("Для PDF нужен шрифт Arial, Liberation Sans или DejaVu Sans. Установите fonts-liberation.")
 
 
-def render_pdf(blocks: list[Block], *, compact: bool = False) -> bytes:
+def render_edited_pdf(blocks: list[Block]) -> bytes:
+    # Keep a company together when it fits. A new bullet can otherwise push an
+    # entire job to the next page even when the document has room for it.
+    from pypdf import PdfReader
+    content = render_pdf(blocks, compact=True)
+    if len(PdfReader(BytesIO(content)).pages) <= 2:
+        return content
+    return render_pdf(blocks, compact=True, split_roles=True)
+
+
+def render_pdf(blocks: list[Block], *, compact: bool = False, split_roles: bool = False) -> bytes:
     regular, bold = fonts()
     dense = compact or (len(blocks) > 30 and len(" ".join(block.text for block in blocks).split()) <= 600)
     base = ParagraphStyle("body", fontName=regular, fontSize=10 if dense else 10.5,
@@ -326,7 +336,7 @@ def render_pdf(blocks: list[Block], *, compact: bool = False) -> bytes:
             label, rest = text.split(" | ", 1)
             text = "<b>" + label + "</b> | " + rest
         paragraph = Paragraph(text, styles[block.kind], bulletText="•" if block.kind == "bullet" else None)
-        if experience and (employer or block.kind == "subheading"):
+        if not split_roles and experience and (employer or block.kind == "subheading"):
             employer.append(paragraph)
         else:
             story.append(paragraph)

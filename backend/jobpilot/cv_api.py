@@ -14,7 +14,7 @@ from .application_assistant import resolve_listing
 from .cv_concepts import ProjectConcept
 from .cv_cache import cached, experience_for
 from .cv_experience import ExperienceEdit, validate_edits
-from .cv_pdf import Block, prepare_pdf, render_pdf
+from .cv_pdf import Block, prepare_pdf, render_edited_pdf
 from .cv_blocks import BlockEdit, describe, edit_blocks
 from .cv_chat import add_cases, propose
 from .cv_feedback import feedback_topics, requests_cases
@@ -169,18 +169,18 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             patches = saved_run.get("chat_patches", {})  # older, replacement-only chats
             if layout:
                 blocks = blocks[:start] + [Block(**row) for row in layout]
-                content = render_pdf(blocks, compact=True)
+                content = render_edited_pdf(blocks)
             elif patches:
                 for index, text in patches.items():
                     blocks[int(index)] = Block(blocks[int(index)].kind, text)
-                content = render_pdf(blocks, compact=True)
+                content = render_edited_pdf(blocks)
             if isinstance(body, CVChatInput):
                 if hashlib.sha256(content).hexdigest() != body.document_sha256:
                     raise HTTPException(409, "Версия CV изменилась. Откройте актуальную версию.")
                 db.commit()
                 if body.block_edit:
                     blocks, chat = edit_blocks(blocks, body.block_edit, body.instruction, vacancy, trace)
-                    content = render_pdf(blocks, compact=True)
+                    content = render_edited_pdf(blocks)
                 elif (topics := feedback_topics(body.instruction)) or requests_cases(body.instruction):
                     blocks, content, chat = add_cases(blocks, content, vacancy, trace, topics, profile)
                 else:
@@ -197,7 +197,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                     if experience_change:
                         blocks = cv_alignment.align(blocks, profile, vacancy)
                     if reply.changes:
-                        content = render_pdf(blocks, compact=True)
+                        content = render_edited_pdf(blocks)
                 if not body.block_edit:
                     history.append({"request": body.instruction, "answer": chat["message"]})
                 trace["chat_history"] = history[-3:]

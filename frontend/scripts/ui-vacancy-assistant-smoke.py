@@ -102,11 +102,16 @@ def main():
                     if path.endswith("/cv/blocks"):
                         value = {"blocks": blocks}
                     else:
-                        assert body["block_edit"] == {"indices": [2], "action": "before"}
+                        edit = body["block_edit"]
+                        assert edit["action"] in {"before", "after", "append"}
+                        assert edit["indices"] == ([1] if edit["action"] == "append" else [2])
+                        if edit.get("manual"):
+                            assert body["instruction"] == new_case
+                        position = 2 if edit["action"] == "before" else 3
                         value = {**preview, "document_sha256": "d"*64, "pipeline": {"id": "c"*64, "matrix": []},
-                                 "blocks": [*blocks[:2], {**blocks[2], "text": new_case}, blocks[2]],
+                                 "blocks": [*blocks[:position], {**blocks[2], "text": new_case}, *blocks[position:]],
                                  "chat": {"message": "Проверьте кейс.", "changes": [
-                                     {"index": 2, "before": "", "after": new_case}]}}
+                                     {"index": position, "before": "", "after": new_case}]}}
                 elif path.endswith("/cv/chat"):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
@@ -239,14 +244,29 @@ def main():
             expect(page.get_by_text("Built React forms.", exact=True)).to_be_visible()
             editor = page.get_by_role("dialog", name="Редактор резюме")
             editor.get_by_text("Включить редактор").click()
-            editor.get_by_role("button", name="Built React forms.").click()
-            editor.get_by_role("button", name="Новый кейс").click()
-            editor.get_by_role("button", name="До выделения").click()
-            editor.get_by_role("button", name="Создать кейс").click()
-            expect(editor.locator(".cv-paragraph")).to_have_text([new_case, "Built React forms."])
-            editor.get_by_role("button", name="Применить", exact=True).click()
-            editor.get_by_role("button", name="Отменить последнюю правку").click()
-            expect(editor.locator(".cv-paragraph")).to_have_text(["Built React forms."])
+            for action in ("append", "manual", "after", "before"):
+                if action in ("append", "manual"):
+                    editor.get_by_role("button", name="Добавить пункт").click()
+                    expect(editor.locator(".cv-paragraph[aria-pressed=true]")).to_have_count(0)
+                else:
+                    editor.get_by_role("button", name="Built React forms.").click()
+                    editor.get_by_role("button", name="Новый кейс").click()
+                    if action == "before":
+                        editor.get_by_role("button", name="До выделения").click()
+                expected = ["Built React forms.", new_case]
+                if action == "before":
+                    expected.reverse()
+                if action == "manual":
+                    editor.get_by_role("button", name="Вручную").click()
+                    editor.get_by_label("Текст пункта").fill(new_case)
+                    editor.get_by_role("button", name="Добавить в CV").click()
+                else:
+                    editor.get_by_role("button", name="Создать кейс").click()
+                    expect(editor.locator(".cv-paragraph")).to_have_text(expected)
+                    editor.get_by_role("button", name="Применить", exact=True).click()
+                expect(editor.locator(".cv-paragraph")).to_have_text(expected)
+                editor.get_by_role("button", name="Отменить последнюю правку").click()
+                expect(editor.locator(".cv-paragraph")).to_have_text(["Built React forms."])
             assert editor.evaluate("d => d.scrollWidth <= d.clientWidth + 1")
             page.keyboard.press("Escape")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

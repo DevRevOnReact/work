@@ -139,9 +139,9 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
         case_snapshot: report.pipeline?.id, document_sha256: report.document_sha256, instruction, block_edit: edit});
       const next: Proposal = await response.json();
       const change = next.chat.changes.length > 0;
-      const manual = edit?.action === "edit";
+      const manual = edit?.action === "edit" || !!edit?.manual;
       const target = edit && report.blocks?.[edit.indices[0]];
-      const label = target?.group !== undefined ? report.blocks?.[target.group].text : "";
+      const label = edit?.action === "append" ? target?.text : target?.group !== undefined ? report.blocks?.[target.group].text : "";
       const question = edit ? label + " · " + (manual ? "Ручная правка" : instruction) : instruction;
       update({...thread, turns: [...turns, {question, answer: next.chat.message, applied: manual}],
         pending: change && !manual ? {...compact(next), chat: next.chat} : undefined,

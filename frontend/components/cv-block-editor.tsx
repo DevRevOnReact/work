@@ -6,7 +6,7 @@ import {ArrowDown, ArrowUp, Check, ChevronRight, Download, FilePenLine, List, Lo
 import type {Report} from "./vacancy-cv";
 import "./cv-block-editor.css";
 
-export type BlockEdit = {action: "edit" | "rewrite" | "before" | "after"; indices: number[]};
+export type BlockEdit = {action: "edit" | "rewrite" | "before" | "after" | "append"; indices: number[]; manual?: boolean};
 type Change = {before: string; after: string; index?: number; topic?: string; employer?: string};
 export type Proposal = Report & {chat: {message: string; changes: Change[]}};
 type Props = {
@@ -15,6 +15,32 @@ type Props = {
   send: (instruction: string, edit: BlockEdit) => Promise<void>;
   onClose: () => void; restoreBlocks: () => void; download: () => void; apply: () => void; reject: () => void;
 };
+
+// Derive positions from the existing layout so saved CVs can also add new bullets.
+function insertionPoints(blocks: NonNullable<Report["blocks"]>) {
+  const points = new Map<number, number>();
+  let section = "";
+  let group = -1;
+  blocks.forEach((b, i) => {
+    if (b.kind === "heading") section = b.text;
+    if (b.kind === "heading" || b.kind === "subheading") group = i;
+    const next = blocks[i+1];
+    if ((section === "Experience" || section === "Selected Projects") &&
+        (!next || next.kind === "heading" || next.kind === "subheading") &&
+        (b.kind !== "heading" || next?.kind !== "subheading")) points.set(i, group);
+  });
+  return points;
+}
+
+function GenerationTime() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>Генерирую… {seconds} с</>;
+}
 
 function scrollToBlock(dialog: Props["dialog"], index: number) {
   dialog.current?.querySelector<HTMLElement>('[data-block="' + index + '"]')
@@ -47,21 +73,36 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
   const [chosen, setChosen] = useState<number[]>([]);
   const [action, setAction] = useState<BlockEdit["action"]>("rewrite");
   const [instruction, setInstruction] = useState("");
-  const [draft, setDraft] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [existing, setExisting] = useState("");
+  const [addition, setAddition] = useState("");
+  const draft = writing ? addition : existing;
+  const setDraft = writing ? setAddition : setExisting;
   const [submitting, setSubmitting] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (status) feedback.current?.scrollIntoView({block: "nearest"});
+  }, [status]);
   const changes = pending?.chat.changes || [];
   const inline = changes.length > 0 && changes.every(c => c.index !== undefined);
   const blocks = (inline ? pending?.blocks : report.blocks) || [];
   const target = report.blocks?.[chosen[0]];
-  const selected = target?.group !== undefined;
-  const manual = action === "edit";
-  const insert = action === "after" || action === "before";
+  const points = insertionPoints(report.blocks || []);
+  const append = action === "append";
+  const needsTopic = append && !report.blocks?.some(row => row.group === chosen[0] && row.generate);
+  const selected = !!target && (append || target.group !== undefined);
+  const manual = action === "edit" || writing;
+  const insert = append || action === "after" || action === "before";
   const canInsert = target?.section === "Experience" || target?.section === "Selected Projects";
-  const anchor = action === "before" ? chosen[0] : chosen[chosen.length-1];
+  const anchor = append ? Array.from(points).find(([, group]) => group === chosen[0])?.[0] ?? chosen[0] :
+    action === "before" ? chosen[0] : chosen[chosen.length-1];
   const locked = busy || !!pending || manual;
-  const scope = selected ? report.blocks?.[target.group!].text : "";
-  const placeholder = insert ? "Какой кейс добавить? Например, обработку повторных платежей" : "Что изменить? Например, подробнее раскрыть механизм";
+  const scope = append ? target?.text : selected ? report.blocks?.[target.group!].text : "";
+  const incomplete = manual ? !draft.trim() || (!insert && draft.trim() === target?.text) || draft.length > 700 :
+    needsTopic && !instruction.trim();
+  const placeholder = manual ? "Введите текст пункта без маркера списка" :
+    needsTopic ? "Опишите задачу или проект для первого кейса" : insert ? "Какой кейс добавить? Например, обработку повторных платежей" : "Что изменить? Например, подробнее раскрыть механизм";
   const hint = insert ? "Добавь новый практический кейс под вакансию в выбранном проекте." :
     "Улучши выделенное под вакансию, сохрани факты, механизм и результат.";
   useEffect(() => {
@@ -72,17 +113,27 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
   }, [inline, changes, dialog]);
 
   useLayoutEffect(() => {
-    if (!pending && selected && window.matchMedia("(max-width: 740px)").matches) {
+    if (!pending && selected && (insert || window.matchMedia("(max-width: 740px)").matches)) {
       scrollToBlock(dialog, anchor);
     }
-  }, [anchor, selected, pending, dialog, action]);
+  }, [anchor, selected, pending, dialog, action, insert]);
+  function addPoint(group: number) {
+    clearStatus();
+    setChosen([group]);
+    setAction("append");
+    setAddition("");
+    setInstruction("");
+    setWriting(false);
+  }
   function choose(indices: number[]) {
+    setWriting(false);
     clearStatus();
     const first = blocks[indices[0]];
     setChosen(indices);
     setAction(!first ? "rewrite" : !first.generate ? "edit" :
-      insert && (first.section === "Experience" || first.section === "Selected Projects") ? action : "rewrite");
-    setDraft(first?.text || "");
+      !append && insert && (first.section === "Experience" || first.section === "Selected Projects") ? action : "rewrite");
+    setExisting(first?.text || "");
+    setAddition("");
     if (first?.group !== target?.group) setInstruction("");
   }
   function toggle(i: number) {
@@ -93,14 +144,15 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
   function mode(next: BlockEdit["action"]) {
     clearStatus();
     setAction(next);
+    setWriting(false);
   }
   async function submit() {
-    if (busy || !selected || pending) return;
+    if (busy || !selected || pending || incomplete) return;
     setSubmitting(true);
-    try { await send(manual ? draft.trim() : instruction.trim() || hint, {action, indices: chosen}); }
+    try { await send(manual ? draft.trim() : instruction.trim() || hint, {action, indices: chosen, manual: writing || undefined}); }
     finally { setSubmitting(false); }
   }
-  const marker = <div className="cv-marker"><Plus size={14}/>Новый кейс</div>;
+  const marker = <div className="cv-marker"><Plus size={14}/>{writing ? "Новый пункт" : "Новый кейс"}</div>;
   return <div className="cv-workspace">
     <div className="cv-scroll" ref={sheet} onScroll={e => {scroll.current = e.currentTarget.scrollTop;}}>
       <div className="cv-sheet">
@@ -127,7 +179,11 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
                   {b.text}<small>{active ? "Снять выделение" : "Выбрать все"}</small>
                 </button> : b.text}
             </div>
-            {!pending && insert && action === "after" && anchor === i && marker}
+            {!pending && insert && action !== "before" && anchor === i && marker}
+            {!pending && points.has(i) && !(insert && anchor === i) &&
+              <button className="cv-add-point" disabled={locked} onClick={() => addPoint(points.get(i)!)}>
+                <Plus size={15}/>Добавить пункт
+              </button>}
           </Fragment>;
         })}
       </div>
@@ -146,44 +202,52 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
         </div>
       </> : selected ? <>
         <div className="cv-scope">
-          <div><small>{target.section} · Выбрано {chosen.length}</small>
+          <div><small>{append ? "Новый пункт в конце блока" : target.section + " · Выбрано " + chosen.length}</small>
             {scope !== target.section && <strong>{scope}</strong>}</div>
           <button aria-label="Снять выделение" disabled={busy} onClick={() => choose([])}><X size={17}/></button>
         </div>
-        {!manual && <div className="cv-tabs">
+        {!manual && !append && <div className="cv-tabs">
           <button disabled={busy} aria-pressed={!insert} onClick={() => mode("rewrite")}><Sparkles size={15}/>Улучшить</button>
           {canInsert && <button disabled={busy} aria-pressed={insert} onClick={() => mode("after")}><Plus size={16}/>Новый кейс</button>}
         </div>}
-        {insert && <div className="cv-place">
+        {insert && !append && <div className="cv-place">
           <button disabled={busy} aria-pressed={action === "before"} onClick={() => mode("before")}><ArrowUp size={14}/>До выделения</button>
           <button disabled={busy} aria-pressed={action === "after"} onClick={() => mode("after")}><ArrowDown size={14}/>После</button>
         </div>}
-        <textarea ref={field} aria-label={manual ? "Текст пункта" : "Пожелания для Huihui"} rows={manual ? 9 : 4}
+        {insert && <div className="cv-tabs">
+          <button disabled={busy} aria-pressed={!writing} onClick={() => {clearStatus(); setWriting(false);}}>
+            <Sparkles size={15}/>Сгенерировать</button>
+          <button disabled={busy} aria-pressed={writing} onClick={() => {
+            clearStatus();
+            setWriting(true);
+          }}><Pencil size={15}/>Вручную</button>
+        </div>}
+        <textarea ref={field} aria-label={manual ? "Текст пункта" : "Пожелания для Huihui"} rows={manual ? 7 : 4}
           placeholder={placeholder} value={manual ? draft : instruction} maxLength={manual ? 700 : 1200}
           disabled={busy} onChange={e => manual ? setDraft(e.target.value) : setInstruction(e.target.value)}
           onKeyDown={e => {
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing) void submit();
           }}/>
-        {!manual && !instruction && <div className="cv-quick">
+        {!manual && !needsTopic && !instruction && <div className="cv-quick">
           {(insert ? ["Под требования вакансии", "Раскрыть результат"] : ["Сократить", "Уточнить реализацию"]).map(q =>
             <button key={q} disabled={busy} onClick={() => {setInstruction(q); field.current?.focus();}}>{q}</button>)}
         </div>}
         <div className="cv-confirm">
-          <button className="cv-primary" disabled={busy || (manual && (!draft.trim() || draft.trim() === target.text || draft.length > 700))}
+          <button className="cv-primary" disabled={busy || incomplete}
             onClick={submit}>{submitting ? <LoaderCircle className="cv-spin" size={16}/> : manual ? <Check size={16}/> : <Sparkles size={16}/>}
-            {submitting ? (manual ? "Сохраняю…" : "Генерирую…") : manual ? "Сохранить" : insert ? "Создать кейс" : "Предложить правку"}</button>
-          {manual ? <button disabled={busy} onClick={() => choose(target.generate ? chosen : [])}>Отмена</button> :
+            {submitting ? (manual ? "Сохраняю…" : <GenerationTime/>) : manual ? (insert ? "Добавить в CV" : "Сохранить") : insert ? "Создать кейс" : "Предложить правку"}</button>
+          {manual ? <button disabled={busy} onClick={() => choose(!append && target.generate ? chosen : [])}>Отмена</button> :
             !insert && chosen.length === 1 && <button disabled={busy} onClick={() => mode("edit")}><Pencil size={15}/>Вручную</button>}
         </div>
-        <p>{manual ? draft.length + " / 700" : "Можно оставить поле пустым. Huihui учтёт описание вакансии."}</p>
+        <p>{manual ? draft.length + " / 700" : needsTopic ? "Укажите, над чем вы работали в этой компании." : "Можно оставить поле пустым. Huihui учтёт описание вакансии."}</p>
       </> : blocks.length ? <>
         <strong><List size={17}/>Разделы CV</strong>
         <nav aria-label="Разделы резюме">{blocks.map((b,i) => b.kind === "heading" &&
           <button key={i} onClick={() => scrollToBlock(dialog, i)}>{b.text}<ChevronRight size={14}/></button>)}</nav>
-        <div className="cv-tip"><MousePointer2 size={17}/><p>Выберите пункт в резюме, чтобы переписать его или добавить кейс рядом. Можно выделить до 8 пунктов одной компании.</p></div>
+        <div className="cv-tip"><MousePointer2 size={17}/><p>Нажмите «Добавить пункт» под нужной компанией. Чтобы вставить кейс между пунктами, выберите один из них и нажмите «Новый кейс».</p></div>
       </> : <button className="cv-primary" disabled={busy} onClick={restoreBlocks}>
         <FilePenLine size={15}/>{busy ? "Открываю…" : "Включить редактор"}</button>}
-      {status && <div role="status">{status}</div>}
+      {status && <div role="status" ref={feedback}>{status}</div>}
     </div>
   </div>;
 }

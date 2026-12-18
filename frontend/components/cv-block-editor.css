@@ -112,3 +112,10 @@
   .cv-quick,.cv-scope small {display:none}
   .cv-scope {margin:0}
 }
+.hui .cv-studio .cv-add-point {color:var(--accent);font-size:12px;padding:7px 9px;margin:2px 0 0 -9px}
+.hui .cv-studio .cv-add-point:hover {background:var(--accent-light)}
+@media(max-width:740px) {
+  .cv-tools[data-mode=edit] .cv-confirm {position:sticky;bottom:0;background:#141618}
+  .cv-tools .cv-tabs {margin-bottom:5px}
+  .cv-tools:has(.cv-place) .cv-quick {display:none}
+}
