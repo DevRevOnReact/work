@@ -9,11 +9,16 @@ export type Source = {all_resumes?: boolean; vacancy_id?: string; vacancy_url?: 
 type Term = {skill: string; term: string; quote?: string; line?: number; requirement: string;
   modality: string; alternatives: string[]};
 type ExperienceEdit = {source_id: string; employer: string; text: string};
+type TechnologyReview = {
+  sources: {name: string; release: string; url: string; guide: string}[];
+  issues: string[];
+};
 export type Report = {chat?: {message: string}; resume: {id: string; filename: string; reason: string}; filename: string;
   vacancy: {title: string; company: string}; matched: Term[]; included?: Term[];
   warnings: string[]; preview_text: string; document_sha256: string; auto_count?: number; snapshot?: string;
   experience_edits?: ExperienceEdit[]; concept_note?: string;
   pipeline?: Partial<SynthesisPlan> & {retrieved: number; retrieval?: {resumes?: number}; cases?: {employer: string; project: string; text: string; sources: string[]}[];
+    technology?: TechnologyReview;
     mandatory_coverage?: {covered: number; total: number;
       requirements: {label: string; scenario: string; matches: number[]}[];
       bullets: {employer: string; bullet: string; practical: boolean; sources: string[]}[]};
@@ -23,6 +28,32 @@ export type Report = {chat?: {message: string}; resume: {id: string; filename: s
     criteria: {key: string; label: string; score: number; details: string}[]};
   selection?: {omitted_count: number; words: number; project_placements?: {project: string; target: string}[];
     omitted: {section: string; context: string; text: string}[]}};
+
+function documentationLink(url: string) {
+  try {
+    const link = new URL(url);
+    return link.protocol === "https:" && !link.username && !link.password ? link : null;
+  } catch { return null; }
+}
+
+function VersionsAndAPIs({sources, issues}: TechnologyReview) {
+  if (!sources.length && !issues.length) return null;
+  return <details>
+    <summary>Версии технологий и API{issues.length > 0 && ` · Замечаний: ${issues.length}`}</summary>
+    {issues.length > 0 && <ul className="notice space-y-2">{issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
+    {sources.length > 0 && <ul className="space-y-3">{sources.map(({name, release, url, guide}) => {
+      const link = documentationLink(url);
+      return <li key={name + url}>
+        <strong>{name}</strong>
+        <small>Релиз <time dateTime={release}>{release.split("-").reverse().join(".")}</time>
+          {link && <> · <a href={link.href} target="_blank" rel="noopener noreferrer"
+            aria-label={`Документация ${name} на ${link.hostname}`}>{link.hostname}</a></>}
+        </small>
+        {guide && <div lang="en">{guide}</div>}
+      </li>;
+    })}</ul>}
+  </details>;
+}
 
 export function VacancyCV({source, telegram = false, autoPrepare = false}: {
   source: Source; telegram?: boolean; autoPrepare?: boolean;
@@ -114,6 +145,7 @@ function CV({source, telegram, autoPrepare}: {source: Source; telegram: boolean;
           anchors={report.pipeline.anchors} request={request} disabled={busy}
           onSaved={() => void prepare(report.resume.id)}/> : null}
       <details className="cv-review"><summary>Разбор CV</summary>
+        {report.pipeline?.technology && <VersionsAndAPIs {...report.pipeline.technology}/>}
         {report.pipeline?.mandatory_coverage && (() => {
           const audit = report.pipeline.mandatory_coverage;
           return <details className="cv-quality">

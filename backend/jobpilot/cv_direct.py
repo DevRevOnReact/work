@@ -1,5 +1,6 @@
 """Single-model scenario generation from vacancy tasks and employer-specific work."""
 
+import hashlib
 import json
 import re
 import secrets
@@ -10,6 +11,9 @@ import httpx
 from fastapi import HTTPException
 
 from . import cv_alternatives as alt
+from . import cv_technology as tech
+from .cv_periods import block_periods
+from .cv_studies import BOUNDARIES
 from .config import settings
 from .cv_alternatives import ANGLES, MODELS, anchors, edit_pair
 from .cv_feedback import generic_claim, labels, mentions, unverified_number
@@ -93,7 +97,10 @@ def tasks(job: JobInput, requirements: dict) -> list[str]:
 
 def assignments(job: JobInput, requirements: dict, blocks: list[Block], *,
                 focus: list[str] | None = None, expand: bool = False,
-                evidence: list[dict] | None = None) -> list[dict]:
+                evidence: list[dict] | None = None, issues: list[str] | None = None) -> list[dict]:
+    periods = block_periods(blocks)
+    if issues is None:
+        issues = []
     work = []
     section = employer = ""
     position = -1
@@ -119,7 +126,9 @@ def assignments(job: JobInput, requirements: dict, blocks: list[Block], *,
             work = verified
     if not work:
         return []
-    goals = focus or tasks(job, requirements)
+    brief = tasks(job, requirements)
+    goals = focus or brief
+    versions = [r for r in tech.references("\n".join([job.title, *brief])) if not r.feature]
     # Keep task families together across domains without relying on specific employers.
     families = [
         r"stream|provider|callback|generation|connector|model choice|routing",
@@ -141,12 +150,34 @@ def assignments(job: JobInput, requirements: dict, blocks: list[Block], *,
             literal = sum(mentions(part, text) for part in labels(goal)) if focus else 0
             return 5 * literal + 3 * related + len(anchors(text) & anchors(goal)) + 2 * similarity(text, goal)
 
-        best = max(work, key=lambda w: fit(w[2]) + similarity(w[2], job.title)
+        refs = tech.references(goal)
+        # A framework constraint may be in the title or in another requirement.
+        for version in versions:
+            if any(r.tech == version.tech and r.feature for r in refs) and not any(
+                r.tech == version.tech and not r.feature for r in refs
+            ):
+                refs.append(version)
+        conflicts = tech.conflicts(refs)
+        eligible = [w for w in work if not tech.chronology(refs, periods.get(w[0], ""))
+                    and tech.fits_workflow(w[2], refs)]
+        if conflicts or not eligible:
+            if conflicts:
+                issues.extend(conflicts)
+            else:
+                dates = [tech.chronology(refs, periods.get(i, "")) for i in dict.fromkeys(w[0] for w in work)]
+                if all(dates):
+                    for problems in dates:
+                        issues.extend(problems)
+                elif refs:
+                    issues.append(f"{refs[0].name} — не найден подходящий проект с совместимой версией.")
+            continue
+        best = max(eligible, key=lambda w: fit(w[2]) + similarity(w[2], job.title)
                    - 0.5 * sum(g["work"] == w[2] for g in groups))
         group = next((g for g in groups if g["work"] == best[2] and g["match"]["index"] == best[0]
-                      and not focus and (not expand or len(g["targets"]) < 2)), None)
+                      and not focus and (not expand or len(g["targets"]) < 2)
+                      and not (refs or g["refs"])), None)
         if group is None:
-            group = {"work": best[2], "match": {"index": best[0], "employer": best[1]}, "targets": []}
+            group = {"work": best[2], "period": periods.get(best[0], ""), "refs": refs, "match": {"index": best[0], "employer": best[1]}, "targets": []}
             groups.append(group)
         group["targets"].append(goal)
     for group in groups:
@@ -165,7 +196,9 @@ def assignments(job: JobInput, requirements: dict, blocks: list[Block], *,
 def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict | None = None,
              *, focus: list[str] | None = None) -> list[dict]:
     expand = bool(focus or (ctx and ctx.get("all_resumes")))
-    groups = assignments(job, requirements, blocks, focus=focus, expand=expand, evidence=(ctx or {}).get("evidence"))
+    issues: list[str] = ctx.setdefault("issues", []) if ctx is not None else []
+    groups = assignments(job, requirements, blocks, focus=focus, expand=expand,
+                         evidence=(ctx or {}).get("evidence"), issues=issues)
     if expand:
         if not focus:
             # Give each distinct workflow a turn before revisiting one.
@@ -173,7 +206,7 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
             for group in groups:
                 group["repeated"] = group["work"] in seen
                 seen.add(group["work"])
-            groups.sort(key=lambda g: g["repeated"])
+            groups.sort(key=lambda g: (not bool(g["refs"]), g["repeated"]))
         groups = groups[:8]
     brief = tasks(job, requirements)
     if focus:
@@ -210,6 +243,10 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                 "assignments": {
                     k: {
                         "workflow": g["work"],
+                        "period": g["period"],
+                        "official_api_notes": tech.guidance(g["refs"])[:8],
+                        "constraints": [BOUNDARIES[t] for t in g["skills"] if t in BOUNDARIES][:2],
+                        "repair": g.get("repair", []),
                         "use": g["skills"][:5],
                         "focus": [*g["targets"][:2], *g["checks"][:2]],
                     }
@@ -239,6 +276,9 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                                 "Write two sentences, 26-42 words total. Start with a past-tense action verb. "
                                 "Cover each focus separately. Name the relevant tools from use, retaining exact versions. "
                                 "The vacancy describes goals only. Only workflow describes the candidate's work. "
+                                "Respect the period and stable versions in official_api_notes. Show how each API works "
+                                "on a concrete part of the workflow. Never copy dates, backdate features, or credit "
+                                "a tool for another layer's work. Combine related steps and preserve existing results. "
                                 "Anchor the case in that project. Return an empty string if unrelated. "
                                 "Do not assert mastery or summarize skills. "
                                 + ("Address ALL items in use for each requested case. " if focus else "")
@@ -277,6 +317,15 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                 text = text.replace("by leveraging ", "using ")
                 text = re.sub(r"\b(?:high-throughput|rigorous|seamless) ", "", text, flags=re.IGNORECASE)
                 text = re.sub(r"\bLeveraged ", "Used ", text)
+                scope = " ".join(group["targets"] + [r.name for r in group["refs"] if not r.feature])
+                problems = tech.validate(text, group["period"], targets=" ".join(group["targets"]))
+                problems.extend(tech.conflicts(tech.references(text) + group["refs"]))
+                if problems:
+                    group["repair"] = problems[:3]
+                    continue
+                if not tech.fits_workflow(group["work"], tech.references(text)):
+                    group["repair"] = ["Выберите механизм, соответствующий исходному проекту и версии."]
+                    continue
                 if expand and (not ACTION.match(text) or generic_claim(text)
                                or not (anchors(text) & anchors(group["work"])
                                        or alt.words(text) & alt.words(group["work"]))):
@@ -284,7 +333,7 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                 if focus and not all(mentions(label, text) for label in group["skills"]):
                     continue
                 product_names = re.findall(r"\b[A-Z]{2,} [A-Z][a-z]+\b", job.description)
-                if any(name in text and name not in group["work"] and name not in group["skills"] for name in product_names):
+                if any(name in text and name not in group["work"] and name not in group["skills"] and not tech.references(name) for name in product_names):
                     continue
                 if (
                     job.company and len(job.company) > 3 and job.company.lower() in text.lower()
@@ -305,7 +354,7 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                     or UNSAFE.search(text)
                     or interview_issues(text)
                     or unsupported_promise(text)
-                    or unverified_number(text, " ".join([group["work"], *group["skills"]]))
+                    or unverified_number(text, " ".join([group["work"], *group["skills"], scope]))
                     or re.search(
                         r"[\r\n<>|•—–%]|\b(?:might|could|would|perhaps|possibly|potentially)\b",
                         text,
@@ -314,7 +363,9 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                 ):
                     continue
                 missing.pop(k)
-                result.append({"model": MODEL, "text": text, "match": group["match"], "targets": group["targets"]})
+                group.pop("repair", None)
+                result.append({"model": MODEL, "text": text, "match": group["match"], "targets": group["targets"],
+                               "workflow_id": hashlib.sha256(group["work"].encode()).hexdigest()[:24]})
             if not retry and missing:
                 batches.append((list(missing.values()), True))
         return result
@@ -323,4 +374,6 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
             return result
         raise HTTPException(503, "Huihui не вернула корректный ответ. Повторите генерацию.") from exc
     finally:
+        for group in groups:
+            issues.extend(group.get("repair", []))
         _lock.release()

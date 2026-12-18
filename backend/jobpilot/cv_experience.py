@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .assistant_model import model_options
 from .config import settings
+from .cv_periods import canonical_period, is_period_line
+from . import cv_technology as tech
 from .cv_focus import VacancyFocus
 from .cv_retrieval import concepts
 from .cv_role import POLICY_VERSION, VOCABULARY, declared_skills, relevant_tools
@@ -25,7 +27,6 @@ VERSION = "cv-experience-v6-editor-" + POLICY_VERSION + hashlib.sha256(json.dump
 _HEADINGS = {"experience", "work experience", "professional experience", "employment", "employment history", "career history", "опыт работы", "опыт"}
 _END = {"summary", "skills", "technical skills", "education", "languages", "projects", "selected projects", "personal projects", "профиль", "навыки", "образование", "проекты", "profile", "professional summary", "about me", "о себе", "technical expertise", "technologies", "технические навыки", "языки"}
 _BULLET = re.compile(r"^\s*[•▪◦*\-]\s+")
-_DATE = re.compile(r"^(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+)?(?:19|20)\d{2}\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -73,10 +74,10 @@ def experience_facts(profile: Profile) -> list[ExperienceFact]:
             continue
         following = lines[index+1].strip() if index+1 < len(lines) else ""
         header = not _BULLET.match(value) and ("|" in value and re.search(r"engineer|developer|architect|manager", value, re.I)
-                   or _DATE.match(following) or re.search(r"\b(?:19|20)\d{2}\s*[-–—]", value))
-        if header and not _DATE.match(value):
+                   or is_period_line(following) or re.search(r"\b(?:19|20)\d{2}\s*[-–—]", value))
+        if header and not is_period_line(value):
             finish();employer = value;continue
-        if _DATE.match(value):
+        if is_period_line(value):
             finish();continue
         if _BULLET.match(value):
             finish();text = _BULLET.sub("", value);start = index;in_bullet = True
@@ -175,6 +176,13 @@ def validate_edits(edits: list[ExperienceEdit], profile: Profile, vacancy: JobIn
         if not fact or fact.employer != edit.employer or edit.source_id in seen:
             raise ValueError("Experience attribution does not match the selected source resume")
         seen.add(edit.source_id)
+        if edit.text != fact.text and tech.references(edit.text):
+            before = profile.resume_text.splitlines()[:fact.line - 1]
+            index = next((i for i in reversed(range(len(before))) if before[i].strip() == fact.employer), None)
+            period = canonical_period(fact.employer, before[index + 1] if index is not None and index + 1 < len(before) else "")
+            issues = tech.validate(edit.text, period)
+            if issues:
+                raise ValueError(issues[0])
         if profile.evidence.get("cv_mandatory",{}).get(fact.id):
             from . import cv_mandatory as mandatory
             if set(profile.evidence["cv_mandatory"][fact.id]) - mandatory.hits(mandatory.plan(vacancy),edit.text):

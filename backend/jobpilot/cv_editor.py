@@ -435,6 +435,7 @@ def scorecard(blocks: list[Block], vacancy: JobInput, content: bytes) -> dict[st
 
 def finish(blocks: list[Block], report: dict[str,Any], profile: Profile, vacancy: JobInput) -> tuple[list[Block],dict,bytes]:
     from .cv_pdf import render_pdf
+    from .cv_focus import measured_result
     blocks=list(blocks)
     content=render_pdf(blocks)
     def pages(data: bytes) -> int:
@@ -457,7 +458,7 @@ def finish(blocks: list[Block], report: dict[str,Any], profile: Profile, vacancy
         protected = set(report.get("protected", []))
         candidates=[i for group in groups if len(group)>1 for i in group if blocks[i].text not in protected]
         if not candidates:break
-        remove=min(candidates,key=lambda i:(relevance(blocks[i].text,vacancy),-len(blocks[i].text)))
+        remove=min(candidates,key=lambda i:(measured_result(blocks[i].text),relevance(blocks[i].text,vacancy),-len(blocks[i].text)))
         blocks=blocks[:remove]+blocks[remove+1:]
         trimmed+=1
         blocks=refine(blocks,profile,vacancy,expand=False,protected=protected)

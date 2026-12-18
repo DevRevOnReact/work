@@ -15,6 +15,13 @@ NOISE = set("build built develop developed implement implemented work working so
             "разработка разработчик работа требования опыт команда знание".split())
 
 
+def measured_result(text: str) -> bool:
+    """Versions and years alone don't make an outcome measurable."""
+    return bool(re.search(r"\b(?:reduc\w*|cut|grew|increas\w*|improv\w*|accelerat\w*|sav\w*|shorten\w*|"
+                          r"decreas\w*|lowered|rais\w*|сократ\w*|сниз\w*|увелич\w*)\b", text, re.I)
+                and re.search(r"\d(?:[\d.,]+)?\s*(?:%|(?:ms|s|x|seconds?|hours?|days?|minutes?|MB|KB|мс)\b)", text, re.I))
+
+
 class VacancyFocus:
     def __init__(self, vacancy: JobInput, *, contextual: bool = True):
         self.required = [replace(t, term=t.skill) for t in role_terms(vacancy) if t.modality == "required"]
@@ -69,7 +76,7 @@ class VacancyFocus:
         while remaining and len(selected) < limit:
             def priority(i: int) -> tuple[int, float, int]:
                 bonus = 8 * min(2, len(matches[i] - covered))
-                return len(tasks[i] - satisfied), scores[i] + bonus, -i
+                return len(tasks[i] - satisfied), scores[i] + bonus + (6 if measured_result(texts[i]) else 0), -i
             best = max(remaining, key=priority)
             remaining.remove(best)
             if selected and (len(texts[best]) > budget or (scores[best] <= 0 and not matches[best] and not tasks[best])):
@@ -82,7 +89,7 @@ class VacancyFocus:
 
     def select(self, texts: list[str], limit: int, budget: int, *, fallback: bool = False) -> list[int]:
         scores = [self.score(text) for text in texts]
-        ranked = sorted(range(len(texts)), key=lambda i: (-scores[i], i))
+        ranked = sorted(range(len(texts)), key=lambda i: (-scores[i], -int(measured_result(texts[i])), i))
         selected: list[int] = []
         used = 0
         for i in ranked:

@@ -79,6 +79,13 @@ The editor treats rows marked “Недостаточно раскрыто” or
 It lists topics left without an example. Check generated details and employers before choosing **Применить правки**.
 Use **Скачать CV (PDF)** to download the current version. Choose **Создать CV заново** to start a fresh draft from the available uploads.
 
+**Разбор CV → Версии технологий и API** shows stable release dates, mechanisms and links to official sources.
+JobPilot checks the project period before suggesting a case and checks the generated text again before inserting it.
+Insufficient date precision blocks a new versioned claim. Existing claims with conflicting dates stay visible for review.
+The offline catalog covers selected APIs. Preview releases, backports and unlisted APIs require manual verification.
+Maintainers can run `python scripts/update_cv_releases.py` to refresh the public release index and review the diff.
+API rules in `cv_web_apis.py` and `cv_release_data.py` are reviewed separately against official documentation.
+
 Reopening a link reuses its saved copy. **Исправить данные** updates only that copy.
 Adding a link keeps it out of the automated search, notification and application queues.
 

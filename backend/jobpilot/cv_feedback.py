@@ -12,8 +12,18 @@ _WEAK = re.compile(
     r"underrepresented|needs? (?:more )?(?:detail|examples|evidence)|insufficiently covered)\b",
     re.IGNORECASE,
 )
+_ADD = (
+    r"(?:(?:добавь|добавляй|создай|сгенерируй|напиши|add|generate|create)\s+"
+    r"(?:(?:новые|новый|ещё|еще|new|more)\s+)?(?:кейс\w*|пример\w*|cases?|examples?))"
+)
+
+
+def requests_cases(instruction: str) -> bool:
+    return bool(re.search(r"(?:^|[.!?\n]\s*)" + _ADD + r"\b", instruction.strip(), re.IGNORECASE))
+
+
 _EDIT = re.compile(
-    r"^(?:раскрой|усиль|дополни|добавь (?:кейс(?:ы)?|примеры?)|expand|strengthen|add (?:cases?|examples?))"
+    r"^(?:раскрой|усиль|дополни|expand|strengthen|" + _ADD + r")"
     r"\s+(?:(?:опыт|подробнее|по|с|про|для|for|on|with)\s+)*",
     re.IGNORECASE,
 )

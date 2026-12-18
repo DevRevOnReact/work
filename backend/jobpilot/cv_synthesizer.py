@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from .assistant_model import model_options
 from .config import settings
 from .cv_cache import cached
+from . import cv_technology as tech
 from .cv_experience import direction_for
 from .cv_focus import sentences
 from .cv_knowledge import EvidenceCard, records, similar_claim
@@ -28,7 +29,7 @@ from .domain import Profile
 from .models import Candidate, CVCaseCache, Resume, now
 from .resume_api import EvidenceInput, read_experience, write_experience
 
-SYNTH = "experience-synth-v4"
+SYNTH = "experience-synth-v5"
 STEPS = ("research", "scenarios", "mapping", "writing")
 _lock = Lock()
 # Earliest public years, conservative for periods with only year precision.
@@ -174,6 +175,9 @@ TEXT = {"type": "string", "minLength": 12, "maxLength": 550}
 
 def study(term: RoleTerm) -> dict:
     sources = collect(term.skill, settings().cv_public_research)
+    docs = tech.references(term.term + " " + term.requirement)
+    sources.extend({"kind": "documentation", "url": ref.url, "guide": guide}
+                   for ref in docs if ref.url for guide in tech.guidance([ref]))
     # Public resumes teach structure only. Repository descriptions are leads, not technical specifications.
     references = [
         {
@@ -188,6 +192,7 @@ def study(term: RoleTerm) -> dict:
     summary = infer(
         "research",
         "Extract three distinct mechanisms supported by the target tool in 45 words. "
+        "Use the documented stable versions, release dates and API behavior. "
         "Prefer documentation and constraints. Use resumes only for writing style, exclude unrelated "
         "tools, employer names and performance promises.",
         {"technology": term.term, "constraints": guard, "sources": references},
@@ -283,6 +288,7 @@ def _scenarios(term: RoleTerm, req: dict, research: dict, model: str) -> dict:
             "mandatory": [r["scenario"] for r in req.get("pending",[]) if r["skill"]==term.skill],
             "tasks": relevant_tasks(term, req),
             "research": research["brief"],
+            "official_api_notes": tech.guidance(tech.references(term.requirement)),
             "constraints": BOUNDARIES.get(term.skill, ""),
             "role": req["role"][:120],
             "architecture": req["architecture"],
@@ -337,7 +343,9 @@ def mapping(ctx: dict, term: RoleTerm, options: dict) -> dict:
             + 0.5 * bool(p["project"])
         )
 
-    available = [p for p in ctx["projects"] if compatible(p["period"], {term.skill})]
+    refs = tech.references(term.term)
+    available = [p for p in ctx["projects"] if compatible(p["period"], {term.skill})
+                 and not tech.chronology(refs, p["period"]) and tech.fits_workflow(p["text"], refs)]
     projects = sorted(available, key=rank, reverse=True)[:9]
     ids = list(range(len(projects)))
     chosen = infer(
@@ -356,7 +364,8 @@ def mapping(ctx: dict, term: RoleTerm, options: dict) -> dict:
         {k: {"type": "integer", "enum": [-1, *ids]} for k in options},
     )
     return {
-        k: projects[i] if i >= 0 and compatible(projects[i]["period"], _tools(options[k])) else None
+        k: projects[i] if (i >= 0 and compatible(projects[i]["period"], _tools(options[k]))
+                            and not tech.validate(options[k], projects[i]["period"])) else None
         for k, i in chosen.items()
     }
 
@@ -418,7 +427,9 @@ def writing(ctx: dict, term: RoleTerm, options: dict, matches: dict) -> dict:
                     continue
                 if _tools(text) - _tools(scenario + " " + (project or {}).get("text", "")):
                     continue
-                if project and not compatible(project["period"], _tools(text)):
+                if project and (not compatible(project["period"], _tools(text))
+                                or tech.validate(text, project["period"])
+                                or not tech.fits_workflow(project["text"], tech.references(text))):
                     continue
                 if not implementation(scenario).issubset(implementation(text)):
                     continue
@@ -548,6 +559,9 @@ def confirm(db: Session, body: Approval) -> dict:
         raise HTTPException(409, "Опыт изменился. Создайте CV заново.")
     try:
         text = check_text(body.text, term, ctx)
+        problems = tech.validate(text, anchor["period"])
+        if problems:
+            raise HTTPException(422, problems[0])
         if not compatible(anchor["period"], _tools(text) | {term.skill}):
             raise HTTPException(422, "Период работы не соответствует времени появления технологии.")
         card = EvidenceCard(

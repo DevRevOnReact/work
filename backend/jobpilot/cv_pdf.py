@@ -17,6 +17,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 
 from .answers import NeedsAttention
 from .domain import JobInput, Profile
+from .cv_periods import is_period_line
 from .cv_focus import VacancyFocus, sentences
 from .cv_experience import ExperienceEdit, experience_facts, validate_edits
 from .cv_role import role_terms, term_present
@@ -35,7 +36,6 @@ HEADINGS = {
     "education": "Education", "образование": "Education", "languages": "Languages", "языки": "Languages",
 }
 BULLET = re.compile(r"^\s*[•▪◦*\-]\s+")
-DATE = re.compile(r"^(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+)?(?:19|20)\d{2}\b", re.I)
 ROLE = re.compile(r"engineer|developer|architect|manager|designer|аналитик|инженер|разработчик", re.I)
 
 
@@ -55,9 +55,9 @@ def section_blocks(section: str, lines: list[str]) -> list[Block]:
         following = lines[i + 1].strip() if i + 1 < len(lines) else ""
         if bullet:
             kind = "bullet"
-        elif section == "Experience" and DATE.match(line):
+        elif section == "Experience" and is_period_line(line):
             kind = "meta"
-        elif section == "Experience" and (("|" in line and ROLE.search(line)) or DATE.match(following)
+        elif section == "Experience" and (("|" in line and ROLE.search(line)) or is_period_line(following)
                                           or re.search(r"\b(?:19|20)\d{2}\s*[-–—]", line)):
             kind = "subheading"
         elif (section == "Selected Projects" and len(line) < 100 and not re.search(r"[.!?]$", line)

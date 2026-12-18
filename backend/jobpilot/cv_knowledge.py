@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .candidate_evidence import MONTHS, PERIOD
+from .cv_periods import canonical_period, is_period_line
 from .cv_experience import experience_facts
 from .cv_retrieval import concepts, similarity
 from .cv_review import _mechanisms, _tools, interview_issues
@@ -56,16 +56,7 @@ def records(p: Profile) -> list[dict[str, Any]]:
         header = next((i for i in range(len(before) - 1, -1, -1) if before[i].strip() == fact.employer), None)
         if header is None:
             continue
-        match = PERIOD.search(" ".join(lines[header : header + 2]))
-        # PERIOD accepts arbitrary month-like prefixes. "Acme 2020" and
-        # "Developer 2020" both mean a year, while Jan and Jun stay distinct.
-        dates = []
-        for value in match.groups() if match else ():
-            prefix, _, year = value.lower().partition(" ")
-            if year and year.isdigit():
-                value = f"{MONTHS[prefix]:02d}/{year}" if prefix in MONTHS else year
-            dates.append(value.lower())
-        period = " ".join(dates)
+        period = canonical_period(fact.employer, lines[header + 1].strip())
         result.append(
             {
                 **asdict(fact),
@@ -165,9 +156,9 @@ def retrieve(p: Profile, job: JobInput, profiles: list[Profile], stored: dict,
                 source = other.resume_text.splitlines()
                 header = next(i for i in range(item["line"] - 2, -1, -1) if source[i].strip() == key[0])
                 heading = [key[0]]
-                if not PERIOD.search(key[0]):
+                if not canonical_period(key[0]):
                     dates = source[header + 1].strip()
-                    if not PERIOD.fullmatch(dates):
+                    if not is_period_line(dates, exact=True):
                         continue
                     heading.append(dates)
                 extra_roles[key] = heading

@@ -78,7 +78,14 @@ def main():
                             value["pipeline"] = {"id": "c"*64, "anchors": [anchor], "gaps": ["Docker"], "matrix": []}
                             value["pipeline"]["compare"] = name != "desktop"
                     else:
-                        value["pipeline"] = {"id": "e"*64, "matrix": []}
+                        value["pipeline"] = {"id": "e"*64, "matrix": [], "technology": {
+                            "issues": ["Работа над проектом завершилась до выхода React 19."],
+                            "sources": [
+                                {"name": "React 19 · useOptimistic", "release": "2024-12-05",
+                                 "url": "https://react.dev/reference/react/useOptimistic",
+                                 "guide": "Display a pending update before the server responds."},
+                                {"name": "React 18", "release": "2022-03-29", "url": "javascript:alert(1)", "guide": ""},
+                            ]}}
                         preview.update(value)
                 elif path in {"/api/backend/assistant/chat", "/api/telegram-assistant/chat"}:
                     assert body == {"question": "Какие вакансии мне подходят?", "history": []}
@@ -180,6 +187,15 @@ def main():
             expect(page.get_by_role("link", name="Frontend Engineer Europe", exact=False)).to_have_count(0)
             page.get_by_role("button", name="Создать CV под вакансию", exact=True).click()
             page.get_by_text("Разбор CV", exact=True).click()
+            page.get_by_text("Версии технологий и API · Замечаний: 1", exact=True).click()
+            review = page.locator(".cv-review")
+            expect(review.get_by_text("Работа над проектом завершилась до выхода React 19.")).to_be_visible()
+            expect(review.get_by_text("React 19 · useOptimistic")).to_be_visible()
+            expect(review.locator('time[datetime="2024-12-05"]')).to_have_text("05.12.2024")
+            expect(review.get_by_text("Display a pending update before the server responds.")).to_be_visible()
+            expect(review.locator("a")).to_have_count(1)
+            expect(review.get_by_role("link")).to_have_attribute("href", "https://react.dev/reference/react/useOptimistic")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
             expect(page.get_by_text("В CV включено терминов вакансии: 2.", exact=True)).to_be_visible()
             page.get_by_text("Редакционная оценка CV · 1 стр.", exact=True).click()
             expect(page.get_by_text("Соответствие вакансии: 9/10", exact=True)).to_be_visible()
@@ -222,6 +238,7 @@ def main():
             page.get_by_role("link", name="Подготовить сообщение").first.click()
             expect(page.get_by_role("heading", name="Ответы по вопросам")).to_be_visible()
             page.get_by_text("Разбор CV", exact=True).click()
+            expect(page.get_by_text("Версии технологий и API", exact=False)).to_have_count(0)
             expect(page.get_by_text("В CV включено терминов вакансии: 2.", exact=True)).to_be_visible()
             assert len(cv_posts) >= 2, "opening the assistant must generate a CV automatically"
             page.get_by_text("Просмотреть текст CV", exact=True).click()

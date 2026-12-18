@@ -16,7 +16,7 @@ from .cv_cache import cached, experience_for
 from .cv_experience import ExperienceEdit, validate_edits
 from .cv_pdf import Block, prepare_pdf, render_pdf
 from .cv_chat import add_cases, propose
-from .cv_feedback import feedback_topics
+from .cv_feedback import feedback_topics, requests_cases
 from .cv_role import declared_skills, role_plan
 from .db import session
 from .domain import Profile
@@ -144,6 +144,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 db.commit()
                 ctx = ({"evidence": trace["evidence"], "all_resumes": True} if body.all_resumes
                        else synth.context(profile, resume, trace, []))
+                ctx["issues"] = trace["technology"]["issues"]
                 ctx["variation"] = body.variation
                 if body.refresh_cases:
                     ctx["draft_id"] = request.id.hex
@@ -174,7 +175,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                     raise HTTPException(409, "Версия CV изменилась. Откройте актуальную версию.")
                 db.commit()
                 topics = feedback_topics(body.instruction)
-                if topics:
+                if topics or requests_cases(body.instruction):
                     blocks, content, chat = add_cases(blocks, content, vacancy, trace, topics)
                 else:
                     reply = propose(blocks, body.instruction, vacancy, history, trace)
@@ -207,6 +208,10 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             plan["warnings"] = [*plan.get("warnings", []), "CV собрано из резюме без генерации новых примеров опыта."]
         elif body.huihui_only and not used and not chat:
             plan["warnings"]=[*plan.get("warnings",[]),"Нет новых кейсов для размещения в Experience. Сохранён исходный опыт."]
+        technical = trace["technology"]
+        technical["issues"] = list(dict.fromkeys(technical["issues"]))
+        if technical["issues"]:
+            plan["warnings"] = [*plan.get("warnings", []), "Проверьте замечания в «Разбор CV → Версии технологий и API»."]
         run_id = save_trace(db, trace) if generate_concept or chat else ""
     except (AssistantError, NeedsAttention, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
@@ -219,6 +224,7 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             "auto_count":len(used), "project_cases": [], "experience_edits": [edit.model_dump() for edit in edits], "selection": selection,
             "quality":selection["quality"],
             "pipeline":{"id":run_id, "requirements":trace["requirements"], "matrix":trace["final_matrix"],
+                        "technology":trace["technology"],
                         "mandatory_coverage":trace["mandatory_coverage"],
                         "retrieval":trace["retrieval"], "gaps": gaps, "anchors": anchors,
                         "compare":settings().cv_compare_models, "instant":instant_cases,

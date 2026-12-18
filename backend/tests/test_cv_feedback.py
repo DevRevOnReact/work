@@ -20,8 +20,8 @@ REPORT = """| Требование | Оценка |
 | Code Review | 9/10 |"""
 TOPICS = ["Next.js 16, Cache Components, PPR", "RSC и Server Actions", "Web Security"]
 SAMPLES = [
-    "Implemented PPR with Cache Components in Next.js 16 for the checkout dashboard. Account totals load separately from the shared catalog.",
-    "Built checkout forms with RSC and Server Actions. The server validates each order before updating the dashboard.",
+    "Implemented PPR with Cache Components in Next.js 16 for the checkout dashboard. A cached catalog forms the static shell while account totals stream through Suspense.",
+    "Rendered checkout forms with RSC and submitted changes through Server Actions. The server validates each order before updating the dashboard.",
     "Protected checkout dashboard updates against CSRF by checking request origins. Rejected submissions leave the stored order unchanged.",
 ]
 
@@ -89,7 +89,7 @@ def test_scoped_chat_scenarios_survive_follow_up_and_pdf(db, request, tmp_path, 
     resume = add_resume(
         db,
         tmp_path,
-        "Jane Doe\nEngineer\nExperience\nShop | Developer\nJan 2023 - Mar 2025\n"
+        "Jane Doe\nEngineer\nExperience\nShop | Developer\nJan 2023 - Present\n"
         "• Built the checkout dashboard for sales teams with React and TypeScript.",
         "checkout.txt",
         monkeypatch,

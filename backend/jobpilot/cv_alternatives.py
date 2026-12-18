@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from . import cv_mandatory as mandatory
 from . import cv_synthesizer as s
+from . import cv_technology as tech
 from .config import settings
 from .cv_cache import cached
 from .cv_knowledge import EvidenceCard, similar_claim
@@ -303,6 +304,7 @@ def rank(ctx: dict, drafts: dict[str, list[str]]) -> list[dict]:
             tools = _tools(text)
             projects = [
                 p for p in ctx["projects"] if s.compatible(p["period"], tools | {t.skill for t in hits})
+                and not tech.validate(text, p["period"]) and tech.fits_workflow(p["text"], tech.references(text))
             ]
             if not projects:
                 continue
@@ -421,7 +423,8 @@ def instant(ctx: dict) -> list[dict]:
         if not items:
             continue
         item = items[0]
-        matching = [p for p in projects if s.compatible(p["period"], _tools(text) | {row["skill"]})]
+        matching = [p for p in projects if s.compatible(p["period"], _tools(text) | {row["skill"]})
+                    and not tech.validate(text, p["period"])]
         if not matching:
             continue
         item["match"] = max(matching, key=lambda p: len(words(p["text"]) & words(text)))
