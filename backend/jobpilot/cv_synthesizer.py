@@ -19,6 +19,7 @@ from .cv_cache import cached
 from . import cv_technology as tech
 from .cv_experience import direction_for
 from .cv_focus import sentences
+from .cv_practice import clean_case, problems
 from .cv_knowledge import EvidenceCard, records, similar_claim
 from .cv_pipeline import VERSION, implementation
 from .cv_retrieval import similarity
@@ -371,7 +372,7 @@ def mapping(ctx: dict, term: RoleTerm, options: dict) -> dict:
 
 
 def check_text(text: str, term: RoleTerm, ctx: dict) -> str:
-    text = clean_draft(text)
+    text = clean_case(clean_draft(text))
     if (
         not term_present(term, text)
         or not 10 <= len(text.split()) <= 46
@@ -387,6 +388,7 @@ def check_text(text: str, term: RoleTerm, ctx: dict) -> str:
         or unsupported_promise(text)
         or interview_issues(text)
         or any(similar_claim(text, p["text"]) for p in ctx["projects"])
+        or problems(text)
         or not implementation(text)
     ):
         raise ValueError("weak or duplicate")

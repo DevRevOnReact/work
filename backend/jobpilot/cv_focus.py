@@ -64,11 +64,14 @@ class VacancyFocus:
     def select_experience(self, texts: list[str], limit: int, budget: int,
                           semantic: dict[str,float] | None = None) -> list[int]:
         """Favor complementary evidence within one employer, keeping stable ties."""
-        if not self.obligations and not self.required and not semantic:
+        if not self.obligations and not self.required and not semantic and not any(map(measured_result, texts)):
             return self.select(texts, limit, budget, fallback=True)
         scores = [self.score(text) + 10 * max(0., (semantic or {}).get(text,0.)-.22) for text in texts]
         matches = [{t.skill for t in self.required if term_present(t, text)} for text in texts]
         tasks = [mandatory.hits(self.obligations, t) for t in texts]
+        # Preserve vacancy-relevant outcomes even when several short stack
+        # mentions would otherwise crowd them out of this employer's section.
+        impact = [measured_result(text) and scores[i] > 0 for i, text in enumerate(texts)]
         satisfied: set[str] = set()
         remaining = set(range(len(texts)))
         covered: set[str] = set()
@@ -76,7 +79,7 @@ class VacancyFocus:
         while remaining and len(selected) < limit:
             def priority(i: int) -> tuple[int, float, int]:
                 bonus = 8 * min(2, len(matches[i] - covered))
-                return len(tasks[i] - satisfied), scores[i] + bonus + (6 if measured_result(texts[i]) else 0), -i
+                return len(tasks[i] - satisfied), scores[i] + bonus + (10 if impact[i] else 0), -i
             best = max(remaining, key=priority)
             remaining.remove(best)
             if selected and (len(texts[best]) > budget or (scores[best] <= 0 and not matches[best] and not tasks[best])):

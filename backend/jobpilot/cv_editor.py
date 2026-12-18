@@ -9,6 +9,7 @@ from pypdf import PdfReader
 from .cv_focus import VacancyFocus, sentences
 from .cv_pdf import Block, experience_groups
 from .cv_role import _join, role_terms, term_present
+from .cv_practice import clean_case
 from .cv_skills import grouped_skills
 from .cv_experience import copied_from_vacancy, task_focus
 from .cv_review import interview_issues, review_rewrite, technical_error, trim_model_filler, weak_sentence
@@ -286,7 +287,10 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
                 employment.append(Block("bullet",block.text))
                 _unique_sentences(block.text, seen)
                 continue
-            text = _unique_sentences(reviewed_bullet(block.text, vacancy), seen)
+            reviewed = reviewed_bullet(block.text, vacancy)
+            if profile.evidence.get("cv_align_experience"):
+                reviewed = clean_case(reviewed)
+            text = _unique_sentences(reviewed, seen)
             if text:
                 employment.append(Block("bullet", text))
     ordered: list[Block] = []
@@ -306,8 +310,15 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
             text = practical_detail(detail.text, vacancy, used) if expand and not grounded else detail.text
             ordered.append(Block("bullet", action_first(text)))
     sections["Experience"] = ordered
-    sections["Summary"] = [Block("text", summary(profile, vacancy, ordered, sections.get("Summary", [])))]
-    skills = grouped_skills(profile, vacancy, "\n".join(b.text for b in ordered if b.kind == "bullet"))
+    if profile.evidence.get("cv_align_experience"):
+        from .cv_alignment import experience, overview as applied_overview, skills as applied_skills
+        lines = experience([Block("heading", "Experience"), *ordered])
+        sections["Summary"] = [Block("text", applied_overview(profile, vacancy, lines))]
+        sections.pop("Technical Skills", None)
+        skills = applied_skills(lines, vacancy)
+    else:
+        sections["Summary"] = [Block("text", summary(profile, vacancy, ordered, sections.get("Summary", [])))]
+        skills = grouped_skills(profile, vacancy, "\n".join(b.text for b in ordered if b.kind == "bullet"))
     if skills:
         sections["Technical Skills"] = [Block("text", line) for line in skills]
     headline = Block("role", target_role(vacancy, profile))

@@ -18,6 +18,7 @@ from .cv_knowledge import records, retrieve, similar_claim
 from .cv_pdf import Block
 from . import cv_technology as tech
 from .cv_periods import block_periods
+from .cv_practice import problems as practice_issues
 from .cv_retrieval import concepts, research
 from .cv_review import _mechanisms, interview_issues
 from .cv_role import role_terms, term_present
@@ -28,7 +29,7 @@ from .requirements import segments
 
 from . import cv_mandatory as mandatory
 
-VERSION = "evidence-map-6"
+VERSION = "evidence-map-7"
 
 
 def requirements(job: JobInput) -> dict:
@@ -140,6 +141,7 @@ def prepare_context(
     evidence = {
         **enriched.evidence,
         "cv_pipeline": VERSION,
+        "cv_align_experience": resume_only,
         "cv_cases":{c["id"]:{"project":c["project"],"angle":c["angle"],"guide":c["guide"]}
                     for c in plans if "id" in c},
         "cv_mapping": mapping,
@@ -159,7 +161,7 @@ def prepare_context(
         "cv_projects": [f["project"] for f in added if f["origin"] == "confirmed_project"],
         "cv_retrieved": [f["id"] for f in facts if f.get("origin")],
     }
-    from .cv_direct import tasks
+    from .cv_brief import tasks
     refs = tech.references("\n".join([job.title, *tasks(job, req), *req["ats"]]))
     trace = {
         "version": VERSION,
@@ -283,6 +285,7 @@ def final_review(
                     if ref.url and ref.public() not in technical["sources"]:
                         technical["sources"].append(ref.public())
                 problems = tech.validate(block.text, periods.get(role, ""))
+                problems.extend(practice_issues(block.text, source=block.text))
                 if problems:
                     # Keep the applicant's achievement intact, but never count a
                     # disputed implementation as proof of a vacancy requirement.

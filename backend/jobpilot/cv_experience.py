@@ -195,6 +195,11 @@ def validate_edits(edits: list[ExperienceEdit], profile: Profile, vacancy: JobIn
             raise ValueError("Remove job instructions and describe the implementation")
         if _numbers(edit.text) != _numbers(fact.text):
             raise ValueError("Experience metrics must retain their exact source values and order")
+        if edit.text != fact.text:
+            from .cv_practice import problems
+            errors = problems(edit.text, source=fact.text)
+            if errors:
+                raise ValueError(errors[0])
         if fact.id in profile.evidence.get("cv_cases",{}):
             from .cv_focus import sentences
             from .cv_review import _mechanisms, _tools

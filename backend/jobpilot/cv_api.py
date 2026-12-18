@@ -17,7 +17,8 @@ from .cv_experience import ExperienceEdit, validate_edits
 from .cv_pdf import Block, prepare_pdf, render_pdf
 from .cv_chat import add_cases, propose
 from .cv_feedback import feedback_topics, requests_cases
-from .cv_role import declared_skills, role_plan
+from .cv_role import declared_skills, role_plan, role_terms, term_present
+from . import cv_alignment
 from .db import session
 from .domain import Profile
 from .models import Candidate
@@ -155,7 +156,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             else:
                 items = proposals(db,trace["synthesis"],instant_cases) if trace.get("synthesis") else []
             trace.update(base_digest=hashlib.sha256(content).hexdigest(),resume_sha=resume.sha256)
-            blocks,content,used=assemble(blocks,content,items)
+            blocks,content,used=assemble(blocks,content,items,
+                                         align=lambda b: cv_alignment.align(b, profile, vacancy))
             trace["auto_cases"]=used
             history = list(saved_run.get("chat_history", []))
             # Additions move line numbers. Replay the server's reviewed layout
@@ -176,13 +178,20 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 db.commit()
                 topics = feedback_topics(body.instruction)
                 if topics or requests_cases(body.instruction):
-                    blocks, content, chat = add_cases(blocks, content, vacancy, trace, topics)
+                    blocks, content, chat = add_cases(blocks, content, vacancy, trace, topics, profile)
                 else:
                     reply = propose(blocks, body.instruction, vacancy, history, trace)
+                    # Recompute the short sections when any Experience line changes.
+                    # A separate Summary-only request keeps the user's reviewed wording.
+                    experience_change = any(blocks[c.index].kind == "bullet" for c in reply.changes)
+                    if experience_change:
+                        reply.changes = [c for c in reply.changes if blocks[c.index].kind == "bullet"]
                     chat = {"message": reply.message, "changes": [
                         {"before": blocks[c.index].text, "after": c.text} for c in reply.changes]}
                     for change in reply.changes:
                         blocks[change.index] = Block(blocks[change.index].kind, change.text)
+                    if experience_change:
+                        blocks = cv_alignment.align(blocks, profile, vacancy)
                     if reply.changes:
                         content = render_pdf(blocks, compact=True)
                 history.append({"request": body.instruction, "answer": chat["message"]})
@@ -194,6 +203,11 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 from .cv_editor import scorecard
                 selection["quality"] = scorecard(blocks, vacancy, content)
                 selection["words"] = selection["quality"]["words"]
+        if direct or used:
+            actual = "\n".join(cv_alignment.experience(blocks))
+            shown = {t.term for t in role_terms(vacancy) if term_present(t, actual)}
+            plan["included"] = [t for t in plan["included"] if t["term"] in shown]
+            selection["role_requirements_in_experience"] = len(shown)
         required = trace["mandatory_coverage"]["requirements"]
         if required:
             demonstrated = trace["mandatory_coverage"]["covered"]

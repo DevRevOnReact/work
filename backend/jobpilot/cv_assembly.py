@@ -1,6 +1,7 @@
 """Per-document generated scenarios. Never promote these to stored candidate facts."""
 
 import re
+from collections.abc import Callable
 from io import BytesIO
 
 from pypdf import PdfReader
@@ -13,6 +14,7 @@ from .cv_focus import sentences
 from .cv_knowledge import similar_claim
 from .cv_pdf import Block, render_pdf
 from .cv_periods import block_periods
+from .cv_practice import clean_case, problems
 from .cv_pipeline import implementation
 from .cv_review import _tools, interview_issues
 from .cv_role import RoleTerm
@@ -125,14 +127,15 @@ def _combine(first: dict, second: dict, period: str) -> dict | None:
     if shared_outcome:
         parts.append(shared_outcome)
     text = " ".join(parts)
-    if len(text.split()) > 52 or interview_issues(text) or validate(text, period):
+    if len(text.split()) > 52 or interview_issues(text) or validate(text, period) or problems(text):
         return None
     targets = list(dict.fromkeys(first.get("targets", []) + second.get("targets", [])))
     return {**first, "text": text, "targets": targets, "combined": True}
 
 
 def assemble(
-    blocks: list[Block], content: bytes, items: list[dict], *, allow_replace: bool = True
+    blocks: list[Block], content: bytes, items: list[dict], *, allow_replace: bool = True,
+    align: Callable[[list[Block]], list[Block]] | None = None,
 ) -> tuple[list[Block], bytes, list[dict]]:
     """Only generated bullets may be consolidated. Never replace source accomplishments."""
     positions: dict[int, int] = {}
@@ -166,7 +169,8 @@ def assemble(
             if len(matching) != 1:
                 continue
             role = matching[0]
-        text = item["text"]
+        text = clean_case(item["text"])
+        item = {**item, "text": text}
         period = periods.get(role, "")
         # Suppress verbatim repeats across the document. Interpret similar
         # language only within one role, never as evidence at another company.
@@ -174,7 +178,7 @@ def assemble(
             text.casefold() == d["text"].casefold() for _, d in additions
         ):
             continue
-        if validate(text, period) or interview_issues(text):
+        if validate(text, period) or interview_issues(text) or problems(text):
             continue
         previous = [(i, old) for i, (r, old) in enumerate(additions) if r == role]
         if any(_covered(text, old) for old in originals[role]) or any(
@@ -201,6 +205,8 @@ def assemble(
         for i, block in enumerate(blocks):
             candidate.extend(insertions.get(i, []))
             candidate.append(block)
+        if align:
+            candidate = align(candidate)
         pdf = render_pdf(candidate, compact=True)
         pages = PdfReader(BytesIO(pdf)).pages
         if len(pages) > 2:

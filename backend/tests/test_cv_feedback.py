@@ -153,6 +153,14 @@ def test_scoped_chat_scenarios_survive_follow_up_and_pdf(db, request, tmp_path, 
         assert len(calls) == 2 and len(calls[1]["assignments"]) == 1
     assert [c["after"] for c in edited["chat"]["changes"]] == SAMPLES[int(partial) :]
     assert "master PPR" not in edited["preview_text"]
+    initial_skills = initial["preview_text"].split("Technical Skills\n")[1]
+    assert "Next.js" not in initial_skills
+    assert "React" in initial_skills and "TypeScript" in initial_skills
+    summary, rest = edited["preview_text"].split("Experience\n", 1)
+    skills = rest.split("Technical Skills\n")[1]
+    assert ("Next.js 16" in skills) == (not partial)
+    assert ("partial prerendering" in summary) == (not partial)
+    assert "Server Actions" in skills and "RSC" in skills
     for bullet in SAMPLES[int(partial) :]:
         assert bullet in edited["preview_text"].split("Experience\n", 1)[1]
     later = client.post(
