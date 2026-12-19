@@ -22,10 +22,21 @@ from sqlalchemy import func, or_, select, text, update
 from . import automation as flow
 from .answers import AnswerEngine, NeedsAttention, RetryLater
 from .application_errors import ApplicationSiteError, check_response
-from .config import settings
+from .config import settings, workspace
 from .db import SessionLocal
 from .domain import Profile
-from .models import Answer, Application, Candidate, Control, Job, Resume, SavedSearch, TopVacancy, VacancyReview, now
+from .models import (
+    Answer,
+    Application,
+    Candidate,
+    Control,
+    Job,
+    Resume,
+    SavedSearch,
+    TopVacancy,
+    VacancyReview,
+    now,
+)
 from .security import (
     ATS_API_HOSTS,
     automation_provider,
@@ -34,6 +45,7 @@ from .security import (
     verified_application_url,
 )
 from .services import audit
+from .workspaces import members
 
 log = logging.getLogger(__name__)
 
@@ -89,21 +101,37 @@ class ApplicationRuntime:
             self.thread.join(timeout=3)
 
     async def loop(self) -> None:
-        with self.session_factory() as db:
-            flow.recover(db, stale_only=settings().hosted_mode)
+        runtimes: dict[str, ApplicationRuntime] = {}
         try:
             while not self.stopping.is_set():
                 self.wakeup.clear()
                 try:
-                    await self.tick()
+                    active = ["", *members()]
+                    for key in runtimes.keys() - set(active):
+                        with workspace(key):
+                            await runtimes.pop(key).close_all()
+                    for key in active:
+                        with workspace(key):
+                            try:
+                                if key not in runtimes:
+                                    with self.session_factory() as db:
+                                        flow.recover(db, stale_only=settings().hosted_mode)
+                                    runtimes[key] = ApplicationRuntime(self.session_factory) if key else self
+                                await runtimes[key].tick()
+                            except Exception:
+                                log.exception("Application dispatch failed")
                 except Exception:
-                    log.exception("Application dispatch failed")
-                # Local HTTP commands signal after commit. Idle cloud instances
-                # need far fewer database polls, with a bounded external fallback.
-                await asyncio.to_thread(self.wakeup.wait, self.poll_seconds)
+                    log.exception("Workspace lookup failed")
+                delay = min((r.poll_seconds for r in runtimes.values()), default=2)
+                await asyncio.to_thread(self.wakeup.wait, delay)
         finally:
-            for application_id in list(self.sessions):
-                await self.close(application_id)
+            for key, runtime in runtimes.items():
+                with workspace(key):
+                    await runtime.close_all()
+
+    async def close_all(self) -> None:
+        for application_id in list(self.sessions):
+            await self.close(application_id)
 
     async def close(self, application_id: str) -> None:
         browser = self.sessions.pop(application_id, None)
@@ -640,7 +668,8 @@ class ApplicationRuntime:
                 db.commit()
 
     async def failure(self, application_id: str, exc: Exception) -> None:
-        from playwright.async_api import Error as BrowserError, TimeoutError as BrowserTimeout
+        from playwright.async_api import Error as BrowserError
+        from playwright.async_api import TimeoutError as BrowserTimeout
 
         browser = self.sessions.get(application_id)
         close_browser = False

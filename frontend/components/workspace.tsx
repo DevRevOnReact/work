@@ -1,4 +1,5 @@
 "use client";
+import {AccountMenu} from "./account";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Building2, FileText, MessageCircle, MessageSquareText, Search, Trophy } from "lucide-react";
@@ -32,6 +33,7 @@ function Workspace({initialPage, initialApplication}: {initialPage: PageName; in
     </nav></aside>
     <div className="main-shell"><main><div className="page-heading">
       <h1>{application ? "Отклик" : state.page === "search" ? "Вакансии" : currentPage.label}</h1>
+      <AccountMenu/>
       <VacancyImport resumes={state.resumes} onUpload={() => {setApplication(null); state.navigate("resumes");}}/>
     </div>
       {state.message && <div className="notice" role="status">{state.message}</div>}

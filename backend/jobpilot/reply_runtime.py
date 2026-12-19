@@ -8,7 +8,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from .config import settings
+from .config import settings, workspace
 from .db import SessionLocal
 from .models import Candidate, Outbox, ReplyDraft, now
 from .reply_assistant import (
@@ -20,6 +20,7 @@ from .reply_assistant import (
     recognize,
     telegram_media,
 )
+from .workspaces import members
 
 log = logging.getLogger(__name__)
 RETENTION = timedelta(days=7)
@@ -186,11 +187,17 @@ class ReplyWorker:
         next_cleanup = now()
         while not self.stop_event.is_set():
             try:
-                if now() >= next_cleanup:
-                    with SessionLocal.begin() as db:
-                        clean_expired(db)
+                cleanup = now() >= next_cleanup
+                worked = False
+                for key in ["", *members()]:
+                    with workspace(key):
+                        if cleanup:
+                            with SessionLocal.begin() as db:
+                                clean_expired(db)
+                        worked = process_one() or worked
+                if cleanup:
                     next_cleanup = now() + timedelta(hours=1)
-                if process_one():
+                if worked:
                     continue
             except Exception as exc:  # noqa: BLE001 - keep the queue alive across transient dependency failures.
                 log.warning("Assistant worker unavailable: %s", type(exc).__name__)

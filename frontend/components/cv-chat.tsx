@@ -1,4 +1,5 @@
 "use client";
+import {useOwner} from "./account";
 import {useEffect, useRef, useState} from "react";
 import {ArrowLeft, ArrowUp, Check, Download, FileText, Menu, MessageCircle, Sparkles, Undo2, X} from "lucide-react";
 import type {Report, Source} from "./vacancy-cv";
@@ -36,6 +37,7 @@ export function openChat(source: Source, report: Report, mini: boolean) {
 }
 
 export function ChatPage({telegram = false}: {telegram?: boolean}) {
+  const owner = useOwner();
   const [threads, setThreads] = useState<Thread[]>([]);
   const [manual, setManual] = useState(false);
   const [develop, setDevelop] = useState(false);
@@ -49,10 +51,10 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
     try { setThreads(read(telegram)); }
     catch { setNotice("Не удалось загрузить историю вкладки."); }
     setManual(new URLSearchParams(window.location.search).get("manual") === "1");
-    setDevelop(!telegram && new URLSearchParams(window.location.search).get("mode") === "develop");
+    setDevelop(owner && !telegram && new URLSearchParams(window.location.search).get("mode") === "develop");
     setEditing(new URLSearchParams(window.location.search).get("mode") === "cv");
     setReady(true);
-  }, [telegram]);
+  }, [telegram, owner]);
   function store(next: Thread[]) {
     setThreads(next);
     try { save(telegram, next); }
@@ -72,7 +74,7 @@ export function ChatPage({telegram = false}: {telegram?: boolean}) {
     <aside>
       <a href={home}><ArrowLeft size={18}/>JobPilot</a>
       <button disabled={busy} aria-current={!active && !develop} onClick={() => switchMode(false)}><Sparkles size={18}/>Общий чат</button>
-      {!telegram && <a href="/chat?mode=develop" aria-current={develop}>Разработка · GitHub</a>}
+      {owner && !telegram && <a href="/chat?mode=develop" aria-current={develop}>Разработка · GitHub</a>}
       {threads.length > 0 && <small>Резюме в этой вкладке</small>}
       {threads.map(t => <button key={t.id} disabled={busy} aria-current={active === t} onClick={() => {
         store([t, ...threads.filter(other => other !== t)]); switchMode(true);

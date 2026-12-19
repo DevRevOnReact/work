@@ -1,4 +1,5 @@
 "use client";
+import {useOwner} from "./account";
 import {useEffect, useRef, useState} from "react";
 import {ArrowUp, Sparkles, SquarePen} from "lucide-react";
 import {useAssistantRequest} from "./cv-client";
@@ -14,6 +15,7 @@ type Turn = {question: string; message: string; section: keyof typeof sections |
 export function WorkspaceChat({telegram, busy, setBusy}: {
   telegram: boolean; busy: boolean; setBusy: (v: boolean) => void;
 }) {
+  const owner = useOwner();
   const request = useAssistantRequest(telegram);
   const key = telegram ? "telegram.generalChat" : "workspace.generalChat";
   const [turns, setTurns] = useState<Turn[]>(() => {
@@ -47,7 +49,7 @@ export function WorkspaceChat({telegram, busy, setBusy}: {
   }
   return <>
     <div className="hui-links">
-      {!telegram && <a href="/chat?mode=develop">Разработка · GitHub</a>}
+      {owner && !telegram && <a href="/chat?mode=develop">Разработка · GitHub</a>}
       {Object.entries(sections).map(([id, [label, href]]) =>
         !telegram || id === "top" || id === "assistant" ?
           <a key={id} href={telegram ? (id === "top" ? "/telegram" : "/telegram?view=assistant") : href}>{label}</a> : null)}

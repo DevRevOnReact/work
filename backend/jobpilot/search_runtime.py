@@ -2,16 +2,18 @@
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import timedelta
 
 from sqlalchemy import select, true, update
 
-from .config import settings
+from .config import settings, workspace
 from .db import SessionLocal
 from .models import SavedSearch, now
 from .progress import advance
 from .schedule import due_searches
 from .search_runner import run_saved_search
+from .workspaces import members
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +25,14 @@ class SearchRuntime:
         self.telegram_task: asyncio.Task | None = None
 
     def start(self) -> None:
+        self.recover()
+        for key in members():
+            with workspace(key):
+                self.recover()
+        self.task = asyncio.create_task(self.schedule())
+        self.telegram_task = asyncio.create_task(self.poll_telegram())
+
+    def recover(self) -> None:
         # A stopped process has no remaining local tasks. Preserve old results.
         owns_queue = not settings().hosted_mode or settings().automatic_search_schedule
         with SessionLocal() as db:
@@ -51,8 +61,6 @@ class SearchRuntime:
                 if search_id in reevaluations:
                     continue
                 self.enqueue(search_id)
-        self.task = asyncio.create_task(self.schedule())
-        self.telegram_task = asyncio.create_task(self.poll_telegram())
 
     def enqueue(self, search_id: str) -> bool:
         with SessionLocal() as db:
@@ -65,7 +73,7 @@ class SearchRuntime:
         if not claimed:
             return False
         try:
-            self.executor.submit(run_saved_search, search_id)
+            self.executor.submit(copy_context().run, run_saved_search, search_id)
         except RuntimeError:
             with SessionLocal() as db:
                 db.execute(update(SavedSearch).where(SavedSearch.id == search_id).values(
@@ -78,9 +86,11 @@ class SearchRuntime:
     async def schedule(self) -> None:
         while True:
             try:
-                await asyncio.to_thread(self.schedule_due)
                 from .linkedin_jobs import process_candidates
-                await asyncio.to_thread(process_candidates)
+                for key in ["", *await asyncio.to_thread(members)]:
+                    with workspace(key):
+                        await asyncio.to_thread(self.schedule_due)
+                        await asyncio.to_thread(process_candidates)
                 from .notifications import deliver_pending
                 await asyncio.to_thread(self.release_notifications)
                 await asyncio.to_thread(deliver_pending)
@@ -107,7 +117,7 @@ class SearchRuntime:
                 .returning(SavedSearch.id))) if ids else []
             db.commit()
         for search_id in claimed:
-            self.executor.submit(run_saved_search, search_id)
+            self.executor.submit(copy_context().run, run_saved_search, search_id)
 
     async def poll_telegram(self) -> None:
         from .telegram import deliver_outbox, poll_commands

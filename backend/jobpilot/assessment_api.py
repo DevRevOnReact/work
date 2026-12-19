@@ -1,4 +1,5 @@
 """Authenticated evidence browser, re-evaluation and minimal outcome tracking."""
+from contextvars import copy_context
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
@@ -9,7 +10,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from .db import session
 from .domain import JobInput
 from .http import authenticate, serialize
-from .models import Application, Audit, Candidate, Job, RecruitmentOutcome, SavedSearch, SearchAssessment, VacancyRecord, now
+from .models import (
+    Application,
+    Audit,
+    Candidate,
+    Job,
+    RecruitmentOutcome,
+    SavedSearch,
+    SearchAssessment,
+    VacancyRecord,
+    now,
+)
 from .search_policy import SearchPolicy, policy_for
 
 router = APIRouter(dependencies=[Depends(authenticate)])
@@ -75,6 +86,7 @@ def reevaluate(search_id: str, request: Request, response: Response, background_
     count = db.scalar(select(func.count()).select_from(SearchAssessment).where(SearchAssessment.search_id == search_id)) or 0
     if count > 500:
         from sqlalchemy import update
+
         from .progress import advance
         claimed = db.execute(update(SavedSearch).where(SavedSearch.id == search_id,
             SavedSearch.status.notin_(["queued", "running"])).values(status="queued", started_at=now(),
@@ -86,7 +98,7 @@ def reevaluate(search_id: str, request: Request, response: Response, background_
         factory = sessionmaker(db.get_bind(), expire_on_commit=False)
         runtime = getattr(request.app.state, "search_runtime", None)
         if runtime:
-            runtime.executor.submit(reevaluate_background, search_id, factory)
+            runtime.executor.submit(copy_context().run, reevaluate_background, search_id, factory)
         else:
             background_tasks.add_task(reevaluate_background, search_id, factory)
         response.status_code = 202
@@ -99,8 +111,8 @@ def replay_stored(db: Session, search: SavedSearch) -> dict[str, Any]:
     rows = db.scalars(select(VacancyRecord).join(SearchAssessment).where(SearchAssessment.search_id == search_id))
     jobs = [JobInput.model_validate(row.data) for row in rows]
     candidate = db.get(Candidate, 1)
-    from .scoring_pipeline import score_batches
     from .progress import advance
+    from .scoring_pipeline import score_batches
     def progress(done: int, total: int) -> None:
         search.progress = {**advance(search.progress, "scoring", f"Переоценено {done} из {total}", done=done, total=total), "operation": "reevaluate"}
     batch = score_batches(db, search, jobs, at=now(), notifications_allowed=False, progress=progress,

@@ -5,6 +5,8 @@ from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from .accounts import WebSession, require_owner, router as accounts_router
+from .workspaces import upgrade_members
 from .company_api import router as company_router
 from .config import settings
 from .db import SessionLocal, session
@@ -48,6 +50,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ensure_discovery_sources(db)
         seed_companies(db)
         db.commit()
+    upgrade_members()
     from .search_runtime import SearchRuntime
     runtime = SearchRuntime() if settings().embedded_searches else None
     app.state.search_runtime = runtime
@@ -71,6 +74,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="JobPilot", version="0.1.0", lifespan=lifespan)
+app.add_middleware(WebSession)
+app.include_router(accounts_router)
 
 
 @app.get("/health/live")
@@ -92,11 +97,11 @@ def ready(db: Session = Depends(session)) -> dict[str, str]:
 
 app.include_router(profile_router)
 app.include_router(reply_web)
-app.include_router(developer_router)
-app.include_router(agent_router)
-app.include_router(mobile_admin)
-app.include_router(mobile)
-app.include_router(reply_mini)
+app.include_router(developer_router, dependencies=[Depends(require_owner)])
+app.include_router(agent_router, dependencies=[Depends(require_owner)])
+app.include_router(mobile_admin, dependencies=[Depends(require_owner)])
+app.include_router(mobile, dependencies=[Depends(require_owner)])
+app.include_router(reply_mini, dependencies=[Depends(require_owner)])
 app.include_router(resume_router)
 app.include_router(source_router)
 app.include_router(job_router)
@@ -111,7 +116,7 @@ app.include_router(company_router)
 app.include_router(notification_router)
 app.include_router(top_router)
 from .telegram_mini import router as telegram_mini_router
-app.include_router(telegram_mini_router)
+app.include_router(telegram_mini_router, dependencies=[Depends(require_owner)])
 app.include_router(automation_router)
 
 

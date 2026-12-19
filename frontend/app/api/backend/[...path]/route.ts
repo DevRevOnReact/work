@@ -1,3 +1,4 @@
+import { webHeaders } from "@/lib/web-session";
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "@/lib/request-security";
 async function proxy(
@@ -12,8 +13,9 @@ async function proxy(
   const { path } = await context.params;
   if (path.some((p) => !/^[a-zA-Z0-9_.-]+$/.test(p) || p === "." || p === ".."))
     return NextResponse.json({ detail: "Invalid path" }, { status: 400 });
-  const headers = new Headers();
-  if (process.env.API_TOKEN) headers.set("Authorization", `Bearer ${process.env.API_TOKEN}`);
+  if (path[0] === "auth") return new NextResponse(null, {status: 404});
+  const headers = webHeaders(req);
+  if (!headers) return new NextResponse(null, {status: 401});
   if (req.headers.get("content-type"))
     headers.set("content-type", req.headers.get("content-type")!);
   try {

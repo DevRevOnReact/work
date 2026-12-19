@@ -1,3 +1,7 @@
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -37,7 +41,9 @@ class Settings(BaseSettings):
     cv_scenario_model: str = Field(default="", max_length=120, pattern=r"^[\w./:-]*$")
     cv_local_embeddings: bool = False
     cv_model_name: str = Field(default="", max_length=120, pattern=r"^[\w./:-]*$")
-    assistant_model_name: str = Field(default="gemma3:4b", min_length=1, max_length=120, pattern=r"^[\w./:-]+$")
+    assistant_model_name: str = Field(
+        default="gemma3:4b", min_length=1, max_length=120, pattern=r"^[\w./:-]+$"
+    )
     assistant_media_url: str = ""
     llm_question_limit: int = Field(default=6, ge=0, le=50)
     browser_timeout_ms: int = 30000
@@ -49,5 +55,44 @@ class Settings(BaseSettings):
 
 
 @lru_cache
-def settings() -> Settings:
+def base_settings() -> Settings:
     return Settings()
+
+
+workspace_id: ContextVar[str] = ContextVar("workspace_id", default="")
+_scoped: ContextVar[Settings | None] = ContextVar("workspace_config", default=None)
+
+
+def settings() -> Settings:
+    return _scoped.get() or base_settings()
+
+
+def schema_name(key: str) -> str:
+    if not re.fullmatch("[a-f0-9]{32}", key):
+        raise ValueError("Invalid workspace identifier")
+    return "jp_" + key
+
+
+@contextmanager
+def workspace(key: str) -> Iterator[None]:
+    base = base_settings()
+    cfg = (
+        base.model_copy(
+            update={
+                "data_dir": base.data_dir / "accounts" / schema_name(key),
+                "telegram_bot_token": SecretStr(""),
+                "telegram_chat_id": "",
+                "resend_api_key": SecretStr(""),
+                "notification_email": "",
+            }
+        )
+        if key
+        else None
+    )
+    token = workspace_id.set(key)
+    config_token = _scoped.set(cfg)
+    try:
+        yield
+    finally:
+        _scoped.reset(config_token)
+        workspace_id.reset(token)

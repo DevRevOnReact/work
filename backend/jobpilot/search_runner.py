@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 from sqlalchemy import select, update
 
+from .config import workspace_id
 from .db import SessionLocal
 from .models import SavedSearch, Source, now
 from .models import Audit, Candidate
@@ -174,7 +175,7 @@ def run_saved_search(search_id: str, session_factory: Any = SessionLocal,
                         import hashlib, json
                         signature = hashlib.sha256(json.dumps([plan, policy.model_dump(), profile.model_dump(),
                             filters.title, filters.work_mode, filters.posted_days or window_days], sort_keys=True).encode()).hexdigest()[:16]
-                        key = source.provider, source.board + (":" + signature if source.provider in {"himalayas", "linkedin"} else ""), source.company
+                        key = workspace_id.get() + ":" + source.provider, source.board + (":" + signature if source.provider in {"himalayas", "linkedin"} else ""), source.company
                         cached = _cache.get(key) if use_cache else None
                         instance = None
                         try:
