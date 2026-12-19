@@ -42,7 +42,7 @@ def main():
         if path == "searches":
             value = [search]
         elif path == "resumes":
-            value = [{"id": "resume", "filename": "Frontend.pdf", "variant": "frontend"}]
+            value = [{"id": "resume", "filename": "Frontend.pdf", "variant": "frontend", "active": True}]
         elif path == "vacancies/imported":
             value = []
         elif path == "vacancies/import":
@@ -102,7 +102,13 @@ def main():
             dialog.get_by_label("Ссылка на вакансию").fill(job["canonical_url"])
             dialog.get_by_role("button", name="Добавить", exact=True).click()
             expect(dialog.get_by_role("link", name=job["title"])).to_have_attribute("href", job["canonical_url"])
-            dialog.get_by_label("Исходное резюме").select_option("resume")
+            expect(dialog.get_by_label("Исходное резюме")).to_have_value("resume")
+            expect(dialog.get_by_role("link", name="Перейти к отклику")).to_have_attribute("href", job["canonical_url"])
+            page.once("dialog", lambda prompt: prompt.accept())
+            with page.expect_request("**/vacancies/import") as refreshed:
+                dialog.get_by_role("button", name="Обновить по ссылке").click()
+            assert refreshed.value.post_data_json["refresh"] is True
+            expect(dialog.get_by_role("button", name="Обновить по ссылке")).to_be_enabled()
             dialog.get_by_role("button", name="Создать CV под вакансию").click()
             expect(dialog.get_by_role("button", name="Скачать CV (PDF)")).to_be_visible()
             assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth"), name + " dialog overflow"

@@ -16,8 +16,10 @@ export function VacancyImport({resumes, onUpload}: Pick<WorkspaceState, "resumes
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [manual, setManual] = useState<Posting | null>(null);
+  const [revision, setRevision] = useState(0);
   const [job, setJob] = useState<Imported | null>(null);
-  const [resume, setResume] = useState("");
+  const [resume, setResume] = useState<string | null>(null);
+  const selectedResume = resume ?? resumes.data?.find(r => r.active)?.id ?? "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [offset, setOffset] = useState(0);
@@ -27,25 +29,26 @@ export function VacancyImport({resumes, onUpload}: Pick<WorkspaceState, "resumes
     queryFn: () => api(`vacancies/imported?offset=${offset}`), retry: false, staleTime: 60000,
   });
   const showCard = job && !manual;
-  async function save(link: string, posting: Posting | null = null) {
+  async function save(link: string, posting: Posting | null = null, refresh = false) {
     if (busy) return;
     setError(""); setBusy(true);
     const normalized = /^https?:\/\//i.test(link.trim()) ? link.trim() : "https://" + link.trim();
     setUrl(normalized);
     try {
-      const saved = await api<Imported>("vacancies/import", "POST", {url: normalized, posting});
+      const saved = await api<Imported>("vacancies/import", "POST", {url: normalized, posting, refresh});
+      setRevision(v => v + 1);
       setUrl(saved.canonical_url); setJob(saved); setManual(null); setOffset(0);
       void query.invalidateQueries({queryKey: ["imported-vacancies"]});
       dialog.current?.scrollTo(0, 0);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 424) setManual(blank);
+      if (!refresh && e instanceof ApiError && e.status === 424) setManual(prev => prev ?? blank);
       setError(e instanceof Error ? e.message : "Не удалось сохранить вакансию.");
     } finally {setBusy(false);}
   }
   function back() {
     setError("");
     if (manual) {setManual(null); return;}
-    setJob(null); setUrl(""); setResume("");
+    setJob(null); setUrl(""); setResume(null);
   }
   return <>
     <button className="button link-trigger" onClick={() => {dialog.current?.showModal(); setOpen(true);}}>
@@ -59,33 +62,43 @@ export function VacancyImport({resumes, onUpload}: Pick<WorkspaceState, "resumes
       </div>
       <div className="link-content">
         {showCard && job ? <>
+          {error && <p className="notice error" role="alert">{error}</p>}
           <div className="link-job">
             <h3><a href={job.canonical_url} target="_blank" rel="noreferrer">{job.title} <ArrowUpRight size={15}/></a></h3>
             <small>{[job.company, job.location].filter(Boolean).join(" · ")}</small>
             <details><summary>Описание вакансии</summary><p className="description">{job.description}</p></details>
-            <button className="text-button" onClick={() => setManual({title: job.title, company: job.company,
+            <div className="button-row">
+              <a className="button" href={job.canonical_url} target="_blank" rel="noreferrer">Перейти к отклику <ArrowUpRight size={14}/></a>
+              <button className="text-button" disabled={busy} onClick={() => {
+                if (window.confirm("Заново прочитать страницу и заменить сохранённые данные вакансии?")) void save(job.canonical_url, null, true);
+              }}>{busy ? "Читаем вакансию…" : "Обновить по ссылке"}</button>
+              <button className="text-button" disabled={busy} onClick={() => setManual({title: job.title, company: job.company,
               description: job.description, location: job.location})}><Pencil size={14}/>Исправить данные</button>
+            </div>
           </div>
           {resumes.isPending ? <p role="status">Загружаем резюме…</p> :
             resumes.error ? <p role="alert">Не удалось загрузить резюме.</p> :
             resumes.data?.length ? <>
-              <label>Исходное резюме<select value={resume} onChange={e => setResume(e.target.value)}>
+              <label>Исходное резюме<select value={selectedResume} onChange={e => setResume(e.target.value)}>
                 <option value="">Подобрать автоматически</option>
-                {resumes.data.map(r => <option key={r.id} value={r.id}>{r.filename}</option>)}
+                {resumes.data.map(r => <option key={r.id} value={r.id}>{r.filename}{r.active ? " · основное" : ""}</option>)}
               </select></label>
+              <button className="text-button" onClick={() => {dialog.current?.close(); onUpload();}}>Загрузить новое основное резюме</button>
               <small>Выбранный файл задаёт основу CV. Подходящие примеры ищем во всех ваших резюме.</small>
-              <VacancyCV source={{vacancy_id: job.vacancy_id, vacancy_url: job.canonical_url, resume_id: resume || undefined}}/>
+              <VacancyCV key={revision} source={{vacancy_id: job.vacancy_id, vacancy_url: job.canonical_url, resume_id: selectedResume || undefined}}/>
             </> : <>
               <p>Вакансия сохранена. Для создания CV загрузите резюме.</p>
               <button className="button primary" onClick={() => {dialog.current?.close(); onUpload();}}>Загрузить резюме</button>
             </>}
-          <button className="text-button" onClick={back}>Добавить другую вакансию</button>
+          <button className="text-button" disabled={busy} onClick={back}>Добавить другую вакансию</button>
         </> : <>
           <form onSubmit={e => {e.preventDefault(); void save(url, manual);}}>
             <fieldset disabled={busy}>
               <label>Ссылка на вакансию<input required type="text" inputMode="url" autoComplete="off" maxLength={2000}
                 placeholder="https://…" value={url} readOnly={!!job} onChange={e => {setUrl(e.target.value); setError("");}}/></label>
               {error && <p className="notice error" role="alert">{error}</p>}
+              {manual && !job && <button type="button" className="text-button" disabled={!url.trim()}
+                onClick={() => void save(url)}>Повторить загрузку по ссылке</button>}
               {manual && <>
                 <label>Должность<input required minLength={2} maxLength={300} value={manual.title} onChange={e => setManual({...manual, title: e.target.value})}/></label>
                 <div className="form-grid two">

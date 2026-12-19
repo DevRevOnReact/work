@@ -393,3 +393,11 @@ def test_resume_routes_require_auth_when_explicitly_enabled(client, monkeypatch)
     assert upload(client, "Jane Doe").status_code == 401
     assert client.post("/resumes/missing/activate").status_code == 401
     assert client.get("/resumes/missing/file").status_code == 401
+
+
+def test_pdf_del_bullet_is_editable_prose():
+    data = pdf_bytes("Jane Doe\nSoftware Engineer\nExperience\nAcme | Developer\n2021 - 2024\n"
+                     "\x7f Built Python services for online orders.\n\x7f Added PostgreSQL reporting.")
+    parsed = parse_resume(data, "general.pdf")
+    assert "\x7f" not in parsed.text
+    assert "• Built Python" in parsed.text and "• Added PostgreSQL" in parsed.text

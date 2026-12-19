@@ -25,6 +25,7 @@ class ImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     url: str = Field(min_length=1, max_length=2000)
     posting: Posting | None = None
+    refresh: bool = False
 
 
 def linked_id(url: str) -> str:
@@ -55,12 +56,16 @@ def add_link(body: ImportRequest, db: Session = Depends(session)) -> dict[str, A
     posting = body.posting
     if not posting:
         existing = db.get(VacancyRecord, key)
-        if existing:
+        if existing and not body.refresh:
             return card(key, existing.data)
         db.commit()  # Release the connection while waiting for a remote page.
         try:
             posting = asyncio.run(fetch_posting(url))
-        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, LookupError, RecursionError):
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in {401, 403, 429}:
+                raise HTTPException(424, "Сайт ограничил доступ. Вставьте текст вакансии вручную.") from None
+            raise HTTPException(424, "Страница вакансии недоступна. Проверьте ссылку.") from None
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, LookupError, RecursionError, TypeError, AttributeError):
             raise HTTPException(424, "Не удалось прочитать страницу. Вставьте текст вакансии вручную.") from None
     stamp = now()
     data = JobInput(provider="manual", canonical_url=url, external_id=key, **posting.model_dump(),
@@ -69,7 +74,7 @@ def add_link(body: ImportRequest, db: Session = Depends(session)) -> dict[str, A
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     stmt = insert(VacancyRecord).values(id=key, data=data, content_hash=digest, first_seen=stamp, last_seen=stamp)
-    if body.posting:
+    if body.posting or body.refresh:
         db.execute(stmt.on_conflict_do_update(index_elements=[VacancyRecord.id],
                    set_={"data": data, "content_hash": digest, "last_seen": stamp}))
     else:

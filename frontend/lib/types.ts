@@ -49,7 +49,7 @@ export type CompanyDiscovery = {
 };
 export type SearchDetail = SavedSearch & {results: JobResult[]};
 export type SearchInput = Pick<SavedSearch, "name" | "resume_id" | "enabled" | "filters">;
-export type Resume = {id: string; filename: string; variant: string; text_length: number; parse_warnings: string[]};
+export type Resume = {active?: boolean; id: string; filename: string; variant: string; text_length: number; parse_warnings: string[]};
 export type Source = {id: string; company: string; provider: string; board: string; enabled: boolean; error: string | null};
 export type Lead = {id: string; name: string; company: string; location: string; profile_url: string; notes: string};
 export type Company = {

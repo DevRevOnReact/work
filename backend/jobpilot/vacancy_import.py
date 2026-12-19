@@ -4,6 +4,7 @@ import ipaddress
 import json
 import re
 import socket
+import zlib
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -16,6 +17,10 @@ from .sources import plain
 from .vacancy_identity import canonical_url
 
 MAX_BYTES = 2 * 1024 * 1024
+
+
+class AmbiguousPosting(ValueError):
+    pass
 
 
 class Posting(BaseModel):
@@ -76,7 +81,7 @@ async def read_page(url: str) -> tuple[str, str]:
         target = httpx.URL(public_link(url, transport=True))
         host = target.raw_host.decode("ascii")
         address = await public_address(host)
-        headers = {"Host": host, "Accept-Encoding": "identity", "User-Agent": "JobPilot/1.0 (vacancy reader)"}
+        headers = {"Host": host, "Accept-Encoding": "gzip, identity", "User-Agent": "JobPilot/1.0 (vacancy reader)"}
         async with httpx.AsyncClient(trust_env=False, timeout=6, follow_redirects=False) as client:
             async with client.stream("GET", target.copy_with(host=address), headers=headers,
                                      extensions={"sni_hostname": host}) as response:
@@ -87,13 +92,26 @@ async def read_page(url: str) -> tuple[str, str]:
                 mime = response.headers.get("content-type", "").split(";")[0].lower().strip()
                 if mime not in {"text/html", "application/xhtml+xml", "application/json", "application/ld+json"}:
                     raise ValueError("unsupported page type")
-                if response.headers.get("content-encoding", "identity").lower() != "identity":
-                    raise ValueError("compressed response")
+                encoding = response.headers.get("content-encoding", "identity").lower().strip()
+                if encoding not in {"identity", "gzip", "x-gzip"}:
+                    raise ValueError("unsupported encoding")
+                decoder = zlib.decompressobj(16 + zlib.MAX_WBITS) if encoding != "identity" else None
                 data = bytearray()
+                wire = 0
                 async for chunk in response.aiter_raw():
-                    if len(data) + len(chunk) > MAX_BYTES:
+                    wire += len(chunk)
+                    if wire > MAX_BYTES:
                         raise ValueError("page too large")
+                    if decoder:
+                        try:
+                            chunk = decoder.decompress(chunk, MAX_BYTES + 1 - len(data))
+                        except zlib.error as exc:
+                            raise ValueError("invalid gzip") from exc
                     data.extend(chunk)
+                    if len(data) > MAX_BYTES:
+                        raise ValueError("page too large")
+                if decoder and (not decoder.eof or decoder.unused_data):
+                    raise ValueError("invalid gzip")
                 return data.decode(response.encoding or "utf-8", errors="replace"), mime
     raise ValueError("redirect limit")
 
@@ -101,7 +119,17 @@ async def read_page(url: str) -> tuple[str, str]:
 def endpoint(url: str) -> str:
     parsed = urlsplit(url)
     host = parsed.hostname or ""
-    path = parsed.path
+    path = parsed.path.rstrip("/")
+    if host == "hh.ru" and re.fullmatch(r"/vacancy/\d+", path):
+        return "https://api.hh.ru/vacancies/" + path.split("/")[-1]
+    if host == "jobs.smartrecruiters.com":
+        match = re.fullmatch(r"/([a-zA-Z0-9_-]+)/(\d+)(?:-.*)?", path)
+        if match:
+            return f"https://api.smartrecruiters.com/v1/companies/{match[1]}/postings/{match[2]}"
+    if host.endswith(".myworkdayjobs.com"):
+        match = re.fullmatch(r"/(?:[a-z]{2}-[A-Z]{2}/)?([\w-]+)(/job/.+)", path)
+        if match:
+            return f"https://{host}/wday/cxs/{host.split('.')[0]}/{match[1]}{match[2]}"
     if host in {"boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io"}:
         match = re.fullmatch(r"/([A-Za-z0-9_-]+)/jobs/(\d+)", path)
         if match:
@@ -124,21 +152,30 @@ def clean(value: Any) -> str:
 
 
 def schema_posting(data: Any) -> Posting | None:
-    nodes = data if isinstance(data, list) else [data]
+    nodes = list(data) if isinstance(data, list) else [data]
     matches: list[dict[str, Any]] = []
     for node in nodes:
         if not isinstance(node, dict):
             continue
+        entity = node.get("mainEntity")
+        if isinstance(entity, dict):
+            nodes.append(entity)
         graph = node.get("@graph")
         if isinstance(graph, list):
-            matches.extend(item for item in graph if isinstance(item, dict))
+            nodes.extend(graph)
         matches.append(node)
     jobs = [item for item in matches if item.get("@type") == "JobPosting" or
             isinstance(item.get("@type"), list) and "JobPosting" in item["@type"]]
-    if len(jobs) != 1:
+    if len(jobs) > 1:
+        raise AmbiguousPosting("multiple postings")
+    if not jobs:
         return None
     job = jobs[0]
     org = job.get("hiringOrganization")
+    if isinstance(org, list):
+        org = next(iter(org), None)
+    if isinstance(org, dict) and not org.get("name") and org.get("@id"):
+        org = next((o for o in matches if o.get("@id") == org["@id"] and o.get("name")), org)
     place = job.get("jobLocation")
     if isinstance(place, list):
         place = next(iter(place), {})
@@ -149,17 +186,41 @@ def schema_posting(data: Any) -> Posting | None:
                              if clean(address.get(key)))
     if job.get("jobLocationType") == "TELECOMMUTE":
         location = "Remote" + (f" · {location}" if location else "")
-    return Posting(title=clean(job.get("title")), company=clean(org.get("name") if isinstance(org, dict) else org),
-                   description=clean(job.get("description")), location=location)
+    parts: list[str] = []
+    for key in ("description", "responsibilities", "qualifications", "skills", "experienceRequirements"):
+        value = job.get(key)
+        part = clean(", ".join(v for v in value if isinstance(v, str)) if isinstance(value, list) else value)
+        if part and part.casefold() not in "\n".join(parts).casefold():
+            parts.append(part)
+    return Posting(title=clean(job.get("title") or job.get("name")), company=clean(org.get("name") if isinstance(org, dict) else org),
+                   description="\n".join(parts), location=location)
 
 
 def parse_page(text: str, mime: str, url: str) -> Posting:
     parsed = urlsplit(url)
     if mime.endswith("json"):
         obj = json.loads(text)
+        if isinstance(obj, dict) and parsed.hostname == "api.hh.ru":
+            if obj.get("archived") or str(obj.get("id")) != parsed.path.split("/")[-1]:
+                raise ValueError("unavailable posting")
+            return Posting(title=clean(obj.get("name")), company=clean((obj.get("employer") or {}).get("name")),
+                           location=clean((obj.get("area") or {}).get("name")), description=clean(obj.get("description")))
+        if isinstance(obj, dict) and parsed.hostname == "api.smartrecruiters.com":
+            sections = (obj.get("jobAd") or {}).get("sections") or {}
+            parts = [clean((sections.get(key) or {}).get("text")) for key in
+                     ("jobDescription", "qualifications", "additionalInformation", "companyDescription")]
+            return Posting(title=clean(obj.get("name")), company=clean((obj.get("company") or {}).get("name")),
+                           location=clean((obj.get("location") or {}).get("fullLocation")), description="\n".join(parts))
+        if isinstance(obj, dict) and (parsed.hostname or "").endswith(".myworkdayjobs.com") and "jobPostingInfo" in obj:
+            info = obj["jobPostingInfo"]
+            return Posting(title=clean(info.get("title")), company=clean(info.get("company")) or (parsed.hostname or "").split(".")[0],
+                           location=clean(info.get("location")), description=clean(info.get("jobDescription")))
         if isinstance(obj, dict) and parsed.hostname in {"boards-api.greenhouse.io", "boards-api.eu.greenhouse.io"}:
+            board, job_id = parsed.path.split("/")[3::2]
+            if str(obj.get("id", job_id)) != job_id:
+                raise ValueError("different job")
             location = obj.get("location") or {}
-            return Posting(title=clean(obj.get("title")), company=clean(obj.get("company_name")) or parsed.path.split("/")[3],
+            return Posting(title=clean(obj.get("title")), company=clean(obj.get("company_name")) or board,
                            location=clean(location.get("name")) if isinstance(location, dict) else "",
                            description=clean(obj.get("content")))
         if isinstance(obj, dict) and parsed.hostname in {"api.lever.co", "api.eu.lever.co"}:
@@ -182,37 +243,83 @@ def parse_page(text: str, mime: str, url: str) -> Posting:
     for script in soup.select('script[type="application/ld+json"]'):
         try:
             posting = schema_posting(json.loads(script.get_text()))
+        except AmbiguousPosting:
+            raise
         except (ValueError, RecursionError):
             continue
         if posting:
             found.append(posting)
-    if len(found) > 1:
-        raise ValueError("multiple postings")
+    if len(found) > 1 and any(item != found[0] for item in found):
+        raise AmbiguousPosting("multiple postings")
     if found:
         return found[0]
 
     def extract(selector: str) -> str:
-        tag = soup.select_one(selector)
-        return tag.get_text(" ", strip=True) if tag else ""
+        for key in selector.split(", "):
+            tag = soup.select_one(key)
+            if tag:
+                value = tag.get_text(" ", strip=True) or str(tag.get("content", "")).strip()
+                if value:
+                    return value
+        return ""
 
-    description = soup.select_one('[data-qa="vacancy-description"], [itemprop="description"], .show-more-less-html__markup, '
+    if parsed.hostname in {"boards.greenhouse.io", "job-boards.greenhouse.io",
+                            "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io"}:
+        match = re.fullmatch(r"/([A-Za-z0-9_-]+)/jobs/([0-9]+)/?", parsed.path)
+        body = soup.select_one(".job__description, #app_body #content, #content")
+        if match and body and not soup.select_one(".closed-job, .job-posts"):
+            company = extract('.company-name, [itemprop="hiringOrganization"], meta[property="og:site_name"]')
+            if not company or "greenhouse" in company.casefold():
+                title = extract("title")
+                company = title.rsplit(" at ", 1)[-1] if " at " in title else match[1]
+            return Posting(title=extract(".job__title h1, h1.app-title, h1"), company=company.removeprefix("at "),
+                           location=extract(".job__location, .location"), description=clean(str(body)))
+
+    description = soup.select_one('[data-automation-id="jobPostingDescription"], [data-testid="job-description"], '
+                                  '.job-description__content, .vacancy-description, .jobs-description__content, '
+                                  '[data-qa="vacancy-description"], [itemprop="description"], .show-more-less-html__markup, '
                                   '#jobDescriptionText, .job-description, .jobDescription, #job-description, .posting-description')
     if not description or soup.select_one(".closed-job"):
         raise ValueError("no vacancy description")
-    return Posting(title=extract('[data-qa="vacancy-title"], .top-card-layout__title, h1, [itemprop="title"]'),
+    return Posting(title=extract('[data-qa="vacancy-title"], .top-card-layout__title, [itemprop="title"], h1, meta[property="og:title"]'),
                    company=extract('[data-qa="vacancy-company-name"], .topcard__org-name-link, .company-name, '
-                                   '[itemprop="hiringOrganization"]') or parsed.hostname or "",
+                                   '[itemprop="hiringOrganization"], meta[property="og:site_name"]') or parsed.hostname or "",
                    location=extract('[data-qa="vacancy-view-location"], .topcard__flavor--bullet, .job-location'),
                    description=clean(str(description)))
 
 
 async def fetch_posting(url: str) -> Posting:
     target = endpoint(url)
-    async with asyncio.timeout(12):
-        text, mime = await read_page(target)
+    if target.startswith("https://boards-api.eu.greenhouse.io/"):
+        # Greenhouse EU links can also be served by the shared public board API.
+        # Keep the exact board and numeric posting ID through all fallbacks.
+        shared = target.replace("boards-api.eu.greenhouse.io", "boards-api.greenhouse.io", 1)
+        for source in (target, url, shared):
+            try:
+                async with asyncio.timeout(5):
+                    text, mime = await read_page(source)
+                    if source == shared:
+                        obj = json.loads(text)
+                        if not isinstance(obj, dict) or str(obj.get("id")) != target.split("/")[-1]:
+                            raise ValueError("different job")
+                        absolute = urlsplit(str(obj.get("absolute_url", "")))
+                        if absolute.path.rstrip("/") != urlsplit(url).path.rstrip("/"):
+                            raise ValueError("different board")
+                    return parse_page(text, mime, source)
+            except (httpx.HTTPError, OSError, ValueError, LookupError, RecursionError, AttributeError, TypeError):
+                if source == shared:
+                    raise
+    async with asyncio.timeout(15):
         try:
-            return parse_page(text, mime, target)
-        except ValueError:
+            async with asyncio.timeout(7):
+                text, mime = await read_page(target)
+                return parse_page(text, mime, target)
+        except AmbiguousPosting:
+            raise
+        except (httpx.HTTPError, OSError, ValueError, LookupError, RecursionError, AttributeError, TypeError, IndexError):
+            if target != url:
+                text, mime = await read_page(url)
+                return parse_page(text, mime, url)
             # Some Ashby pages serve only an application shell. Match the exact
             # job in the public board instead of assuming its first listing.
             parsed = urlsplit(url)

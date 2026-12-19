@@ -19,7 +19,7 @@ from .services import audit, rescore, scoring_context
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_TEXT_CHARS = 1_000_000
-PARSER_VERSION = 5
+PARSER_VERSION = 6
 MEDIA_TYPES = {
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -314,7 +314,8 @@ def parse_resume(content: bytes, filename: str) -> ParsedResume:
                 if total > MAX_TEXT_CHARS:
                     raise ResumeParseError("Текст резюме слишком велик")
                 parts.append(part)
-            text = "\n".join(parts)
+            # Some embedded PDF fonts export the bullet glyph as ASCII DEL.
+            text = re.sub(r"(?m)^([ \t]*)\x7f[ \t]*", r"\1• ", "\n".join(parts)).replace("\x7f", "")
         elif suffix == ".docx":
             with ZipFile(BytesIO(content)) as archive:
                 infos = archive.infolist()

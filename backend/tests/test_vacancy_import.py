@@ -156,3 +156,111 @@ def test_linked_draft_uses_own_text_for_generation_without_shadowing_search(cv_s
     original = client.post("/assistant/cv", json={**source, "base_only": True})
     assert original.json()["vacancy"]["title"] == vacancy.title
     assert len(calls) == 1
+
+
+async def test_provider_failure_uses_public_html(monkeypatch):
+    calls = []
+
+    async def read(url):
+        calls.append(url)
+        if "jobs-guest" in url:
+            raise httpx.ReadTimeout("timeout")
+        return f'<h1>Engineer</h1><div class="show-more-less-html__markup">{TEXT}</div>', "text/html"
+
+    monkeypatch.setattr(reader, "read_page", read)
+    url = reader.public_link("https://www.linkedin.com/jobs/view/engineer-123456/")
+    assert (await reader.fetch_posting(url)).description == TEXT
+    assert calls == [reader.endpoint(url), url]
+
+
+def test_api_and_nested_schema_sources():
+    for link, host, payload in [
+        ("https://hh.ru/vacancy/12345", "api.hh.ru", {"id": "12345", "name": "Engineer",
+         "employer": {"name": "Demo"}, "description": TEXT}),
+        ("https://jobs.smartrecruiters.com/Demo/12345-engineer", "api.smartrecruiters.com",
+         {"name": "Engineer", "company": {"name": "Demo"},
+          "jobAd": {"sections": {"qualifications": {"text": TEXT}}}}),
+        ("https://demo.wd1.myworkdayjobs.com/en-US/External/job/Remote/Engineer_1",
+         "demo.wd1.myworkdayjobs.com/wday/cxs/demo/External/job/Remote/Engineer_1",
+         {"jobPostingInfo": {"title": "Engineer", "company": "Demo", "jobDescription": TEXT}}),
+    ]:
+        target = reader.endpoint(link)
+        assert target.startswith("https://" + host)
+        assert reader.parse_page(json.dumps(payload), "application/json", target).description == TEXT
+    schema = {"@graph": [{"@id": "org", "name": "Demo"}, {"mainEntity": {"@type": "JobPosting",
+              "title": "Developer", "hiringOrganization": {"@id": "org"}, "description": TEXT,
+              "qualifications": ["Redis", "RabbitMQ"]}}]}
+    job = reader.parse_page(json.dumps(schema), "application/ld+json", LINK)
+    assert job.company == "Demo" and "RabbitMQ" in job.description
+
+
+async def test_gzip_reader_limits_both_sizes(monkeypatch):
+    import gzip
+
+    async def resolve(host):
+        return "1.1.1.1"
+
+    payload = gzip.compress(TEXT.encode())
+
+    def reply(req):
+        return httpx.Response(200, headers={"Content-Type": "text/html", "Content-Encoding": "gzip"},
+                              stream=httpx.ByteStream(payload))
+
+    cls = httpx.AsyncClient
+    monkeypatch.setattr(reader, "public_address", resolve)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: cls(transport=httpx.MockTransport(reply), **kw))
+    assert await reader.read_page(LINK) == (TEXT, "text/html")
+    payload = gzip.compress(b"x" * (reader.MAX_BYTES + 1))
+    with pytest.raises(ValueError, match="too large"):
+        await reader.read_page(LINK)
+
+
+def test_refresh_is_explicit_and_failure_preserves_last_version(cv_setup, monkeypatch):
+    client, *_ = cv_setup
+    old = client.post("/vacancies/import", json={"url": LINK, "posting": DATA}).json()
+    async def read(url):
+        return reader.Posting(**{**DATA, "title": "Senior Engineer"})
+
+    monkeypatch.setattr(links, "fetch_posting", read)
+    refreshed = client.post("/vacancies/import", json={"url": LINK, "refresh": True}).json()
+    assert refreshed["vacancy_id"] == old["vacancy_id"] and refreshed["title"] == "Senior Engineer"
+
+    async def fail(url):
+        raise httpx.ReadTimeout("unavailable")
+
+    monkeypatch.setattr(links, "fetch_posting", fail)
+    assert client.post("/vacancies/import", json={"url": LINK, "refresh": True}).status_code == 424
+    assert client.post("/vacancies/import", json={"url": LINK}).json() == refreshed
+
+
+@pytest.mark.parametrize("source", ["eu", "page", "shared", "wrong"])
+async def test_greenhouse_eu_jobgether_exact_link(monkeypatch, source):
+    page = "https://job-boards.eu.greenhouse.io/remotepeople/jobs/5079391101"
+    api = "https://boards-api.eu.greenhouse.io/v1/boards/remotepeople/jobs/5079391101"
+    url = reader.public_link(page + "?utm_source=Jobgether&utm_content=senior-full-stack-engineer"
+                             "&utm_campaign=Applicant+Flow&utm_medium=website")
+    assert url == page
+    calls = []
+
+    async def read(link):
+        calls.append(link)
+        if link == api and source != "eu":
+            raise httpx.ConnectError("unavailable")
+        if link == page:
+            if source != "page":
+                return "<html>Enable scripts</html>", "text/html"
+            return (f'<title>Job Application for Engineer at Remote People</title><h1>Engineer</h1>'
+                    f'<div class="job__location">Remote</div><div class="job__description body"><p>{TEXT}</p></div>',
+                    "text/html")
+        return json.dumps({"id": 5079391101, "title": "Engineer", "company_name": "Remote People",
+                           "absolute_url": page if source != "wrong" else page.replace("remotepeople", "wrong"),
+                           "location": {"name": "Remote"}, "content": f"&lt;p&gt;{TEXT}&lt;/p&gt;"}), "application/json"
+
+    monkeypatch.setattr(reader, "read_page", read)
+    if source == "wrong":
+        with pytest.raises(ValueError, match="different board"):
+            await reader.fetch_posting(url)
+        return
+    job = await reader.fetch_posting(url)
+    assert calls[0] == api
+    assert job.company == "Remote People" and job.location == "Remote" and job.description == TEXT
