@@ -164,20 +164,27 @@ async def upload_resume(
     filename = Path((file.filename or "resume.pdf").replace("\\", "/")).name
     if len(filename) > 255:
         raise HTTPException(422, "Имя файла резюме должно содержать не более 255 символов")
+    digest = hashlib.sha256(content).hexdigest()
+    # Serialize uploads and deletes per workspace, including simultaneous requests.
+    candidate = db.scalar(select(Candidate).where(Candidate.id == 1).with_for_update())
+    if candidate is None:
+        raise HTTPException(409, "Профиль кандидата отсутствует")
+    existing = db.scalar(select(Resume.filename).where(
+        Resume.sha256 == digest, Resume.storage_key != ""
+    ).order_by(Resume.created_at).limit(1))
+    if existing is not None:
+        raise HTTPException(409, f"Этот файл уже загружен как «{existing}». Новый поиск не создан.")
     try:
         parsed = parse_resume(content, filename)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    candidate = db.scalar(select(Candidate).where(Candidate.id == 1).with_for_update())
-    if candidate is None:
-        raise HTTPException(409, "Профиль кандидата отсутствует")
     key = uid() + Path(filename).suffix.lower()
     folder = settings().data_dir / "resumes"
     resume = Resume(
         variant=variant,
         filename=filename,
         storage_key=key,
-        sha256=hashlib.sha256(content).hexdigest(),
+        sha256=digest,
     )
     path = folder / key
     try:

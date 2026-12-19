@@ -447,3 +447,19 @@ def test_delete_preserves_application_history(client, db):
     db.refresh(application)
     assert application.resume_id == resume["id"] and application.state == "SUBMITTED"
     assert client.get(url + "/file").status_code == 404
+
+
+def test_duplicate_resume(client, tmp_path):
+    content = "Jane Doe\nFrontend Engineer\nReact TypeScript"
+    first = upload(client, content, "original.txt").json()
+    duplicate = upload(client, content, "renamed.txt")
+    rows = client.get("/resumes").json()
+    searches = client.get("/searches").json()
+    assert duplicate.status_code == 409
+    assert "original.txt" in duplicate.json()["detail"]
+    assert len(rows) == len(searches) == 1
+    assert rows[0]["id"] == first["id"] and rows[0]["active"]
+    assert len(list((tmp_path / "resumes").iterdir())) == 1
+    assert upload(client, content + " Python", "original.txt").is_success
+    assert client.delete("/resumes/" + first["id"]).is_success
+    assert upload(client, content, "renamed.txt").is_success

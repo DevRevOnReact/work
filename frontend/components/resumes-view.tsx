@@ -29,6 +29,10 @@ function WorkAuthorization({profile, state: s}: {profile: Record<string, unknown
 }
 
 export function ResumesView({state: s}: {state: WorkspaceState}) {
+  const copies = new Map<string, number>();
+  for (const row of s.resumes.data ?? []) {
+    if (row.sha256) copies.set(row.sha256, (copies.get(row.sha256) ?? 0) + 1);
+  }
   const [filename, setFilename] = useState("");
   const profile = useResource<Record<string, unknown>>("profile");
   const notifications = useResource<{telegram: boolean; email: boolean; recipient: string; counts: Record<string, number>; last_error: string | null}>("notifications/status");
@@ -47,6 +51,9 @@ export function ResumesView({state: s}: {state: WorkspaceState}) {
       {s.resumes.data?.map(resume => <div className="resume-row resume-file" key={resume.id}><div>
         <a href={`/api/backend/resumes/${resume.id}/file`} target="_blank" rel="noreferrer">{resume.filename} <ArrowUpRight size={14}/></a>
         {resume.active && <small>Основное резюме</small>}
+        {resume.sha256 && (copies.get(resume.sha256) ?? 0) > 1 && <small className="danger">
+          Одинаковых файлов: {copies.get(resume.sha256)} · Поисков у этой копии: {s.searches.data?.filter(item => item.resume_id === resume.id).length ?? "…"}
+        </small>}
         {resume.parse_warnings?.map((warning, i) => <small key={i}>{warning}</small>)}</div>
 
         <div className="button-row">
