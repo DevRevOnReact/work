@@ -115,13 +115,18 @@ def delete_search(search_id: str, db: Session = Depends(session)) -> dict[str, b
         raise HTTPException(404, "Поиск не найден")
     if s.status in {"queued", "running"}:
         raise HTTPException(409, "Дождитесь завершения поиска")
+    archive_search(db, s)
+    db.commit()
+    return {"deleted": True, "archived": True}
+
+
+def archive_search(db: Session, s: SavedSearch) -> None:
+    search_id = s.id
     # Preserve assessment/outcome foreign keys and delivery history after removing a search from the UI.
     s.enabled, s.status = False, "archived"
     db.execute(update(SearchNotification).where(SearchNotification.search_id == search_id,
         SearchNotification.status == "pending").values(status="superseded"))
     db.execute(delete(TopVacancy).where(TopVacancy.search_id == search_id, TopVacancy.favorite.is_(False)))
-    db.commit()
-    return {"deleted": True, "archived": True}
 
 
 @router.post("/searches/{search_id}/run")
@@ -166,7 +171,7 @@ def run_all_searches(request: Request, db: Session = Depends(session)) -> dict[s
     created = ensure_resume_searches(db, manual=True)
     candidate = db.get(Candidate, 1)
     records = candidate.facts.get("resumes", {}) if candidate else {}
-    resumes = {rid: name for rid, name in db.execute(select(Resume.id, Resume.filename))
+    resumes = {rid: name for rid, name in db.execute(select(Resume.id, Resume.filename).where(Resume.storage_key != ""))
                if not records.get(rid, {}).get("search_retired")}
     eligible = {rid for rid in resumes if records.get(rid, {}).get("text")}
     rows = list(db.execute(select(SavedSearch.id, SavedSearch.resume_id, SavedSearch.status)

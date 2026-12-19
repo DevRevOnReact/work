@@ -250,7 +250,7 @@ class ApplicationRuntime:
             # final preparation/submission always revalidate current full facts.
             revision = (
                 db.scalar(select(Candidate.version).where(Candidate.id == 1)),
-                tuple(db.execute(select(Resume.id, Resume.sha256).order_by(Resume.id))),
+                tuple(db.execute(select(Resume.id, Resume.sha256).where(Resume.storage_key != "").order_by(Resume.id))),
                 tuple(db.execute(select(SavedSearch.id, SavedSearch.resume_id, SavedSearch.enabled,
                     SavedSearch.completed_at, SavedSearch.status, SavedSearch.result_count).order_by(SavedSearch.id))),
                 tuple(db.execute(select(func.count(TopVacancy.id), func.max(TopVacancy.updated_at))).one()),

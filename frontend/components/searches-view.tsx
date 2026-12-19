@@ -33,7 +33,7 @@ export function SearchesView({state: s}: {state: WorkspaceState}) {
         <div className="button-row">
           <button className="button primary" disabled={s.pending || !s.resumes.data?.length}
             onClick={() => void runAll()}><Search size={16} strokeWidth={2.5}/>Искать по всем резюме</button>
-          <button className="button" onClick={() => {s.setSelected(null); s.setEditing(true);}}><Plus size={16}/>Новый поиск</button>
+          <button className="button" onClick={() => {s.setDraftResume(""); s.setSelected(null); s.setEditing(true);}}><Plus size={16}/>Новый поиск</button>
         </div>
       </div>
       {report && <small role="status">{report}</small>}
@@ -70,7 +70,7 @@ export function SearchesView({state: s}: {state: WorkspaceState}) {
             <button className="button" onClick={() => s.navigate("resumes")}>Загрузить резюме</button></>}
       </div>}
     </section>
-    {s.editing && <SearchEditor key={s.current?.id || "new"} selected={s.current} resumes={s.resumes.data || []} pending={s.pending}
+    {s.editing && !s.resumes.isPending && <SearchEditor initialResume={s.draftResume} key={s.current?.id || "new-" + s.draftResume} selected={s.current} resumes={s.resumes.data || []} pending={s.pending}
       onCancel={() => s.setEditing(false)} onSave={async body => {await s.action(async () => {
         const saved = await api<SavedSearch>(s.current ? `searches/${s.current.id}` : "searches", s.current ? "PUT" : "POST", body);
         s.setSelected(saved.id); s.setEditing(false);

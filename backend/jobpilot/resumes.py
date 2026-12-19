@@ -91,7 +91,7 @@ def refresh_resume_records(db: Session) -> int:
     records = dict(candidate.facts.get("resumes", {}))
     changed = 0
     active = {}
-    for resume in db.scalars(select(Resume)):
+    for resume in db.scalars(select(Resume).where(Resume.storage_key != "")):
         record = records.get(resume.id, {})
         if record.get("parser_version") == PARSER_VERSION and record.get("sha256") == resume.sha256:
             continue

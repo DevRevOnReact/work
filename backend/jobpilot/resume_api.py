@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.responses import Response
 from urllib.parse import quote
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -17,7 +17,10 @@ from .domain import Profile
 from .db import session
 from .http import authenticate, serialize
 from .models import (
+    Application,
     Candidate,
+    ResumeFile,
+    SavedSearch,
     Resume,
     uid,
 )
@@ -28,6 +31,7 @@ from .resumes import (
     parse_resume,
     verified_resume,
 )
+from .search_setup import search_defaults
 from .resume_storage import read_file, store_file
 from .services import (
     audit,
@@ -47,7 +51,7 @@ class EvidenceInput(BaseModel):
 def read_experience(resume_id: UUID, db: Session = Depends(session)) -> dict:
     resume = db.get(Resume, str(resume_id))
     candidate = db.get(Candidate, 1)
-    if not resume or not candidate:
+    if not resume or not resume.storage_key or not candidate:
         raise HTTPException(404, "Резюме не найдено")
     records = candidate.facts.get("resumes", {})
     try:
@@ -95,7 +99,7 @@ def confirm_project_employer(resume_id: UUID, body: ProjectEmployerInput, db: Se
     from .cv_pdf import HEADINGS, employer_name, experience_groups, integrate_projects, section_blocks
     resume = db.get(Resume, str(resume_id))
     candidate = db.scalar(select(Candidate).where(Candidate.id == 1).with_for_update())
-    if not resume or not candidate:
+    if not resume or not resume.storage_key or not candidate:
         raise HTTPException(404, "Резюме не найдено")
     if body.resume_sha256 != resume.sha256:
         raise HTTPException(409, "Исходное резюме изменилось. Подтвердите проект заново.")
@@ -141,11 +145,12 @@ def resumes(db: Session = Depends(session)) -> list[dict[str, Any]]:
     records = facts.get("resumes", {})
     return [
         {
+            "search_defaults": search_defaults(r, records.get(r.id, {})),
             **serialize(r), "active": facts.get("active_resume_id") == r.id,
             "parse_warnings": records.get(r.id, {}).get("warnings", []),
             "text_length": len(records.get(r.id, {}).get("text", "")),
         }
-        for r in db.scalars(select(Resume).order_by(Resume.created_at.desc()))
+        for r in db.scalars(select(Resume).where(Resume.storage_key != "").order_by(Resume.created_at.desc()))
     ]
 
 
@@ -200,7 +205,7 @@ async def upload_resume(
 def activate_uploaded_resume(resume_id: str, db: Session = Depends(session)) -> dict[str, Any]:
     candidate = db.scalar(select(Candidate).where(Candidate.id == 1).with_for_update())
     resume = db.get(Resume, resume_id)
-    if resume is None:
+    if resume is None or not resume.storage_key:
         raise HTTPException(404, "Резюме не найдено")
     if candidate is None:
         raise HTTPException(409, "Профиль кандидата отсутствует")
@@ -221,7 +226,7 @@ def activate_uploaded_resume(resume_id: str, db: Session = Depends(session)) -> 
 @router.get("/resumes/{resume_id}/file")
 def resume_file(resume_id: str, db: Session = Depends(session)) -> Response:
     r = db.get(Resume, resume_id)
-    if not r:
+    if not r or not r.storage_key:
         raise HTTPException(404, "Резюме не найдено")
     if settings().store_resume_files_in_db:
         try:
@@ -239,3 +244,63 @@ def resume_file(resume_id: str, db: Session = Depends(session)) -> Response:
     )
 
 
+
+
+@router.delete("/resumes/{resume_id}")
+def delete_resume(resume_id: str, db: Session = Depends(session)) -> dict[str, Any]:
+    from .automation import ACTIVE_STATES, WAIT_STATES
+    from .resumes import rescore_pending
+    from .search_api import archive_search
+
+    candidate = db.scalar(select(Candidate).where(Candidate.id == 1).with_for_update())
+    resume = db.scalar(select(Resume).where(Resume.id == resume_id).with_for_update())
+    if not candidate or not resume or not resume.storage_key:
+        raise HTTPException(404, "Резюме не найдено")
+    searches = list(db.scalars(select(SavedSearch).where(SavedSearch.resume_id == resume_id).with_for_update()))
+    if any(s.status in {"queued", "running"} for s in searches):
+        raise HTTPException(409, "Дождитесь завершения поиска по этому резюме")
+    blocked = ACTIVE_STATES | WAIT_STATES | {"READY", "APPLYING", "SUBMITTING", "SUBMISSION_UNCERTAIN"}
+    if db.scalar(select(Application.id).where(Application.resume_id == resume_id,
+                                              Application.state.in_(blocked)).limit(1)):
+        raise HTTPException(409, "Резюме используется в отклике. Завершите или отмените отклик.")
+    for search in searches:
+        archive_search(db, search)
+
+    records = dict(candidate.facts.get("resumes", {}))
+    records.pop(resume_id, None)
+    facts = {**candidate.facts, "resumes": records}
+    active = facts.get("active_resume_id") == resume_id
+    if active:
+        defaults = Profile().model_dump()
+        for field in ("active_resume_id", "resume_filename", "resume_text", "resume_parse_warnings",
+                      "skills", "domains", "employment", "projects", "education", "languages",
+                      "years_experience", "evidence", "resume_links", "project_employers"):
+            facts[field] = defaults[field]
+        for other in db.scalars(select(Resume).where(Resume.id != resume_id, Resume.storage_key != "")
+                                .order_by(Resume.created_at.desc(), Resume.id)):
+            record = records.get(other.id, {})
+            if not record.get("text") or record.get("search_retired"):
+                continue
+            try:
+                parsed = verified_resume(db, other, records)
+            except (OSError, ValueError):
+                continue
+            for field in ("skills", "domains", "employment", "projects", "education", "languages",
+                          "years_experience", "resume_links"):
+                facts[field] = parsed.facts.get(field, defaults[field])
+            facts.update(active_resume_id=other.id, resume_filename=other.filename, resume_text=parsed.text,
+                         resume_parse_warnings=parsed.warnings, project_employers=record.get("project_employers", {}))
+            break
+    candidate.facts = facts
+    candidate.version += 1
+    path = settings().data_dir / "resumes" / resume.storage_key
+    db.execute(delete(ResumeFile).where(ResumeFile.resume_id == resume_id))
+    # Historical searches and submitted applications retain their foreign keys.
+    resume.storage_key = ""
+    if active:
+        rescore_pending(db)
+    audit(db, "cv_deleted", {"resume_id": resume_id, "searches": len(searches)})
+    db.commit()
+    if path.parent == settings().data_dir / "resumes":
+        path.unlink(missing_ok=True)
+    return {"deleted": True, "active_resume_id": facts.get("active_resume_id")}

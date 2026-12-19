@@ -15,6 +15,7 @@ export function useWorkspace(initialPage: PageName = "search") {
   const query = useQueryClient();
   const [page, setPage] = useState<PageName>(initialPage);
   const [selected, setSelected] = useState<string | null>(null);
+  const [draftResume, setDraftResume] = useState("");
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -51,7 +52,7 @@ export function useWorkspace(initialPage: PageName = "search") {
     if (initialPage === "top") {router.push(next === "search" ? "/" : `/?view=${next}`); return;}
     setPage(next); setMessage(""); setError("");
   }
-  return {page, navigate, selected, setSelected, editing, setEditing, message, error, pending,
+  return {page, navigate, draftResume, setDraftResume, selected, setSelected, editing, setEditing, message, error, pending,
     searches, resumes, combined, current, detail, action};
 }
 export type WorkspaceState = ReturnType<typeof useWorkspace>;

@@ -155,7 +155,7 @@ def top_rows(db: Session, provider: str = "", *, favorites: bool = False, summar
     from .score_rules import CONTEXT_DEFAULTS, shared_context_hash
     preferences = dict(db.execute(select(*(Candidate.facts[k].label(k) for k in CONTEXT_DEFAULTS)).where(Candidate.id == 1)).mappings().first() or {})
     current_hash = shared_context_hash(preferences)
-    resume_hashes = dict(db.execute(select(Resume.id, Resume.sha256)).all())
+    resume_hashes = dict(db.execute(select(Resume.id, Resume.sha256).where(Resume.storage_key != "")).all())
     from .assessment_store import record_id
     source_keys = [row.data.get("vacancy_id") or record_id(row.data) for row in rows]
     revisions = {entry.id: entry for entry in db.execute(select(VacancyRecord.id, VacancyRecord.content_hash,

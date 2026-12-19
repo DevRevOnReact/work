@@ -50,7 +50,7 @@ def overview(db: Database, compact: bool = False, active: UUID | None = None, cu
     else:
         items = [draft_data(row) for row in db.scalars(select(ReplyDraft).where(ReplyDraft.created_at >= now() - RETENTION)
             .order_by(ReplyDraft.created_at.desc()).limit(30))]
-    resumes = db.execute(select(Resume.id, Resume.filename, Resume.variant).order_by(Resume.created_at.desc()))
+    resumes = db.execute(select(Resume.id, Resume.filename, Resume.variant).where(Resume.storage_key != "").order_by(Resume.created_at.desc()))
     return {"resumes": [dict(row._mapping) for row in resumes], "drafts": items, "media_enabled": bool(settings().assistant_media_url),
         "notify_enabled": bool(settings().telegram_chat_id.isdecimal() and settings().telegram_bot_token.get_secret_value())}
 

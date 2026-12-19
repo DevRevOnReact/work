@@ -40,7 +40,7 @@ def ensure_resume_searches(db: Session, *, manual: bool = False) -> int:
     existing = set(db.scalars(query))
     records = dict(candidate.facts.get("resumes", {}))
     created = 0
-    for resume in db.scalars(select(Resume).order_by(Resume.created_at)):
+    for resume in db.scalars(select(Resume).where(Resume.storage_key != "").order_by(Resume.created_at)):
         record = records.get(resume.id, {})
         if record.get("search_retired"):
             continue  # Retained historical artifacts must not recreate an automatic search.
@@ -71,7 +71,7 @@ def ensure_resume_searches(db: Session, *, manual: bool = False) -> int:
     from .search_policy import policy_for
     policy = policy_for(candidate.facts)
     if not any(s.filters.get("direction") == "backend" for s in db.scalars(select(SavedSearch))):
-        preferred = next((r for r in db.scalars(select(Resume)) if r.variant in {"full-stack", "react-python-ai"}
+        preferred = next((r for r in db.scalars(select(Resume).where(Resume.storage_key != "")) if r.variant in {"full-stack", "react-python-ai"}
                           and not records.get(r.id, {}).get("search_retired")), None)
         if preferred:
             db.add(SavedSearch(name="Python backend · смежное направление", resume_id=preferred.id,
@@ -79,3 +79,32 @@ def ensure_resume_searches(db: Session, *, manual: bool = False) -> int:
                 enabled=policy.adjacent_backend_enabled))
             created += 1
     return created
+
+
+def search_defaults(resume: Resume, record: dict[str, Any]) -> dict[str, Any] | None:
+    """Draft filters only. Unedited automatic searches retain broad discovery."""
+    from .domain import Profile
+    from .title_match import resume_headline
+
+    if not record.get("text"):
+        return None
+    facts = record.get("facts") or {}
+    filters = resume_filters(resume, record)
+    headline = resume_headline(Profile(resume_text=record["text"])).split("|")[0].strip()
+    if len(headline) > 90 or "@" in headline or "://" in headline:
+        headline = ""
+    aliases = {
+        "frontend": "Frontend, Front-end, Front End, UI Engineer, React, Software Engineer",
+        "backend": "Backend, Back-end, Back End, Software Engineer, Software Developer",
+        "fullstack": "Fullstack, Full Stack, Full-stack, Software Engineer, Software Developer",
+        "applied_ai": "AI, ML, Machine Learning, LLM, Applied Scientist",
+    }
+    titles = [headline, *aliases.get(filters.direction, "").split(", ")] if headline else []
+    skills = ", ".join(dict.fromkeys(facts.get("skills") or []))
+    if len(skills) > 300:
+        skills = skills[:301].rsplit(", ", 1)[0][:300]
+    return {
+        "name": f"{Path(resume.filename).stem} · основной поиск"[:120],
+        "headline": headline, "location": facts.get("location"), "years": facts.get("years_experience"),
+        "filters": {**filters.model_dump(), "title": ", ".join(dict.fromkeys(titles)), "skills": skills},
+    }

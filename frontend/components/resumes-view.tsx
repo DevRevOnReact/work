@@ -1,4 +1,4 @@
-import { ArrowUpRight, FileUp } from "lucide-react";
+import { ArrowUpRight, FileUp, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useResource, type WorkspaceState } from "@/hooks/use-workspace";
@@ -46,9 +46,28 @@ export function ResumesView({state: s}: {state: WorkspaceState}) {
       </div><button className="button primary">{s.pending ? "Загружаем…" : "Загрузить резюме"}</button></fieldset></form>
       {s.resumes.data?.map(resume => <div className="resume-row resume-file" key={resume.id}><div>
         <a href={`/api/backend/resumes/${resume.id}/file`} target="_blank" rel="noreferrer">{resume.filename} <ArrowUpRight size={14}/></a>
+        {resume.active && <small>Основное резюме</small>}
         {resume.parse_warnings?.map((warning, i) => <small key={i}>{warning}</small>)}</div>
-        <button className="button" onClick={() => {const search = s.searches.data?.find(search => search.resume_id === resume.id);
-          s.setSelected(search?.id || null); s.setEditing(Boolean(search)); s.navigate("search");}}>Настроить поиск</button></div>)}
+
+        <div className="button-row">
+          <button className="button" disabled={s.pending || !s.searches.isSuccess} onClick={() => {
+            const related = s.searches.data?.filter(item => item.resume_id === resume.id);
+            const search = related?.find(item => item.name === resume.search_defaults?.name) ?? related?.[0];
+            s.setDraftResume(resume.id); s.setSelected(search?.id || null); s.setEditing(true); s.navigate("search");
+          }}>Настроить поиск</button>
+          <button type="button" className="button danger" disabled={s.pending} title="Удалить резюме"
+            aria-label={"Удалить резюме " + resume.filename} onClick={() => {
+              const fallback = resume.active && (s.resumes.data?.length ?? 0) > 1 ?
+                " Основным станет последнее доступное резюме." : "";
+              if (!window.confirm("Удалить «" + resume.filename + "»? Файл будет удалён, связанные поиски архивированы. История откликов сохранится." + fallback)) return;
+              void s.action(async () => {
+                await api("resumes/" + resume.id, "DELETE");
+                if (s.current?.resume_id === resume.id || s.draftResume === resume.id) {
+                  s.setSelected(null); s.setEditing(false); s.setDraftResume("");
+                }
+              }, "Резюме удалено");
+            }}><Trash2 size={16}/>Удалить</button>
+        </div></div>)}
     </section>
     {profile.error && <p className="notice error">{profile.error.message}</p>}
     {profile.data && <details className="panel padded settings-group"><summary>Контакты и условия работы</summary><form key={JSON.stringify(profile.data)}

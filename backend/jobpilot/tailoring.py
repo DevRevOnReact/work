@@ -37,7 +37,7 @@ def resume_contexts(db: Session, profile: Profile, *,
     contexts = []
     candidate = db.get(Candidate, 1)
     records = candidate.facts.get("resumes", {}) if candidate else {}
-    for resume in db.scalars(select(Resume).order_by(Resume.created_at.desc(), Resume.id)):
+    for resume in db.scalars(select(Resume).where(Resume.storage_key != "").order_by(Resume.created_at.desc(), Resume.id)):
         try:
             parsed = verified_resume(db, resume, records)
         except (OSError, ValueError):

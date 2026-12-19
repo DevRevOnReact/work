@@ -401,3 +401,49 @@ def test_pdf_del_bullet_is_editable_prose():
     parsed = parse_resume(data, "general.pdf")
     assert "\x7f" not in parsed.text
     assert "• Built Python" in parsed.text and "• Added PostgreSQL" in parsed.text
+
+
+def test_search_defaults_and_delete_active_resume(client, db, tmp_path, monkeypatch):
+    from jobpilot.models import ResumeFile, SavedSearch
+    from jobpilot.search_setup import ensure_resume_searches
+
+    monkeypatch.setattr(settings(), "store_resume_files_in_db", True)
+    first = upload(client, "Jane Doe\nFrontend Engineer\nReact TypeScript JavaScript", "first.txt").json()
+    last = upload(client, "Jane Doe\nBackend Engineer\nPython FastAPI PostgreSQL", "last.txt").json()
+    rows = {r["id"]: r["search_defaults"]["filters"] for r in client.get("/resumes").json()}
+    assert "Frontend" in rows[first["id"]]["title"] and "React" in rows[first["id"]]["skills"]
+    assert rows[last["id"]]["direction"] == "backend" and "Python" in rows[last["id"]]["skills"]
+    assert rows[last["id"]]["skills_mode"] == "any" and "React" not in rows[last["id"]]["skills"]
+    search = db.scalar(select(SavedSearch).where(SavedSearch.resume_id == last["id"]))
+    search.status = "running"
+    db.commit()
+    url = "/resumes/" + last["id"]
+    assert client.delete(url).status_code == 409
+    assert client.get(url + "/file").is_success
+    search.status = "idle"
+    db.commit()
+    assert client.delete(url).json()["active_resume_id"] == first["id"]
+    assert not (tmp_path / "resumes" / last["storage_key"]).exists()
+    assert db.get(ResumeFile, last["id"]) is None
+    assert search.status == "archived" and not search.enabled
+    assert client.get(url + "/file").status_code == client.delete(url).status_code == 404
+    assert client.post(url + "/activate").status_code == 404
+    assert ensure_resume_searches(db, manual=True) == 0
+    assert client.get("/resumes").json()[0]["active"]
+    assert client.delete("/resumes/" + first["id"]).is_success
+    assert client.get("/resumes").json() == client.get("/searches").json() == []
+    assert client.get("/profile").json()["resume_text"] == ""
+
+
+def test_delete_preserves_application_history(client, db):
+    resume = upload(client, "Jane Doe\nFrontend Engineer\nReact TypeScript JavaScript").json()
+    _, application = add_job(db, state="AWAITING_APPROVAL", resume_id=resume["id"])
+    url = "/resumes/" + resume["id"]
+    assert client.delete(url).status_code == 409
+    assert client.get(url + "/file").is_success
+    application.state = "SUBMITTED"
+    db.commit()
+    assert client.delete(url).is_success
+    db.refresh(application)
+    assert application.resume_id == resume["id"] and application.state == "SUBMITTED"
+    assert client.get(url + "/file").status_code == 404

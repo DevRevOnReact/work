@@ -40,7 +40,7 @@ def context(db: Session) -> tuple[dict, list[dict]]:
     skills = db.scalar(select(Candidate.facts["skills"]).where(Candidate.id == 1)) or []
     data = {
         "skills": [str(s)[:48] for s in skills[:24]] if isinstance(skills, list) else [],
-        "resumes": list(db.scalars(select(Resume.variant).order_by(Resume.created_at.desc()).limit(12))),
+        "resumes": list(db.scalars(select(Resume.variant).where(Resume.storage_key != "").order_by(Resume.created_at.desc()).limit(12))),
         "searches": [dict(r) for r in db.execute(select(SavedSearch.name, SavedSearch.status,
                      SavedSearch.enabled).order_by(SavedSearch.name).limit(12)).mappings()],
         "top_total": len(rows),
