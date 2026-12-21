@@ -191,3 +191,35 @@ def test_failed_concept_keeps_pdf_available(cv_setup, db, monkeypatch, failure):
     assert "Google" not in report["preview_text"]
     response = client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"]})
     assert response.status_code == 200 and response.content.startswith(b"%PDF-")
+
+
+def test_international_cv_header_preview_and_pdf(db, cv_setup, tmp_path, monkeypatch):
+    client, _, _, vacancy = cv_setup
+    source = """Jane Doe
+Backend Engineer
+Batumi, Georgia | Remote EMEA | Long-term B2B contracts
+jane@example.com | https://github.com/janedoe | Telegram: @janedoe
+https://t.me/janedoe
+Skills
+Python PostgreSQL Kubernetes
+Work experience
+Acme 2020-2025
+Built Python APIs using PostgreSQL.
+Education
+School 2014-2018
+Languages
+English B2 | Russian native"""
+    resume = add_resume(db, tmp_path, source, "international.txt", monkeypatch)
+    db.commit()
+    body = {"vacancy_url": vacancy.canonical_url, "resume_id": resume.id}
+    response = client.post("/assistant/cv", json=body)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    pdf = client.post("/assistant/cv/file", json={**body, "document_sha256": report["document_sha256"]})
+    assert pdf.status_code == 200
+    for text in (report["preview_text"], parse_resume(pdf.content, report["filename"]).text):
+        for value in ("EMEA", "B2B", "Telegram", "@janedoe", "t.me/", "Russian", "native"):
+            assert value not in text
+        for value in ("Batumi, Georgia", "jane@example.com", "github.com/janedoe", "English B2"):
+            assert value in text
+    assert (tmp_path / "resumes" / resume.storage_key).read_text() == source

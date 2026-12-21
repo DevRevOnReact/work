@@ -17,6 +17,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 
 from .answers import NeedsAttention
 from .domain import JobInput, Profile
+from .cv_presentation import header_line, languages
 from .cv_periods import is_period_line
 from .cv_focus import VacancyFocus, sentences
 from .cv_experience import ExperienceEdit, experience_facts, validate_edits
@@ -210,13 +211,15 @@ def cv_document(profile: Profile, job: JobInput, plan: dict[str, Any], projects:
         blocks.append(Block("name", name))
     if header and header[0].casefold() == name.casefold():
         header.pop(0)
+    sections["Languages"] = languages(sections["Languages"])
+    header = list(dict.fromkeys(clean for line in header if (clean := header_line(line))))
     for i, text in enumerate(header):
         kind = "role" if i == 0 and ROLE.search(text) else "contact" if i < 5 else "text"
         blocks.append(Block(kind, text))
     contact = [value for value in (profile.email, profile.phone, profile.location,
                profile.linkedin, profile.github, profile.portfolio) if value and value.casefold() not in profile.resume_text.casefold()]
-    if contact:
-        blocks.append(Block("contact", " | ".join(contact)))
+    if extra := header_line(" | ".join(contact)):
+        blocks.append(Block("contact", extra))
     focused, report = focused_sections(sections, job, {**plan,"cv_scores":profile.evidence.get("cv_scores")})
     promoted = profile.evidence.get("cv_projects", [])
     if promoted:

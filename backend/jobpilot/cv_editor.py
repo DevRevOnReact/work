@@ -7,6 +7,7 @@ from typing import Any
 from pypdf import PdfReader
 
 from .cv_focus import VacancyFocus, sentences
+from .cv_presentation import header_line
 from .cv_pdf import Block, experience_groups
 from .cv_role import _join, role_terms, term_present
 from .cv_practice import clean_case
@@ -15,7 +16,7 @@ from .cv_experience import copied_from_vacancy, task_focus
 from .cv_review import interview_issues, review_rewrite, technical_error, trim_model_filler, weak_sentence
 from .domain import JobInput, Profile
 
-VERSION = "cv-editor-v4-practice"
+VERSION = "cv-editor-v5-concise"
 FILLER = re.compile(r"\b(?:highly motivated|results[- ]driven|passionate|detail[- ]oriented|"
                     r"cutting[- ]edge|seamlessly|successfully|state[- ]of[- ]the[- ]art|robust and scalable|world[- ]class|best[- ]in[- ]class|industry[- ]leading|innovative solutions|proven track record)\b",re.I)
 GENERIC = re.compile(r"Delivered application features with|Maintained development and delivery workflows|Delivered product interfaces using|Implemented product functionality with|Implemented service and data workflows|Built AI product integrations|Developed interface components with|Built responsive interfaces for product workflows",re.I)
@@ -62,7 +63,7 @@ def relevance(text: str, vacancy: JobInput) -> float:
 
 
 def target_role(vacancy: JobInput, profile: Profile) -> str:
-    normalized_title=vacancy.title.translate(str.maketrans("—–‑","---"))
+    normalized_title=header_line(vacancy.title.split("|")[0]).translate(str.maketrans("—–‑","---"))
     title = re.split(r"\s*[|()]|\s+-\s+(?:Remote|Global|Flex|Full.Time|Part.Time)",normalized_title,flags=re.I)[0].strip()
     title = re.sub(r"\b(?:Remote|Worldwide|Global|Flex[ -]Time)\b","",title,flags=re.I).strip(" ,-|")
     title = re.sub(r"\bSoftware (Python|Java|TypeScript|React) Engineer\b", r"\1 Software Engineer", title)
@@ -145,13 +146,15 @@ def reviewed_bullet(text: str, vacancy: JobInput) -> str:
     parts = list(dict.fromkeys(sentences(clean(text))))
     kept: list[str] = []
     for i, part in enumerate(parts):
+        if re.match(r"^(?:(?:tech(?:nology)? )?stack|technologies(?: used)?|tools used|keywords)\s*:", part, re.I):
+            continue
         if interview_issues(part) or GENERIC.match(part):
             continue
         if i and not kept and re.match(r"^(?:It|This|They|These|That)\b", part):
             continue
         kept.append(part)
     # Keep the implementation together with its outcome even if the source is long.
-    if len(" ".join(kept).split()) > 62 and len(kept) > 2:
+    if len(" ".join(kept).split()) > 42 and len(kept) > 2:
         selected = {0, *(i for i, part in enumerate(kept) if MEASURE.search(part) or MECHANISM.search(part))}
         if len(selected) == 1:
             selected.add(max(range(1, len(kept)), key=lambda i: relevance(kept[i], vacancy)))

@@ -79,7 +79,9 @@ def skills(lines: list[str], job: JobInput) -> list[str]:
         if long in names and short not in priority:
             names.pop(short, None)
     groups: dict[str, list[str]] = {}
-    for tool in sorted(names, key=lambda t: priority.get(t, len(priority)))[:24]:
+    primary = [tool for tool in priority if tool in names]
+    secondary = [tool for tool in names if tool not in priority]
+    for tool in (primary + secondary[:max(0, 12 - len(primary))])[:16]:
         groups.setdefault(categories.get(tool, "Tools"), []).append(names[tool])
     return [f"{category} | {', '.join(labels)}" for category, labels in groups.items()]
 

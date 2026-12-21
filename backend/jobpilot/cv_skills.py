@@ -61,11 +61,11 @@ def grouped_skills(profile: Profile, vacancy: JobInput, experience: str) -> list
     if re.search(r"\b(?:ai|ml|llm)\b|machine learning", title):
         related.update(("AI & ML", "Backend", "Data & search"))
     # Keep complementary skills used in selected work first. Never import another profile.
-    extras = [s for s in SOURCE if s in known and s not in labels and
+    extras = [s for s in SOURCE if s in known and s not in labels and s not in {"Git", "npm", "Yarn", "ESLint", "Prettier"} and
               (CATEGORY.get(s) in related or (s in used and not related) or (not labels and not related))]
     extras.sort(key=lambda s: (s not in used, s not in {"Python", "React", "TypeScript", "JavaScript"},
                                source.casefold().find(s.casefold())))
-    for skill in extras[:max(5, 21-len(terms))]:
+    for skill in extras[:max(4, 12-len(labels))]:
         labels[skill] = skill
     groups: dict[str, list[str]] = {}
     for skill, label in labels.items():

@@ -278,7 +278,7 @@ def suggest_experience(profile: Profile, vacancy: JobInput, *,
               "For a case, write a miniature engineering story. Follow its angle. Name the user-visible "
               "constraint or the product first. Use the second sentence for the concrete decision or payoff. "
               "Do not claim one fact caused the other. Keep each number in its original sentence. "
-              "One or two sentences, up to 46 words. Return the original if already precise.")
+              "One or two sentences, up to 32 words. No stack lists or repeated skills. Return the original if already precise.")
     accepted: dict[str, ExperienceEdit] = {}
     pending = dict(slots)
     declared = declared_skills(vacancy)

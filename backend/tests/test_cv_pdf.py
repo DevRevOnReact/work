@@ -71,3 +71,11 @@ def test_long_cv_wraps_without_losing_experience():
     assert len(pdf.pages) > 2
     text = " ".join(page.extract_text() for page in pdf.pages)
     assert all(f"Project {i}:" in text for i in range(45))
+
+
+def test_header_filters_do_not_remove_technical_terms_or_work_contacts():
+    from jobpilot.cv_presentation import header_line, languages
+    assert header_line("React Native Engineer | Remote EMEA | B2B only") == "React Native Engineer"
+    assert header_line("native@example.org | Telegram: https://t.me/me") == "native@example.org"
+    assert languages(["Russian (native)", "English B2, Spanish A2", "English B2"]) == ["English B2 | Spanish A2"]
+    assert languages(["Русский — родной"]) == []
