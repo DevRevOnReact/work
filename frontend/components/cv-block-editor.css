@@ -121,3 +121,10 @@
   .cv-tools .cv-tabs {margin-bottom:5px}
   .cv-tools:has(.cv-place) .cv-quick {display:none}
 }
+.cv-grip {position:absolute;right:6px;top:11px;color:var(--muted);pointer-events:none}
+.hui .cv-studio .cv-paragraph[draggable=true] {padding-right:28px;cursor:grab}
+.cv-paragraph:hover .cv-grip {color:var(--accent)}
+.cv-paragraph[data-dragging] {opacity:.45;cursor:grabbing}
+.cv-paragraph[data-drop]::after {content:"";position:absolute;left:4px;right:4px;height:3px;border-radius:3px;background:var(--accent)}
+.cv-paragraph[data-drop=before]::after {top:-2px}
+.cv-paragraph[data-drop=after]::after {bottom:-2px}

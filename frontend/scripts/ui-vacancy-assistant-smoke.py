@@ -99,8 +99,18 @@ def main():
                 elif path.endswith("/cv/blocks") or (path.endswith("/cv/chat") and body.get("block_edit")):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
-                    assert body["case_snapshot"] == "b"*64 and body["document_sha256"] == "f"*64
-                    if path.endswith("/cv/blocks"):
+                    moving = (body.get("block_edit") or {}).get("action") == "move"
+                    if moving:
+                        assert body["case_snapshot"] == "c"*64 and body["document_sha256"] == "d"*64
+                    else:
+                        assert body["case_snapshot"] == "b"*64 and body["document_sha256"] == "f"*64
+                    if moving:
+                        assert body["block_edit"]["indices"] == [3, 2]
+                        value = {**preview, "document_sha256": "9"*64, "pipeline": {"id": "8"*64},
+                                 "blocks": [*blocks[:2], {**blocks[2], "text": new_case}, blocks[2]],
+                                 "chat": {"message": "Порядок пунктов изменён.", "changes": [
+                                     {"before": blocks[2]["text"], "after": new_case}]}}
+                    elif path.endswith("/cv/blocks"):
                         value = {"blocks": blocks}
                     elif body["block_edit"]["action"] == "delete":
                         assert body["block_edit"]["indices"] == [2]
@@ -292,6 +302,12 @@ def main():
                     expect(editor.locator(".cv-paragraph")).to_have_text(expected)
                     editor.get_by_role("button", name="Применить", exact=True).click()
                 expect(editor.locator(".cv-paragraph")).to_have_text(expected)
+                if action == "append":
+                    paragraphs = editor.locator(".cv-paragraph")
+                    paragraphs.last.drag_to(paragraphs.first)
+                    expect(paragraphs).to_have_text(expected[::-1])
+                    editor.get_by_role("button", name="Отменить последнюю правку").click()
+                    expect(paragraphs).to_have_text(expected)
                 editor.get_by_role("button", name="Отменить последнюю правку").click()
                 expect(editor.locator(".cv-paragraph")).to_have_text(["Built React forms."])
             assert editor.evaluate("d => d.scrollWidth <= d.clientWidth + 1")

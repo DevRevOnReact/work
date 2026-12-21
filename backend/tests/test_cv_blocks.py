@@ -301,3 +301,21 @@ def test_delete_selected_only_and_replay_pdf(editor):
         for version in (revised, report):
             pdf = client.post("/assistant/cv/file", json=snapshot(src, version))
             assert hashlib.sha256(pdf.content).hexdigest() == version["document_sha256"]
+
+
+def test_move_within_role_and_download(editor):
+    client, src, report, index = editor
+    report = edit(client, src, report, [index], "before", NEW, manual=True).json()
+    rows = report["blocks"]
+    other = next(i for i, row in enumerate(rows) if row.get("section") == "Experience" and row["group"] != rows[index]["group"])
+    for invalid in ([index], [index, index], [index, other], [rows[index]["group"], index]):
+        assert edit(client, src, report, invalid, "move").status_code == 422
+    for start, end in ((index, index + 2), (index + 2, index)):
+        result = edit(client, src, report, [start, end], "move")
+        assert result.status_code == 200, result.text
+        revised = result.json()
+        expected = [b["text"] for b in rows]
+        expected.insert(end, expected.pop(start))
+        assert revised["preview_text"] == "\n".join(expected)
+        pdf = client.post("/assistant/cv/file", json=snapshot(src, revised))
+        assert hashlib.sha256(pdf.content).hexdigest() == revised["document_sha256"]

@@ -13,7 +13,7 @@ from .domain import JobInput
 
 class BlockEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["delete", "edit", "rewrite", "before", "after", "append"]
+    action: Literal["move", "delete", "edit", "rewrite", "before", "after", "append"]
     manual: bool = False
     indices: list[StrictInt] = Field(min_length=1, max_length=8)
 
@@ -59,6 +59,17 @@ def edit_blocks(
     insert = edit.action in {"before", "after", "append"}
     if edit.manual and not insert:
         raise HTTPException(422, "Выберите место для нового пункта.")
+    if edit.action == "move":
+        if len(indices) != 2 or rows[first]["section"] not in {"Experience", "Selected Projects"}:
+            raise HTTPException(422, "Выберите два пункта одной компании или проекта.")
+        # The request preserves direction, unlike the sorted selection above.
+        source, destination = edit.indices
+        moved = blocks.copy()
+        moved.insert(destination, moved.pop(source))
+        return moved, {"message": "Порядок пунктов изменён.", "changes": [
+            {"index": i, "before": blocks[i].text, "after": moved[i].text}
+            for i in range(first, indices[-1] + 1) if moved[i] != blocks[i]
+        ]}
     if edit.action == "delete":
         if rows[first]["section"] not in {"Experience", "Selected Projects"}:
             raise HTTPException(422, "Выберите пункты опыта или проекта.")

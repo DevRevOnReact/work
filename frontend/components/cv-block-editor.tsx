@@ -1,12 +1,12 @@
 "use client";
 
 import {Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject} from "react";
-import {ArrowDown, ArrowUp, Check, ChevronRight, Download, FilePenLine, List, LoaderCircle,
+import {ArrowDown, ArrowUp, Check, ChevronRight, Download, FilePenLine, GripVertical, List, LoaderCircle,
   MousePointer2, Pencil, Plus, Sparkles, Trash2, Undo2, X} from "lucide-react";
 import type {Report} from "./vacancy-cv";
 import "./cv-block-editor.css";
 
-export type BlockEdit = {action: "delete" | "edit" | "rewrite" | "before" | "after" | "append"; indices: number[]; manual?: boolean};
+export type BlockEdit = {action: "move" | "delete" | "edit" | "rewrite" | "before" | "after" | "append"; indices: number[]; manual?: boolean};
 type Change = {before: string; after: string; index?: number; topic?: string; employer?: string};
 export type Proposal = Report & {chat: {message: string; changes: Change[]}};
 type Props = {
@@ -70,6 +70,7 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
   useLayoutEffect(() => {
     if (sheet.current) sheet.current.scrollTop = scroll.current;
   }, [scroll]);
+  const [drag, setDrag] = useState<{from: number; over?: number}>();
   const [chosen, setChosen] = useState<number[]>([]);
   const [action, setAction] = useState<BlockEdit["action"]>("rewrite");
   const [instruction, setInstruction] = useState("");
@@ -158,6 +159,10 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
       <div className="cv-sheet">
         {!blocks.length && <div className="cv-legacy">{report.preview_text}</div>}
         {blocks.map((b, i) => {
+          const movable = !locked && !insert && !instruction && b.group !== undefined &&
+            (b.section === "Experience" || b.section === "Selected Projects") &&
+            blocks.some((row, j) => j !== i && row.group === b.group);
+          const accepts = movable && drag && drag.from !== i && blocks[drag.from].group === b.group;
           const checked = chosen.includes(i);
           const diff = inline && changes.find(c => c.index === i);
           const group = b.kind === "subheading" ? blocks.flatMap((row, j) => row.group === i && row.generate ? [j] : []) : [];
@@ -169,9 +174,44 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
               {b.group !== undefined ? <>
                 {diff && diff.before && <del>{diff.before}</del>}
                 <button className="cv-paragraph" aria-pressed={!pending && checked}
+                  draggable={movable}
+                  title={movable ? "Перетащите пункт или нажмите Alt + ↑ / ↓" : undefined}
+                  data-dragging={drag?.from === i || undefined}
+                  data-drop={accepts && drag.over === i ? (drag.from < i ? "after" : "before") : undefined}
+                  onDragStart={e => {
+                    if (!movable) return e.preventDefault();
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("application/x-cv-index", String(i));
+                    setDrag({from: i});
+                  }}
+                  onDragOver={e => {
+                    if (!accepts) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (drag.over !== i) setDrag({...drag, over: i});
+                  }}
+                  onDragLeave={e => {
+                    if (drag?.over === i && !e.currentTarget.contains(e.relatedTarget as Node | null))
+                      setDrag({from: drag.from});
+                  }}
+                  onDragEnd={() => setDrag(undefined)}
+                  onDrop={e => {
+                    if (!accepts) return;
+                    e.preventDefault();
+                    setDrag(undefined);
+                    void send("Переместить пункт", {action: "move", indices: [drag.from, i]});
+                  }}
+                  onKeyDown={e => {
+                    if (!movable || !e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+                    e.preventDefault();
+                    const to = i + (e.key === "ArrowUp" ? -1 : 1);
+                    if (blocks[to]?.group === b.group)
+                      void send("Переместить пункт", {action: "move", indices: [i, to]});
+                  }}
                   disabled={locked || (chosen.length >= 8 && !checked && b.group === target?.group)}
                   onClick={() => toggle(i)}>
                   <i aria-hidden>{(!pending && checked || diff) && <Check size={12} strokeWidth={3}/>}</i>
+                  {movable && <GripVertical className="cv-grip" size={16} aria-hidden/>}
                   {b.text}
                 </button>
               </> : group.length > 1 && group.length <= 8 ?
