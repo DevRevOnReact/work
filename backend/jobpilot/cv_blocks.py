@@ -13,7 +13,7 @@ from .domain import JobInput
 
 class BlockEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["edit", "rewrite", "before", "after", "append"]
+    action: Literal["delete", "edit", "rewrite", "before", "after", "append"]
     manual: bool = False
     indices: list[StrictInt] = Field(min_length=1, max_length=8)
 
@@ -59,6 +59,13 @@ def edit_blocks(
     insert = edit.action in {"before", "after", "append"}
     if edit.manual and not insert:
         raise HTTPException(422, "Выберите место для нового пункта.")
+    if edit.action == "delete":
+        if rows[first]["section"] not in {"Experience", "Selected Projects"}:
+            raise HTTPException(422, "Выберите пункты опыта или проекта.")
+        result = [block for i, block in enumerate(blocks) if i not in indices]
+        removed = [{"before": blocks[i].text, "after": "", "topic": blocks[group].text} for i in indices]
+        message = "Пункт удалён." if len(indices) == 1 else f"Удалено пунктов: {len(indices)}."
+        return result, {"message": message, "changes": removed}
     if edit.action == "edit" or edit.manual:
         text = " ".join(instruction.split())
         if (not insert and len(indices) != 1) or not text.isprintable() or not 1 <= len(text) <= 700:

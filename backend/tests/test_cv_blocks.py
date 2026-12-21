@@ -282,3 +282,22 @@ def test_crm_case_after_reporting_before_next_bullet(monkeypatch):
     )
     assert blocks == [*rows[:4], Block("bullet", proposal), *rows[4:]]
     assert calls[0]["selected"] == [rows[3].text] and calls[0]["work"] == [rows[4].text]
+
+
+def test_delete_selected_only_and_replay_pdf(editor):
+    client, src, report, index = editor
+    rows = report["blocks"]
+    group = rows[index]["group"]
+    indices = [i for i, row in enumerate(rows) if row.get("group") == group]
+    assert len(indices) >= 2
+    other = next(i for i, row in enumerate(rows) if row.get("section") == "Experience" and i not in indices)
+    for invalid in ([group], [index, other], [index, index]):
+        assert edit(client, src, report, invalid, "delete").status_code == 422
+    for chosen in ([index], indices):
+        response = edit(client, src, report, chosen, "delete")
+        assert response.status_code == 200, response.text
+        revised = response.json()
+        assert revised["preview_text"] == "\n".join(row["text"] for i, row in enumerate(rows) if i not in chosen)
+        for version in (revised, report):
+            pdf = client.post("/assistant/cv/file", json=snapshot(src, version))
+            assert hashlib.sha256(pdf.content).hexdigest() == version["document_sha256"]

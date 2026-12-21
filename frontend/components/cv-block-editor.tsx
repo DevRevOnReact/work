@@ -2,11 +2,11 @@
 
 import {Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject} from "react";
 import {ArrowDown, ArrowUp, Check, ChevronRight, Download, FilePenLine, List, LoaderCircle,
-  MousePointer2, Pencil, Plus, Sparkles, Undo2, X} from "lucide-react";
+  MousePointer2, Pencil, Plus, Sparkles, Trash2, Undo2, X} from "lucide-react";
 import type {Report} from "./vacancy-cv";
 import "./cv-block-editor.css";
 
-export type BlockEdit = {action: "edit" | "rewrite" | "before" | "after" | "append"; indices: number[]; manual?: boolean};
+export type BlockEdit = {action: "delete" | "edit" | "rewrite" | "before" | "after" | "append"; indices: number[]; manual?: boolean};
 type Change = {before: string; after: string; index?: number; topic?: string; employer?: string};
 export type Proposal = Report & {chat: {message: string; changes: Change[]}};
 type Props = {
@@ -207,6 +207,11 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
         <div className="cv-scope">
           <div><small>{append ? "Новый пункт в конце блока" : target.section + " · Выбрано " + chosen.length}</small>
             {scope !== target.section && <strong>{scope}</strong>}</div>
+          {canInsert && !insert && <button className="cv-delete" disabled={busy}
+            onClick={() => void send(chosen.length === 1 ? "Удалить пункт" : "Удалить выбранные пункты",
+              {action: "delete", indices: chosen})}>
+            <Trash2 size={15}/>Удалить{chosen.length > 1 && " (" + chosen.length + ")"}
+          </button>}
           <button aria-label="Снять выделение" disabled={busy} onClick={() => choose([])}><X size={17}/></button>
         </div>
         {!manual && !append && <div className="cv-tabs">

@@ -62,6 +62,8 @@
 .cv-scope small {font-size:12px;color:var(--muted)}
 .cv-scope strong {font-size:15px;display:block;margin-top:4px}
 .cv-scope button {flex:none}
+.hui .cv-scope .cv-delete {margin-left:auto;color:#ff998e}
+.hui .cv-scope .cv-delete:hover {background:#ff76671a}
 .cv-tabs {background:var(--field);border-radius:12px;padding:4px;gap:4px;margin-bottom:14px}
 .hui .cv-tabs button {flex:1;white-space:nowrap;color:var(--muted);padding:8px 4px}
 .hui .cv-tabs button[aria-pressed=true] {background:#2b2e33;color:var(--text);box-shadow:0 2px 5px #0003}

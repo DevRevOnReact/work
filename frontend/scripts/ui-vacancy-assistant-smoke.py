@@ -102,6 +102,11 @@ def main():
                     assert body["case_snapshot"] == "b"*64 and body["document_sha256"] == "f"*64
                     if path.endswith("/cv/blocks"):
                         value = {"blocks": blocks}
+                    elif body["block_edit"]["action"] == "delete":
+                        assert body["block_edit"]["indices"] == [2]
+                        value = {**preview, "document_sha256": "1"*64, "pipeline": {"id": "2"*64},
+                                 "blocks": blocks[:2], "chat": {"message": "Пункт удалён.", "changes": [
+                                     {"before": blocks[2]["text"], "after": ""}]}}
                     else:
                         edit = body["block_edit"]
                         assert edit["action"] in {"before", "after", "append"}
@@ -260,6 +265,12 @@ def main():
             expect(page.get_by_text("Built React forms.", exact=True)).to_be_visible()
             editor = page.get_by_role("dialog", name="Редактор резюме")
             editor.get_by_text("Включить редактор").click()
+            editor.get_by_role("button", name="Built React forms.").click()
+            editor.get_by_role("button", name="Удалить", exact=True).click()
+            expect(editor.locator(".cv-paragraph")).to_have_count(0)
+            expect(editor.get_by_role("button", name="Добавить пункт")).to_be_visible()
+            editor.get_by_role("button", name="Отменить последнюю правку").click()
+            expect(editor.locator(".cv-paragraph")).to_have_text(["Built React forms."])
             for action in ("append", "manual", "after", "before"):
                 if action in ("append", "manual"):
                     editor.get_by_role("button", name="Добавить пункт").click()
