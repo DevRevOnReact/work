@@ -243,3 +243,21 @@ def test_candidate_sections_stop_at_preferences_and_benefits(heading):
     assert terms["Git"] == terms["OAuth"] == "preferred"
     assert "AWS" not in terms
 
+
+
+@pytest.mark.parametrize("source, years, expected", [
+    ("", 5.72, "5+ years"),
+    ("5,72 years in software engineering", 0, "5+ years"),
+    ("5+ years of software engineering", 5.72, "5+ years"),
+    ("", 8.99, "8+ years"),
+    ("", 1, "1 year in"),
+])
+def test_summary_shows_completed_years(source, years, expected):
+    from jobpilot.cv_alignment import overview
+    from jobpilot.cv_editor import summary
+
+    profile = Profile(resume_text=source, years_experience=years)
+    vacancy = job(title="Python Developer - Senior")
+    assert expected in summary(profile, vacancy, [], [])
+    assert expected in overview(profile, vacancy, [])
+    assert profile.years_experience == years

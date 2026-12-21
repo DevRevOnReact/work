@@ -78,7 +78,11 @@ def summary(profile: Profile, vacancy: JobInput, experience: list[Block], origin
     """Use the role for emphasis and the selected work for the actual description."""
     role = target_role(vacancy, profile)
     tenure = re.search(r"\b(\d+(?:[.,]\d+)?\+?)\s+years?\s+(?:in|of)\s+software", profile.resume_text[:800], re.I)
-    amount = tenure[1] if tenure else f"{profile.years_experience:g}" if profile.years_experience else ""
+    years = float(tenure[1].rstrip("+").replace(",", ".")) if tenure else float(profile.years_experience)
+    amount = ""
+    if years >= 1 and years < float("inf"):
+        plus = not years.is_integer() or (tenure and tenure[1].endswith("+"))
+        amount = f"{int(years)}{'+' if plus else ''}"
     qualification = f" with {amount} {'year' if amount == '1' else 'years'} in software engineering" if amount else ""
     opening = f"{role}{qualification}."
     items = [b.text for b in experience if b.kind == "bullet"]
