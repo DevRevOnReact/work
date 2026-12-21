@@ -29,6 +29,7 @@ def main():
             blocks = [{"kind": "heading", "text": "Experience"}, {"kind": "subheading", "text": "Fixture"},
                       {"kind": "bullet", "section": "Experience", "group": 1, "generate": True, "text": "Built React forms."}]
             new_case = "Validated fields before checkout."
+            headline = "Lead UI Engineer | Design Systems & Accessibility"
             anchor = {"id": "b"*24, "period": "2021 2024", "employer": "Fixture | Engineer",
                       "text": "Built typed React checkout forms with validation."}
             drafts.append({"id": "00000000-0000-4000-8000-000000000002", "question": "Earlier recruiter message", "instruction": "Earlier saved instruction",
@@ -116,7 +117,12 @@ def main():
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
                     assert body["case_snapshot"] == "e"*64 and body["all_resumes"]
-                    if "Недостаточно раскрыто" in body["instruction"]:
+                    if body["instruction"] == "Заголовок: " + headline:
+                        value = {**preview, "document_sha256": "d"*64, "pipeline": {"id": "a"*64, "matrix": []},
+                                 "blocks": [{"kind": "role", "text": headline}, *blocks],
+                                 "chat": {"message": "Проверьте заголовок.", "changes": [
+                                     {"before": records[0]["title"], "after": headline, "topic": "Заголовок"}]}}
+                    elif "Недостаточно раскрыто" in body["instruction"]:
                         assert len(body["instruction"]) > 1200
                         value = {**preview, "chat": {"message": "Подготовлены два примера.", "changes": [
                             {"before": "", "after": "Protected checkout against CSRF.", "topic": "Web Security", "employer": "Fixture"},
@@ -235,6 +241,16 @@ def main():
             expect(page.locator(".hui-diff").first).to_contain_text("Новый пример · Fixture")
             expect(page.locator(".hui-diff").last).to_contain_text("Testing")
             page.get_by_role("button", name="Отклонить", exact=True).click()
+            page.get_by_label("Сообщение для Huihui").fill("Заголовок: " + headline)
+            page.get_by_role("button", name="Отправить", exact=True).click()
+            expect(page.locator(".hui-diff")).to_contain_text(headline)
+            expect(page.locator(".hui-doc")).not_to_contain_text(headline)
+            page.get_by_role("button", name="Применить правки").click()
+            expect(page.locator(".hui-doc")).to_contain_text(headline)
+            page.reload()
+            expect(page.locator(".hui-doc")).to_contain_text(headline)
+            page.get_by_role("button", name="Отменить правку", exact=True).click()
+            expect(page.locator(".hui-doc")).not_to_contain_text(headline)
             page.get_by_label("Сообщение для Huihui").fill("Сократи описание")
             page.get_by_role("button", name="Отправить", exact=True).click()
             page.get_by_role("button", name="Применить правки").click()

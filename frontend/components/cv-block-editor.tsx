@@ -32,14 +32,14 @@ function insertionPoints(blocks: NonNullable<Report["blocks"]>) {
   return points;
 }
 
-function GenerationTime() {
+export function GenerationTime({label = "Генерирую"}: {label?: string}) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const start = Date.now();
     const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <>Генерирую… {seconds} с</>;
+  return <>{label}… {seconds} с</>;
 }
 
 function scrollToBlock(dialog: Props["dialog"], index: number) {
@@ -53,7 +53,7 @@ export function CVBlockEditor(props: Props) {
   return <dialog onClose={props.onClose} className="cv-studio" ref={dialog} aria-label="Редактор резюме">
     <div className="cv-bar">
       <FilePenLine size={19}/><strong>Редактор CV</strong>
-      <span>{report.vacancy.title} · {report.vacancy.company}</span>
+      <span>{report.blocks?.find(b => b.kind === "role")?.text || report.vacancy.title} · {report.vacancy.company}</span>
       <button disabled={!undo || busy || !!pending} aria-label="Отменить последнюю правку" title="Отменить последнюю правку"
         onClick={undo}><Undo2 size={18}/></button>
       <button disabled={busy || !!pending} onClick={download} className="cv-export">
@@ -86,7 +86,7 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
   }, [status]);
   const changes = pending?.chat.changes || [];
   const inline = changes.length > 0 && changes.every(c => c.index !== undefined);
-  const blocks = (inline ? pending?.blocks : report.blocks) || [];
+  const blocks = pending?.blocks || report.blocks || [];
   const target = report.blocks?.[chosen[0]];
   const points = insertionPoints(report.blocks || []);
   const append = action === "append";
@@ -195,7 +195,10 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
         {inline ? <div className="cv-change-links">{changes.map((change, i) =>
           <button key={i} onClick={() => scrollToBlock(dialog, change.index!)}>
             {change.before ? "Правка " : "Новый кейс "}{i+1}<ChevronRight size={14}/></button>)}</div> :
-          changes.map((c,i) => <div className="cv-comparison" key={i}><del>{c.before}</del>{c.after}</div>)}
+          changes.map((c,i) => <div className="cv-comparison" key={i}>
+            {c.topic && <strong>{c.topic}</strong>}
+            {c.before && <del>{c.before}</del>}{c.after || "Удалить повтор"}
+          </div>)}
         <div className="cv-confirm">
           <button className="cv-primary" disabled={busy} onClick={apply}><Check size={16}/>Применить</button>
           <button disabled={busy} onClick={reject}>Отклонить</button>

@@ -8,7 +8,7 @@ import {DevelopmentAgent} from "./development-agent";
 import {DeveloperChat} from "./developer-chat";
 import {WorkspaceChat} from "./workspace-chat";
 import "./cv-chat.css";
-import {CVBlockEditor, type BlockEdit, type Proposal} from "./cv-block-editor";
+import {CVBlockEditor, GenerationTime, type BlockEdit, type Proposal} from "./cv-block-editor";
 
 type Thread = {
   id: string; source: Source; report: Report; expires: number;
@@ -138,7 +138,7 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
     setBusy(true); setSending(!edit); setStatus("");
     try {
       const response = await request("/chat", {...source, resume_id: report.resume.id, huihui_only: true,
-        case_snapshot: report.pipeline?.id, document_sha256: report.document_sha256, instruction, block_edit: edit});
+        case_snapshot: report.snapshot || report.pipeline?.id, document_sha256: report.document_sha256, instruction, block_edit: edit});
       const next: Proposal = await response.json();
       const change = next.chat.changes.length > 0;
       const manual = edit?.action === "edit" || !!edit?.manual;
@@ -158,7 +158,7 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
     setBusy(true); setStatus("");
     try {
       const response = await request("/blocks", {...source, resume_id: report.resume.id, huihui_only: true,
-        case_snapshot: report.pipeline?.id, document_sha256: report.document_sha256});
+        case_snapshot: report.snapshot || report.pipeline?.id, document_sha256: report.document_sha256});
       const {blocks} = await response.json();
       update({...thread, report: {...report, blocks}});
     } catch (e) { setStatus(e instanceof Error ? e.message : "Не удалось открыть редактор"); }
@@ -173,8 +173,8 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
   return <>
     <div className="hui-doc">
       <button onClick={() => {setStatus(""); setEditorOpen(true); preview.current?.showModal();}}><FileText size={20}/>
-        <span>{report.vacancy.title} · {report.vacancy.company}<small>{report.blocks ? "Открыть редактор CV" : "Просмотреть текст CV"}</small></span></button>
-      <button disabled={busy} onClick={download} aria-label={telegram ? "Получить CV в боте" : "Скачать CV (PDF)"}>
+        <span>{report.blocks?.find(b => b.kind === "role")?.text || report.vacancy.title} · {report.vacancy.company}<small>{report.blocks ? "Открыть редактор CV" : "Просмотреть текст CV"}</small></span></button>
+      <button disabled={busy || !!pending} onClick={download} aria-label={telegram ? "Получить CV в боте" : "Скачать CV (PDF)"}>
         <Download size={17}/>{telegram ? "В бот" : "PDF"}</button>
     </div>
     <CVBlockEditor dialog={preview} report={report} pending={pending} busy={busy} telegram={telegram}
@@ -193,11 +193,11 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
           <div className="hui-answer" ref={i === turns.length - 1 ? latestAnswer : null}><Sparkles size={18}/><div>{turn.answer}
             {turn.applied && <small>Правки применены</small>}</div></div>
         </div>)}
-        {sending && <><div className="hui-question">{text}</div><div>Huihui отвечает…</div></>}
+        {sending && <><div className="hui-question">{text}</div><div role="status"><GenerationTime label="Готовлю правки"/></div></>}
         {pending?.chat.changes.map(({before, after, topic, employer}, i) => <div key={i} className="hui-diff">
           {topic && <strong>{topic}</strong>}
           {before && <><small>Было</small>{before}</>}
-          <small>{employer ? "Новый пример · " + employer : "Предложение"}</small>{after}</div>)}
+          <small>{employer ? "Новый пример · " + employer : !after ? "Удалить повтор" : "Предложение"}</small>{after}</div>)}
       </div>
     </div>
     <div className="hui-bottom">

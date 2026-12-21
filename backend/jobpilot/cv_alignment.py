@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 
 from . import cv_technology as technology
+from .cv_feedback import mentions
 from .cv_focus import VacancyFocus, measured_result, sentences
 from .cv_pdf import Block
 from .cv_periods import block_periods
@@ -35,16 +36,20 @@ def experience(blocks: list[Block]) -> list[str]:
     return lines
 
 
-def skills(lines: list[str], job: JobInput) -> list[str]:
+def skills(lines: list[str], job: JobInput, focus: tuple[str, ...] = ()) -> list[str]:
     """Never upgrade a used tool to the version or variant requested by the listing."""
     requested = role_terms(job)
-    priority = {term.skill: i for i, term in enumerate(requested)}
+    priority = dict.fromkeys([*focus, *(term.skill for term in requested)])
     names: dict[str, str] = {}
     versions: dict[str, list[str]] = {}
     features: dict[str, list[str]] = {}
     categories = CATEGORY.copy()
     for line in lines:
         tools = _tools(line)
+        # Also support product names outside the built-in vocabulary, verbatim.
+        for label in focus:
+            if label not in CATEGORY and re.search(r"(?<!\w)" + re.escape(label) + r"(?!\w)", line, re.IGNORECASE):
+                tools.add(label)
         for term in requested:
             if term_present(replace(term, term=term.skill), line) and (
                 term.skill not in CATEGORY or term.skill in tools
@@ -128,7 +133,7 @@ _PRODUCT = re.compile(
 )
 
 
-def overview(profile: Profile, job: JobInput, lines: list[str]) -> str:
+def overview(profile: Profile, job: JobInput, lines: list[str], emphasis: tuple[str, ...] = ()) -> str:
     from .cv_editor import summary
 
     opening = summary(profile, job, [], [])
@@ -144,7 +149,10 @@ def overview(profile: Profile, job: JobInput, lines: list[str]) -> str:
         opening = (role[0] if role else "Software Engineer") + opening[len(title) :]
     focus = VacancyFocus(job)
     topics: list[str] = []
-    for line in sorted(lines, key=lambda t: -(focus.score(t) + 4 * measured_result(t))):
+    def score(text: str) -> tuple[int, float]:
+        return sum(mentions(label, text) for label in emphasis), focus.score(text) + 4 * measured_result(text)
+
+    for line in sorted(lines, key=score, reverse=True):
         subject = next(
             (
                 label
@@ -212,10 +220,10 @@ def consistent_summary(text: str, lines: list[str]) -> bool:
     return True
 
 
-def align(blocks: list[Block], profile: Profile, job: JobInput) -> list[Block]:
+def align(blocks: list[Block], profile: Profile, job: JobInput, *, focus: tuple[str, ...] = ()) -> list[Block]:
     """Update derived sections without re-editing or moving the selected achievements."""
     lines = experience(blocks)
-    rows = skills(lines, job)
+    rows = skills(lines, job, focus)
     result: list[Block] = []
     section = ""
     for block in blocks:
@@ -224,7 +232,7 @@ def align(blocks: list[Block], profile: Profile, job: JobInput) -> list[Block]:
                 result.extend([Block("heading", "Technical Skills"), *(Block("text", row) for row in rows)])
             section = block.text
             if section == "Summary":
-                result.extend([block, Block("text", overview(profile, job, lines))])
+                result.extend([block, Block("text", overview(profile, job, lines, focus))])
             elif section != "Technical Skills":
                 result.append(block)
         elif section not in {"Summary", "Technical Skills"}:

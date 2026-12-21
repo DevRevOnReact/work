@@ -16,8 +16,7 @@ from .cv_cache import cached, experience_for
 from .cv_experience import ExperienceEdit, validate_edits
 from .cv_pdf import Block, prepare_pdf, render_edited_pdf
 from .cv_blocks import BlockEdit, describe, edit_blocks
-from .cv_chat import add_cases, propose
-from .cv_feedback import feedback_topics, requests_cases
+from .cv_chat import revise
 from .cv_role import declared_skills, role_plan, role_terms, term_present
 from . import cv_alignment
 from .db import session
@@ -168,6 +167,8 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             layout = saved_run.get("chat_blocks")
             patches = saved_run.get("chat_patches", {})  # older, replacement-only chats
             if layout:
+                if title := saved_run.get("chat_role"):
+                    blocks = [Block("role", title) if b.kind == "role" else b for b in blocks]
                 blocks = blocks[:start] + [Block(**row) for row in layout]
                 content = render_edited_pdf(blocks)
             elif patches:
@@ -181,27 +182,13 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 if body.block_edit:
                     blocks, chat = edit_blocks(blocks, body.block_edit, body.instruction, vacancy, trace)
                     content = render_edited_pdf(blocks)
-                elif (topics := feedback_topics(body.instruction)) or requests_cases(body.instruction):
-                    blocks, content, chat = add_cases(blocks, content, vacancy, trace, topics, profile)
                 else:
-                    reply = propose(blocks, body.instruction, vacancy, history, trace)
-                    # Recompute the short sections when any Experience line changes.
-                    # A separate Summary-only request keeps the user's reviewed wording.
-                    experience_change = any(blocks[c.index].kind == "bullet" for c in reply.changes)
-                    if experience_change:
-                        reply.changes = [c for c in reply.changes if blocks[c.index].kind == "bullet"]
-                    chat = {"message": reply.message, "changes": [
-                        {"before": blocks[c.index].text, "after": c.text} for c in reply.changes]}
-                    for change in reply.changes:
-                        blocks[change.index] = Block(blocks[change.index].kind, change.text)
-                    if experience_change:
-                        blocks = cv_alignment.align(blocks, profile, vacancy)
-                    if reply.changes:
-                        content = render_edited_pdf(blocks)
+                    blocks, content, chat = revise(blocks, content, body.instruction, vacancy, history, trace, profile)
                 if not body.block_edit:
                     history.append({"request": body.instruction, "answer": chat["message"]})
                 trace["chat_history"] = history[-3:]
                 if layout or patches or chat["changes"]:
+                    trace["chat_role"] = next((b.text for b in blocks if b.kind == "role"), "")
                     trace["chat_blocks"] = [{"kind": b.kind, "text": b.text} for b in blocks[start:]]
             if used or layout or patches or chat.get("changes"):
                 final_review(trace, profile, vacancy, blocks, edits, content)
