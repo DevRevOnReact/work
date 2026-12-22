@@ -10,7 +10,7 @@ from .cv_focus import VacancyFocus, sentences
 from .cv_presentation import header_line
 from .cv_pdf import Block, experience_groups
 from .cv_role import _join, role_terms, term_present
-from .cv_practice import clean_case
+from .cv_practice import clean_case, concise_case, vary_opening
 from .cv_skills import grouped_skills
 from .cv_experience import copied_from_vacancy, task_focus
 from .cv_review import interview_issues, review_rewrite, technical_error, trim_model_filler, weak_sentence
@@ -170,6 +170,12 @@ def _unique_sentences(text: str, seen: set[str]) -> str:
     kept = []
     for part in sentences(text):
         key = re.sub(r"[^\w%+#.]+", " ", part.casefold()).strip(" .")
+        # Only collapse equivalent descriptions of the same operation within a role.
+        # Keep a distinct result, metric, scope or implementation as separate evidence.
+        if len(key.split()) >= 5:
+            key = re.sub(r"^(?:built|developed|created|implemented) (?:an? |the )?", "built ", key)
+            key = re.sub(r"^(?:cut|lowered|reduced) ", "reduced ", key)
+            key = re.sub(r"\b(?:using|via|through|with)\b", "with", key)
         if key and key not in seen:
             kept.append(part)
             seen.add(key)
@@ -296,7 +302,7 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
                 continue
             reviewed = reviewed_bullet(block.text, vacancy)
             if profile.evidence.get("cv_align_experience"):
-                reviewed = clean_case(reviewed)
+                reviewed = concise_case(clean_case(reviewed))
             text = _unique_sentences(reviewed, seen)
             if text:
                 employment.append(Block("bullet", text))
@@ -307,15 +313,21 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
                       if b.kind == "bullet" else b for b in employment]
     used = {term.skill for term in role_terms(vacancy)
             if any(term_present(term, b.text) for b in employment if b.kind == "bullet")}
+    recent: list[str] = []
     for group in experience_groups(employment):
         ordered.extend(b for b in group if b.kind != "bullet")
         details = sorted((b for b in group if b.kind == "bullet"), key=lambda b: -relevance(b.text, vacancy))
         for detail in details:
             if detail.text in protected:
+                recent.append(detail.text)
                 ordered.append(detail)
                 continue
             text = practical_detail(detail.text, vacancy, used) if expand and not grounded else detail.text
-            ordered.append(Block("bullet", action_first(text)))
+            text = action_first(text)
+            if profile.evidence.get("cv_align_experience"):
+                text = vary_opening(text, recent)
+            recent.append(text)
+            ordered.append(Block("bullet", text))
     sections["Experience"] = ordered
     if profile.evidence.get("cv_align_experience"):
         from .cv_alignment import experience, overview as applied_overview, skills as applied_skills

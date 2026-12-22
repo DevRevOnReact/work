@@ -195,3 +195,67 @@ def problems(text: str, *, source: str = "") -> list[str]:
         ):
             findings.append("Сохраните связь каждой операции с исходной технологией.")
     return findings
+
+
+STYLE = (
+    "Vary openings and sentence structure across bullets. Prefer one precise sentence. "
+    "Add a second only for a distinct constraint, failure mode or verified outcome. "
+    "Name the component that acts. Avoid generic 'The system' or 'The interface' follow-ups, "
+    "obvious UI narration and promotional adjectives. Do not repeat a workflow in different words. "
+)
+
+_METRIC = re.compile(
+    r"^(Reduced|Increased|Improved|Cut|Lowered) ([^,;.!?]+?) by "
+    r"(\d+(?:[.,]\d+)?(?:[-–]\d+(?:[.,]\d+)?)?%) (?:through|with|via) "
+    r"([a-z][^;!?]{2,95})\.$"
+)
+_RESULT = {"Reduced": "reducing", "Cut": "cutting", "Lowered": "lowering",
+           "Improved": "improving", "Increased": "increasing"}
+_COMPONENT = re.compile(
+    r"\b(agent|worker|scheduler|parser|classifier|dashboard|editor|service|pipeline|gateway|handler|validator)\b"
+)
+_UI_TAIL = re.compile(
+    r" before (?:presenting|displaying|showing) (?:them|it|the results) "
+    r"(?:in|on) the (?:user interface|UI)\.$"
+)
+
+
+def concise_case(text: str) -> str:
+    """Replace generic narration only when the acting component is unambiguous."""
+    parts = sentences(text)
+    if not parts:
+        return text
+    parts[0] = re.sub(r"\bintelligent (?=[a-z-]+ (?:discovery|search|recommendations?)\b)", "", parts[0])
+    subject = re.split(r"\s+(?:for|with|using|to|in|on|via|through)\s+", parts[0], 1)[0]
+    components = _COMPONENT.findall(subject)
+    for i in range(1, len(parts)):
+        line = parts[i]
+        if line.startswith("The system ") and len(components) == 1:
+            line = "The " + components[0] + line[len("The system"):]
+        if re.match(r"^The \w+ (?:retrieves|fetches|loads|collects) ", line):
+            line = _UI_TAIL.sub(" for display.", line)
+        line = re.sub(r"^The (?:interface|UI) (?:displays|shows) ([^.!?]+) while requests run\.$",
+                      r"Users see \1 during requests.", line)
+        parts[i] = line
+    return " ".join(dict.fromkeys(parts))
+
+
+def vary_opening(text: str, recent: list[str]) -> str:
+    """Restructure repeated openings without creating new causal links."""
+    verb, _, rest = text.partition(" ")
+    if not any(line.startswith(verb + " ") for line in recent[-3:]):
+        return text
+    candidate = text
+    metric = _METRIC.fullmatch(text)
+    if metric and len(sentences(text)) == 1 and not re.search(r"\b(?:which|that|while|because)\b", metric[4]):
+        candidate = f"Used {metric[4]}, {_RESULT[verb]} {metric[2]} by {metric[3]}."
+    elif verb in {"Built", "Developed", "Created"} and re.fullmatch(
+        r"^(?:an? |the )?(?:[\w.+-]+ ){0,4}(?:APIs?|endpoints?|components?|services?|dashboards?|tools?|pipelines?|applications?|interfaces?)", re.split(r"\s+(?:for|with|using|to|in|on|via|through)\s+", rest, 1)[0].rstrip(".")
+    ):
+        for alternative in ("Built", "Developed", "Created"):
+            if not any(line.startswith(alternative + " ") for line in recent[-3:]):
+                candidate = f"{alternative} {rest}"
+                break
+    if candidate == text or problems(candidate, source=text) or _tools(candidate) != _tools(text):
+        return text
+    return candidate
