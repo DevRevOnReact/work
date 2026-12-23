@@ -42,7 +42,15 @@ def normalize_quantity_words(text: str) -> str:
 
 def employers_in(text: str, *, include_origin: bool = False) -> list[str]:
     pattern = EMPLOYER_ORIGIN if include_origin else COMPANY
-    return [match.group(1).rstrip(".,;:") for match in pattern.finditer(text)]
+    employers = []
+    for match in pattern.finditer(text):
+        name = match.group(1).rstrip(".,;:")
+        # "for CRM reports" and "for React components" name the object of the work.
+        if (match.group().lower().startswith("for ") and name in {"CRM", "ERP", "API", "UI", "SQL", *SKILLS}
+                and re.match(r"\s+(?:reports?|reporting|queries|integrations?|components?|dashboards?|applications?|services?|requests?|testing|forms?|workflows?|data|validation)\b", text[match.end():])):
+            continue
+        employers.append(name)
+    return employers
 
 
 def tokens(text: str) -> list[str]:

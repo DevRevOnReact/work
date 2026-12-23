@@ -170,7 +170,7 @@ def process_one() -> bool:
             if row.source == "bot" or payload.get("notify"):
                 if status == "ready":
                     variants = result["variants"]
-                    msg = variants.get("professional") or variants.get("brief") or variants["warm"]
+                    msg = variants.get("professional") or variants.get("brief") or variants.get("warm") or "Первое сообщение не прошло проверку. Проверьте ответы в приложении."
                     msg += "\n\nРезюме · " + result["resume"]["filename"]
                 else:
                     msg = result["error"]

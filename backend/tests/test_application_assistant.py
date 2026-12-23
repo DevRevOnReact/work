@@ -4,20 +4,37 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
+from test_assessment_pipeline import install
+from test_matching_v3 import job
 
 from jobpilot.api import app
-from jobpilot.application_assistant import DEFAULT_QUESTION, evidence_text, generate_application, prepare_application, resolve_listing, source_answer, static_answer
+from jobpilot.application_assistant import (
+    DEFAULT_QUESTION,
+    GeneratedField,
+    answer_errors,
+    evidence_text,
+    generate_application,
+    prepare_application,
+    project_evidence,
+    resolve_listing,
+    static_answer,
+)
 from jobpilot.config import settings
 from jobpilot.db import session
 from jobpilot.domain import Profile
 from jobpilot.models import Candidate, ReplyDraft
 from jobpilot.reply_assistant import AssistantError, DraftInput
 from jobpilot.searches import make_results
-from jobpilot.vacancy_inspector import greenhouse_api_url, greenhouse_questions, html_questions, inspect_listing, question, readonly_request, text_questions
-from test_assessment_pipeline import install
-from test_matching_v3 import job
+from jobpilot.vacancy_inspector import (
+    greenhouse_api_url,
+    greenhouse_questions,
+    html_questions,
+    inspect_listing,
+    question,
+    readonly_request,
+    text_questions,
+)
 
 
 def setup(db):
@@ -78,8 +95,8 @@ def test_unverified_tenure_and_unknown_question_ids_cannot_be_copied_as_facts(db
         return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": rows})}})
     monkeypatch.setattr(httpx, "post", hallucinate)
     result = generate_application(request, context)
-    assert result["answers"][1]["status"] == "ready" and result["answers"][1]["generation"] == "source_excerpt"
-    assert result["answers"][1]["evidence_ids"]
+    assert result["answers"][1]["status"] == "needs_input" and result["answers"][1]["answer"] == ""
+    assert not result["answers"][1]["evidence_ids"]
     assert "20 years" not in result["variants"]["professional"]
 
 
@@ -90,7 +107,7 @@ def test_unverified_tenure_and_unknown_question_ids_cannot_be_copied_as_facts(db
     "I built a React editor and documented Storybook components.",
     "The role aligns with my expertise in React and WCAG compliance.",
 ])
-def test_valid_model_packet_with_false_tenure_or_project_scope_keeps_source_draft(db, monkeypatch, invented):
+def test_valid_model_packet_with_false_tenure_or_project_scope_is_rejected(db, monkeypatch, invented):
     request, info = setup(db)
     request = request.model_copy(update={"question": "Describe one relevant project?"})
     context = prepare_application(db, request, info)
@@ -105,7 +122,7 @@ def test_valid_model_packet_with_false_tenure_or_project_scope_keeps_source_draf
         return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": rows})}})
     monkeypatch.setattr(httpx, "post", hallucinate)
     result = generate_application(request, context)
-    assert result["answers"][1]["generation"] == "source_excerpt"
+    assert result["answers"][1]["generation"] == "needs_input"
     assert result["answers"][1]["generation_issue"] == "unsupported_model_answer"
     assert result["answers"][1]["answer"] != invented
 
@@ -196,29 +213,29 @@ def test_model_cannot_attach_answers_to_different_or_duplicate_question_ids(db, 
             {"id": "wrong", "answer": "My answer", "fact_ids": []}]})}})
     monkeypatch.setattr(httpx, "post", wrong_ids)
     result = generate_application(request, prepare_application(db, request, info))
-    assert result["answers"][1]["status"] == "ready" and result["answers"][1]["generation"] == "source_excerpt"
+    assert result["answers"][1]["status"] == "needs_input" and result["answers"][1]["answer"] == ""
     assert "My answer" not in str(result)
 
 
-def test_model_timeout_preserves_copyable_source_drafts_and_publishes_them_before_call(db, monkeypatch):
+def test_model_timeout_never_marks_source_quotes_as_answers(db, monkeypatch):
     request, info = setup(db)
     snapshots = []
     def unavailable(url, **kwargs):
-        assert snapshots and snapshots[0]["answers"][0]["answer"]
-        assert snapshots[0]["answers"][1]["answer"]
+        assert snapshots and not snapshots[0]["answers"][0]["answer"]
+        assert not snapshots[0]["answers"][1]["answer"]
         raise httpx.ReadTimeout("Model unavailable")
     monkeypatch.setattr(httpx, "post", unavailable)
     result = generate_application(request, prepare_application(db, request, info), snapshots.append)
     opening, professional, salary, legal = result["answers"]
-    assert opening["status"] == professional["status"] == "ready"
-    assert professional["generation"] == "source_excerpt" and professional["generation_issue"] == "model_unavailable"
-    assert professional["evidence_ids"] and "built react" in professional["answer"].lower()
+    assert opening["status"] == professional["status"] == "needs_input"
+    assert professional["generation"] == "needs_input" and professional["generation_issue"] == "model_unavailable"
+    assert not professional["evidence_ids"] and not professional["answer"]
     assert salary["status"] == "ready" and "budget" in salary["answer"]
     assert legal["status"] == "needs_input" and not legal["answer"]
     assert result["progress"]["done"] == result["progress"]["total"]
 
 
-def test_inline_fact_ids_and_broken_json_fragments_never_replace_available_source_draft(db, monkeypatch):
+def test_inline_fact_ids_and_broken_json_fragments_never_appear_as_answers(db, monkeypatch):
     request, info = setup(db)
     def corrupt(url, **kwargs):
         payload = json.loads(kwargs["json"]["messages"][1]["content"])
@@ -227,7 +244,7 @@ def test_inline_fact_ids_and_broken_json_fragments_never_replace_available_sourc
     monkeypatch.setattr(httpx, "post", corrupt)
     result = generate_application(request, prepare_application(db, request, info))
     assert "invented claim" not in str(result) and "“}, {" not in str(result)
-    assert result["answers"][1]["answer"] and result["answers"][1]["evidence_ids"]
+    assert not result["answers"][1]["answer"] and not result["answers"][1]["evidence_ids"]
 
 
 def test_unrelated_resume_facts_do_not_become_an_answer_to_a_different_profession(db, monkeypatch):
@@ -239,15 +256,47 @@ def test_unrelated_resume_facts_do_not_become_an_answer_to_a_different_professio
     assert surgery["status"] == "needs_input" and surgery["answer"] == "" and not surgery["evidence_ids"]
 
 
-@pytest.mark.parametrize("question_text", ["Why are you interested in this role?", "Describe one relevant project?"])
-def test_generic_motivation_and_project_fallback_use_vacancy_relevance(question_text):
-    context = {"vacancy": {"title": "Frontend Engineer", "description": "Build accessible React interfaces and reusable components."},
-        "facts": {"source.1": "Built React interfaces and reusable components.",
-                  "source.2": "Added role-based access to logistics workflows."}}
-    answer = source_answer({"question": question_text, "source": "owner_added"}, context)
-    assert answer["status"] == "ready" and answer["evidence_ids"] == ["source.1"]
-    assert "accessible interfaces" in answer["answer"] and "logistics" not in answer["answer"]
-    assert "I would" in answer["answer"]
+def test_schedule_is_a_choice_and_project_gets_targeted_repair(db, monkeypatch):
+    request, info = setup(db)
+    info["questions"] = []
+    request = request.model_copy(update={"question": "Preferred arrangement: full-time or part-time\n"
+        "A short description of your most relevant project: what it was, what you built, and what the hard part was"})
+    context = prepare_application(db, request, info)
+    context["facts"] = {"source.1": "Digital Control Technology | Full-Stack Developer",
+                        "source.2": "Built CRM reporting APIs with Python and Flask.",
+                        "source.3": "Tuned slow queries and cached frequent reads."}
+    context["fact_contexts"] = {key: "Digital Control Technology" for key in context["facts"]}
+    calls = []
+    opening = "I’m interested in the reporting work on your engineering team."
+    improved = ("I built a Flask API for CRM reports. The hard part was keeping frequent reads fast. "
+                "I tuned the slow queries and cached repeated reads.")
+    def reply(url, **kwargs):
+        payload = json.loads(kwargs["json"]["messages"][1]["content"])
+        calls.append(payload)
+        facts = payload["verified_resume_facts"]
+        assert context["facts"]["source.1"] not in facts.values()
+        ids = list(facts)
+        if len(calls) == 1:
+            assert len(payload["questions"]) == 2
+            assert "hard part" in payload["questions"][1]["requirements"]
+            rows = [{"id": "q1", "answer": opening, "fact_ids": []},
+                    {"id": "q2", "answer": "I built CRM reporting APIs with Python and Flask.", "fact_ids": ids}]
+        else:
+            assert len(payload["questions"]) == 1 and payload["questions"][0]["fix"]
+            rows = [{"id": "q1", "answer": improved, "fact_ids": ids}]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": rows})}})
+    monkeypatch.setattr(httpx, "post", reply)
+    first, schedule, project = generate_application(request, context)["answers"]
+    assert first["answer"] == opening and len(calls) == 2
+    assert schedule["status"] == "needs_input" and not schedule["answer"]
+    assert schedule["choices"][:2] == ["Full-time", "Part-time"]
+    assert project["answer"] == improved and project["generation"] == "model"
+
+
+def test_schedule_uses_explicit_preference_or_saved_answer():
+    field = question("Do you prefer full-time or part-time?")
+    assert static_answer(field, Profile(preferred_engagement="part-time"), {})[0] == "Part-time"
+    assert static_answer(field, Profile(), {"do you prefer full time or part time": "Full-time"})[0] == "Full-time"
 
 
 def test_application_approach_keeps_useful_plan_and_drops_past_employer_claim(db, monkeypatch):
@@ -286,8 +335,8 @@ def test_untrusted_url_is_not_fetched_and_unknown_vacancy_is_rejected(db, monkey
 
 
 def test_worker_persists_progress_and_new_requests_do_not_reuse_answer_history(db, monkeypatch):
-    from jobpilot import reply_runtime as runtime
     import jobpilot.vacancy_inspector as inspector
+    from jobpilot import reply_runtime as runtime
     request, info = setup(db)
     monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
     monkeypatch.setattr(runtime, "SessionLocal", sessionmaker(db.get_bind(), expire_on_commit=False))
@@ -306,8 +355,8 @@ def test_worker_persists_progress_and_new_requests_do_not_reuse_answer_history(d
 
 
 def test_profile_change_during_generation_invalidates_the_packet(db, monkeypatch):
-    from jobpilot import reply_runtime as runtime
     import jobpilot.vacancy_inspector as inspector
+    from jobpilot import reply_runtime as runtime
     request, info = setup(db)
     monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
     monkeypatch.setattr(runtime, "SessionLocal", sessionmaker(db.get_bind(), expire_on_commit=False))
@@ -324,8 +373,8 @@ def test_profile_change_during_generation_invalidates_the_packet(db, monkeypatch
 
 
 def test_long_questionnaire_saves_progress_between_bounded_batches(db, monkeypatch):
-    from jobpilot import reply_runtime as runtime
     import jobpilot.vacancy_inspector as inspector
+    from jobpilot import reply_runtime as runtime
     request, info = setup(db)
     request = request.model_copy(update={"question": "\n".join(f"Describe a React project example {i}" for i in range(23))})
     monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
@@ -347,8 +396,8 @@ def test_long_questionnaire_saves_progress_between_bounded_batches(db, monkeypat
 
 
 def test_deleted_packet_is_not_restored_by_a_late_batch(db, monkeypatch):
-    from jobpilot import reply_runtime as runtime
     import jobpilot.vacancy_inspector as inspector
+    from jobpilot import reply_runtime as runtime
     request, info = setup(db)
     monkeypatch.setattr(settings(), "assistant_model_url", "http://model.invalid")
     monkeypatch.setattr(runtime, "SessionLocal", sessionmaker(db.get_bind(), expire_on_commit=False))
@@ -415,3 +464,20 @@ def test_profile_values_and_restricted_questions():
     assert static_answer(question("Your compensation expectations"), profile, {})[0] == "5000 USD/month"
     for label in ("Your current compensation", "Where are you based and do you require sponsorship?"):
         assert static_answer(question(label), profile, {})[0] == ""
+
+def test_project_evidence_retains_nearby_problem_without_heading_or_other_company():
+    profile = Profile(resume_text="Acme | Senior Developer\nBuilt a reporting API with Flask.\n"
+                      "Slow queries blocked repeated reads.\nOther | Developer\nRemote work in a team.")
+    evidence = project_evidence(profile, "Flask reporting")
+    assert list(evidence.values()) == ["Built a reporting API with Flask.", "Slow queries blocked repeated reads."]
+
+
+def test_difficulty_needs_support_and_one_company_even_for_owner_added_wording():
+    card = {"question": "Your most relevant project and the hard part"}
+    context = {"facts": {"source.1": "Built a reporting API with Flask.", "source.2": "Tuned slow queries."},
+               "fact_contexts": {"source.1": "Acme", "source.2": "Other"}}
+    candidate = GeneratedField(id="q1", answer="I built a Flask API for reporting. The hard part was reducing response times, so I tuned slow queries.",
+                               fact_ids=["source.1"])
+    assert "cite the constraint or problem, not just a stack" in answer_errors(candidate, card, context, "experience")
+    candidate.fact_ids.append("source.2")
+    assert "use one employer only" in answer_errors(candidate, card, context, "experience")
