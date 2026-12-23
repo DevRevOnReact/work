@@ -48,7 +48,8 @@ def test_full_saved_description_and_questions_reach_one_verified_resume(db):
     context = prepare_application(db, request, info)
     assert len(context["vacancy"]["description"]) > 3000
     assert len(context["answers"]) == 4 and context["resume"]["id"] == str(request.resume_id)
-    assert context["answers"][2]["status"] == context["answers"][3]["status"] == "needs_input"
+    assert context["answers"][2]["status"] == "queued"
+    assert context["answers"][3]["status"] == "needs_input"
     assert db.get(Candidate, 1).facts.get("active_resume_id") is None
 
 
@@ -64,7 +65,8 @@ def test_one_answer_per_question_and_no_style_variants(db, monkeypatch):
     assert len(calls) == 1
     assert list(result["variants"]) == ["professional"]
     assert result["answers"][1]["status"] == "ready" and result["answers"][1]["evidence_ids"]
-    assert result["answers"][2]["answer"] == result["answers"][3]["answer"] == ""
+    assert "budget" in result["answers"][2]["answer"]
+    assert result["answers"][3]["answer"] == ""
 
 
 def test_unverified_tenure_and_unknown_question_ids_cannot_be_copied_as_facts(db, monkeypatch):
@@ -211,7 +213,8 @@ def test_model_timeout_preserves_copyable_source_drafts_and_publishes_them_befor
     assert opening["status"] == professional["status"] == "ready"
     assert professional["generation"] == "source_excerpt" and professional["generation_issue"] == "model_unavailable"
     assert professional["evidence_ids"] and "built react" in professional["answer"].lower()
-    assert salary["status"] == legal["status"] == "needs_input" and not salary["answer"] and not legal["answer"]
+    assert salary["status"] == "ready" and "budget" in salary["answer"]
+    assert legal["status"] == "needs_input" and not legal["answer"]
     assert result["progress"]["done"] == result["progress"]["total"]
 
 
@@ -383,3 +386,32 @@ def test_compact_history_only_transfers_full_selected_packet_and_keeps_legacy_cl
         assert not client.get(f"/assistant?current_only=true&active={uuid4()}").json()["drafts"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_owner_questions_use_resume_and_vacancy(db, monkeypatch):
+    request, info = setup(db)
+    info["questions"] = []
+    info["listing"]["description"] += "\nTake ownership of distributed systems."
+    request = request.model_copy(update={"question": "The country and city you are currently located in (where the work will be performed)\nYour compensation expectations"})
+    candidate = db.get(Candidate, 1)
+    candidate.facts = {**candidate.facts, "location": "Batumi, Georgia"}
+    db.commit()
+
+    def reply(url, **kwargs):
+        payload = json.loads(kwargs["json"]["messages"][1]["content"])
+        assert payload["questions"][1]["answer_mode"] == "compensation_discussion"
+        answers = [{"id": q["id"], "answer": "distributed systems", "fact_ids": []} for q in payload["questions"]]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": json.dumps({"answers": answers})}})
+
+    monkeypatch.setattr(httpx, "post", reply)
+    _, location, compensation = generate_application(request, prepare_application(db, request, info))["answers"]
+    assert location["answer"] == "Batumi, Georgia"
+    assert "distributed systems" in compensation["answer"] and compensation["generation"] == "model"
+
+
+def test_profile_values_and_restricted_questions():
+    profile = Profile(location="Georgia", resume_text="Jane Doe\nBatumi, Georgia | Remote EMEA\nSummary", salary_expectation="5000 USD/month")
+    assert static_answer(question("Where are you currently based?"), profile, {})[0] == "Batumi, Georgia"
+    assert static_answer(question("Your compensation expectations"), profile, {})[0] == "5000 USD/month"
+    for label in ("Your current compensation", "Where are you based and do you require sponsorship?"):
+        assert static_answer(question(label), profile, {})[0] == ""

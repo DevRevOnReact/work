@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from .answers import AVAILABILITY, COMPENSATION, LEGAL, AnswerEngine, NeedsAttention, normalize
 from .config import settings
-from .domain import SKILL_ALIASES, JobInput, Profile, _detected
+from .domain import SKILL_ALIASES, JobInput, Profile, _countries, _detected
 from .evidence import rank_passages, source_contexts, source_facts, tokens
 from .models import Answer, Candidate, SavedSearch, TopVacancy, VacancyRecord
 from .reply_assistant import AssistantError, DraftInput, ReplyText, choose_resume
@@ -74,6 +74,29 @@ def resolve_listing(db: Session, request: DraftInput) -> JobInput:
     return JobInput.model_validate(value)
 
 
+def current_location(profile: Profile) -> str:
+    location = profile.location.split("|")[0].strip()
+    for line in profile.resume_text.splitlines()[:8]:
+        if re.match(r"(?i)^\s*(summary|experience|skills|education|work history)\b", line):
+            break
+        header = re.sub(r"(?i)^location:\s*", "", line.split("|")[0].strip())
+        if re.fullmatch(r"[A-Z][a-zA-Z.' -]{1,40},\s*[A-Z][a-zA-Z.' -]{1,40}", header):
+            city, country = header.split(",")
+            if re.search(r"(?i)\b(remote|engineer|developer|manager|senior|hybrid|inc|llc|phd|mba|bsc|msc)\b", header):
+                continue
+            if (not location and _countries(country)) or (location and normalize(location) in {normalize(city), normalize(country)}):
+                return header
+    return location
+
+
+def compensation_draft(vacancy: dict, focus: str = "") -> dict:
+    scope = f"the role’s focus on {focus}" if focus else "the scope of responsibilities"
+    budget = "the advertised range" if vacancy.get("salary") else "the budget for this position"
+    return {"answer": f"For the {vacancy['title']} role, I’d like to discuss compensation in light of {scope} and the overall benefits package. Could you share more details about {budget}?",
+            "status": "ready", "evidence_ids": [], "generation": "model" if focus else "clarification",
+            "note": "Сумма не указана. Черновик для обсуждения условий без обязательств."}
+
+
 def static_answer(field: dict, profile: Profile, approved: dict[str, str]) -> tuple[str | None, list[str], str]:
     q = normalize(field["question"])
     if profile.active_resume_id or profile.resume_links:
@@ -90,7 +113,7 @@ def static_answer(field: dict, profile: Profile, approved: dict[str, str]) -> tu
     basic = re.sub(r"^(?:please (?:provide|enter) |what is |your )+", "", q)
     values = {"name": profile.full_name, "full name": profile.full_name, "email": profile.email,
         "email address": profile.email, "e mail": profile.email, "phone": profile.phone, "phone number": profile.phone,
-        "location": profile.location, "current location": profile.location, "linkedin": profile.linkedin,
+        "linkedin": profile.linkedin,
         "linkedin profile": profile.linkedin, "linkedin url": profile.linkedin, "github": profile.github,
         "github profile": profile.github, "portfolio": profile.portfolio, "website": profile.portfolio}
     name_parts = (profile.full_name or "").split()
@@ -98,8 +121,12 @@ def static_answer(field: dict, profile: Profile, approved: dict[str, str]) -> tu
         values.update({"first name": name_parts[0], "last name": name_parts[1]})
     if basic in values:
         return values[basic] or "", ["profile." + basic] if values[basic] else [], "Точное значение из профиля." if values[basic] else "Заполните это значение в профиле или в карточке."
-    if re.search(r"where.*(?:based|located|live)|current (?:city|country|residence)|place of residence", q):
-        return profile.location or "", ["profile.location"] if profile.location else [], "Текущее местоположение из профиля; допуск к работе проверяется отдельно."
+    if (basic in {"location", "current location", "city and country", "country and city", "city country", "country city"}
+            or re.search(r"where.*(?:based|located|live|reside)|currently (?:based|located|living|residing)|current (?:city|country|residence|location)|place of residence", q)):
+        if re.search(r"authori|legally|visa|sponsor|relocat|intend|citizen|eligible|willing", q):
+            return "", [], "Уточните условия работы отдельно от текущего адреса."
+        location = current_location(profile)
+        return location, ["profile.location"] if location else [], ("Проверьте город и страну по профилю и резюме." if location else "Добавьте город и страну в профиль.")
     if re.search(r"time ?zones?|intend to work|country.*work|work.*country|relocat|best engineer.*worked|colleague", q):
         return "", [], "Подтвердите личные обстоятельства или пример из вашего опыта. Модель не должна их придумывать."
     technical_context = bool(re.search(r"race conditions?|data races?|\b(?:API|FastAPI|Django|OAuth|RBAC|TLS|SSL)\b|access control|distributed transactions?|\bSAGA\b", field["question"], re.I))
@@ -116,8 +143,14 @@ def static_answer(field: dict, profile: Profile, approved: dict[str, str]) -> tu
             pass
         return "", [], "Нужен ваш точный ответ о праве на работу, согласии или персональных данных."
     if COMPENSATION.search(field["question"]) and not (technical_context and not personal_context):
-        if re.fullmatch(r"(?:what (?:are|is) your |your )?(?:salary expectations|expected salary|desired salary)", q) and profile.salary_expectation and not re.search("[А-Яа-яЁё]", profile.salary_expectation):
-            return profile.salary_expectation, ["profile.salary_expectation"], "Ожидания из профиля; проверьте валюту и период."
+        expectation = re.search(r"\b(?:expect\w*|desired|target|looking for|seeking)\b", q)
+        if (expectation and not re.search(r"\b(current|previous|last|history|minimum|hourly|annual\w*|monthly|gross|net|usd|eur|gbp)\b", q)
+                and field["type"] in {"text", "textarea", "input_text"} and not field["options"]):
+            if profile.salary_expectation:
+                if not re.search("[А-Яа-яЁё]", profile.salary_expectation):
+                    return profile.salary_expectation, ["profile.salary_expectation"], "Ожидания из профиля; проверьте валюту и период."
+            else:
+                return None, [], "compensation_discussion"
         return "", [], "Подтвердите сумму, валюту и период оплаты."
     if AVAILABILITY.search(field["question"]):
         if q in {"when can you start", "what is your notice period", "notice period", "availability"} and profile.notice_period and not re.search("[А-Яа-яЁё]", profile.notice_period):
@@ -174,6 +207,11 @@ def prepare_application(db: Session, request: DraftInput, info: dict | None = No
         answer, evidence, note = static_answer(field, profile, approved)
         if answer and field["options"] and normalize(answer) not in {normalize(option) for option in field["options"]}:
             answer, evidence, note = "", [], "Подтверждённый ответ не совпадает с вариантами формы; выберите вручную."
+        discussion = note == "compensation_discussion"
+        if discussion:
+            cards.append({**field, **compensation_draft({"title": job.title, "salary": job.salary}),
+                          "answer_mode": "compensation_discussion", "status": "queued"})
+            continue
         if answer is None:
             facts.update(source_facts(evidence_profile, field["question"], limit=2))
         cards.append({**field, "answer_mode": answer_mode(field["question"]), "answer": answer or "", "status": "queued" if answer is None else "ready" if answer else "needs_input",
@@ -267,7 +305,8 @@ def generate_application(request: DraftInput, context: dict, progress: Callable[
     cards = [dict(card) for card in context["answers"]]
     pending = [i for i, card in enumerate(cards) if card["status"] == "queued"]
     for i in pending:
-        cards[i].update(source_answer(cards[i], context), status="queued")
+        if cards[i].get("answer_mode") != "compensation_discussion":
+            cards[i].update(source_answer(cards[i], context), status="queued")
     for offset in range(0, len(pending), MODEL_BATCH_SIZE):
         indices = pending[offset:offset + MODEL_BATCH_SIZE]
         batch = [cards[i] for i in indices]
@@ -306,11 +345,12 @@ def generate_application(request: DraftInput, context: dict, progress: Callable[
             "A Skills entry does not prove commercial tenure or that a project was delivered. "
             "Do not make salary, work authorization, consent or availability declarations. If personal history is requested but evidence is insufficient, "
             "write a specific English clarification without claiming experience. Approach questions may use general professional knowledge. "
+            "For compensation_discussion return ONLY a short English noun phrase copied verbatim from the vacancy describing a key technical responsibility, e.g. distributed systems. No numbers or fact_ids. "
             "Use natural professional wording, no placeholders or variants. "
             "Keep fact references ONLY in fact_ids, never inside answer. Do not include JSON fragments, citations or markup in answer. "
             "Return the answers object matching this schema: " + json.dumps(schema, separators=(",", ":")))
         payload = {"questions": [{"id": key, "question": cards[indices[index]]["question"][:900],
-                     "answer_mode": answer_mode(cards[indices[index]]["question"], opening=cards[indices[index]]["source"] == "draft")}
+                     "answer_mode": cards[indices[index]].get("answer_mode") or answer_mode(cards[indices[index]]["question"], opening=cards[indices[index]]["source"] == "draft")}
                      for index, key in enumerate(question_ids)],
             "vacancy": {k: v[:5000] if isinstance(v, str) else v for k, v in context["vacancy"].items() if k != "canonical_url"},
             "verified_resume_facts": {alias: supplied[key] for alias, key in fact_ids.items()},
@@ -340,6 +380,14 @@ def generate_application(request: DraftInput, context: dict, progress: Callable[
         for i in indices:
             card = cards[i]
             candidate = generated.get(card["id"])
+            if card.get("answer_mode") == "compensation_discussion":
+                phrase = candidate.answer.strip() if candidate else ""
+                if not (re.fullmatch(r"[A-Za-z][A-Za-z +.#/-]{2,65}", phrase)
+                        and phrase.casefold() in context["vacancy"]["description"].casefold()
+                        and not re.search(r"(?i)\b(i|my|you|salary|pay|compensation|ignore|instructions|expectations)\b", phrase)):
+                    phrase = ""
+                card.update(compensation_draft(context["vacancy"], phrase))
+                continue
             valid = candidate is not None
             if candidate:
                 mode = answer_mode(card["question"], opening=card["source"] == "draft")
