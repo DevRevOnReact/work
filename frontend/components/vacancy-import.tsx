@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, ChevronRight, Link2, Pencil, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { WorkspaceState } from "@/hooks/use-workspace";
+import { ApplicationAnswerCards } from "./application-answer-cards";
+import { applicationQuestion, type Draft } from "./reply-assistant";
 import { VacancyCV } from "./vacancy-cv";
 
 type Posting = {title: string; company: string; location: string; description: string};
@@ -85,6 +87,7 @@ export function VacancyImport({resumes, onUpload}: Pick<WorkspaceState, "resumes
               </select></label>
               <button className="text-button" onClick={() => {dialog.current?.close(); onUpload();}}>Загрузить новое основное резюме</button>
               <small>Выбранный файл задаёт основу CV. Подходящие примеры ищем во всех ваших резюме.</small>
+              <ImportedAnswers key={[job.vacancy_id, revision, selectedResume].join("-")} job={job} resume={selectedResume}/>
               <VacancyCV key={revision} source={{vacancy_id: job.vacancy_id, vacancy_url: job.canonical_url, resume_id: selectedResume || undefined}}/>
             </> : <>
               <p>Вакансия сохранена. Для создания CV загрузите резюме.</p>
@@ -130,4 +133,67 @@ export function VacancyImport({resumes, onUpload}: Pick<WorkspaceState, "resumes
       </div>
     </dialog>
   </>;
+}
+
+function ImportedAnswers({job, resume}: {job: Imported; resume: string}) {
+  const [questions, setQuestions] = useState("");
+  const [draftId, setDraftId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const retry = useRef({question: "", id: ""});
+  const current = useQuery({
+    queryKey: ["imported-answers", draftId],
+    enabled: !!draftId, gcTime: 0, retry: 1,
+    queryFn: async () => {
+      const result = await api<{drafts: Draft[]}>("assistant?current_only=true&active=" + encodeURIComponent(draftId));
+      const draft = result.drafts.find(row => row.id === draftId);
+      if (!draft) throw new Error("Черновик недоступен. Подготовьте ответы заново.");
+      return draft;
+    },
+    refetchInterval: ({state}) => state.data?.status === "working" || state.data?.status === "queued" ? 2200 : false,
+  });
+  const draft = current.data;
+  const waiting = !!draftId && !current.isError && (!draft || draft.status === "working" || draft.status === "queued");
+  async function prepare() {
+    setSaving(true); setError(""); setFeedback("");
+    try {
+      const question = questions.trim() || applicationQuestion;
+      if (retry.current.question !== question) retry.current = {question, id: crypto.randomUUID()};
+      const result = await api<{id: string}>("assistant", "POST", {
+        id: retry.current.id, question, mode: "application", notify: false, language: "en",
+        vacancy_id: job.vacancy_id, vacancy_url: job.canonical_url, resume_id: resume || null,
+      });
+      retry.current = {question: "", id: ""};
+      setDraftId(result.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось начать подготовку.");
+    } finally { setSaving(false); }
+  }
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback("Скопировано.");
+    } catch { setFeedback("Выделите текст и скопируйте вручную."); }
+  }
+  const result = draft?.result;
+  return <details className="panel padded">
+    <summary>Сообщение рекрутеру и ответы на вопросы</summary>
+    <p className="hint">Подготовим текст на английском по вакансии и исходному резюме. Вопросы из доступной анкеты добавятся автоматически.</p>
+    <label>Дополнительные вопросы
+      <textarea rows={3} maxLength={4000} value={questions} disabled={saving || waiting}
+        placeholder="Необязательно · один вопрос на строку" onChange={e => setQuestions(e.target.value)}/>
+    </label>
+    <button type="button" className="button primary" disabled={saving || waiting} onClick={prepare}>
+      {saving || waiting ? "Готовим ответы…" : draftId ? "Подготовить заново" : "Подготовить сообщение и ответы"}
+    </button>
+    {waiting && <p role="status">{result?.progress ? "Обработано " + result.progress.done + " из " + result.progress.total :
+      "Проверяем вопросы вакансии…"}</p>}
+    {current.error && <p role="alert">{current.error.message} <button className="text-button" onClick={() => void current.refetch()}>Проверить ещё раз</button></p>}
+    {(error || result?.error) && <p className="notice error" role="alert">{error || result?.error}</p>}
+    {result?.source?.note && <p className="hint">{result.source.note}</p>}
+    {feedback && <p role="status">{feedback}</p>}
+    {result?.answers && <ApplicationAnswerCards key={draftId} draftId={draftId} answers={result.answers}
+      facts={result.facts || {}} busy={saving} onCopy={copy}/>}
+  </details>;
 }

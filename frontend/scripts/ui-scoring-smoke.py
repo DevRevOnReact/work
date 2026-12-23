@@ -48,6 +48,18 @@ def main():
         elif path == "vacancies/import":
             assert method == "POST" and body["url"] == job["canonical_url"]
             value = {**job, "vacancy_id": "a" * 64}
+        elif path == "assistant" and method == "POST":
+            assert body["resume_id"] == "resume" and body["vacancy_id"] == "a"*64
+            assert body["vacancy_url"] == job["canonical_url"] and body["mode"] == "application"
+            assert body["question"] == "Why React?" and not body["notify"]
+            value = {"id": body["id"], "status": "queued"}
+        elif path == "assistant":
+            draft = parse_qs(urlsplit(route.request.url).query)["active"][0]
+            cards = [{"id": str(i), "question": question, "source": source, "status": "ready",
+                      "answer": answer, "options": [], "evidence_ids": []}
+                     for i, (question, source, answer) in enumerate([
+                        ("Opening message", "draft", "Hello team!"), ("Why React?", "owner_added", "Reusable components.")])]
+            value = {"drafts": [{"id": draft, "status": "ready", "result": {"answers": cards}}]}
         elif path == "assistant/cv":
             assert body["vacancy_id"] == "a" * 64 and body["resume_id"] == "resume"
             assert body["vacancy_url"] == job["canonical_url"] and body["huihui_only"]
@@ -111,6 +123,14 @@ def main():
             expect(dialog.get_by_role("button", name="Обновить по ссылке")).to_be_enabled()
             dialog.get_by_role("button", name="Создать CV под вакансию").click()
             expect(dialog.get_by_role("button", name="Скачать CV (PDF)")).to_be_visible()
+            dialog.get_by_text("Сообщение рекрутеру и ответы на вопросы", exact=True).click()
+            dialog.get_by_label("Дополнительные вопросы").fill("Why React?")
+            dialog.get_by_role("button", name="Подготовить сообщение и ответы").click()
+            expect(dialog.get_by_label("Ответ на первое сообщение")).to_have_value("Hello team!")
+            expect(dialog.get_by_label("Ответ на вопрос 1")).to_have_value("Reusable components.")
+            assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+            dialog.get_by_label("Исходное резюме").select_option("")
+            expect(dialog.get_by_label("Ответ на вопрос 1")).to_have_count(0)
             assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth"), name + " dialog overflow"
             page.keyboard.press("Escape")
             expect(dialog).to_be_hidden()

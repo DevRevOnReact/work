@@ -7,14 +7,14 @@ import { ApplicationAnswerCards, type ApplicationAnswer } from "./application-an
 
 type Resume = {id: string; filename: string; variant: string; reason?: string};
 type Style = "brief" | "professional" | "warm";
-type Draft = {id: string; question: string; instruction: string; vacancy: string; language: string; resume_id: string | null;
+export type Draft = {id: string; question: string; instruction: string; vacancy: string; language: string; resume_id: string | null;
   mode?: "reply" | "application"; vacancy_id?: string; vacancy_url?: string; summary?: boolean;
   status: "queued" | "working" | "ready" | "failed"; created_at: string;
   result: {resume?: Resume; variants?: Partial<Record<Style, string>>; facts?: Record<string, string>; evidence_ids?: string[]; note?: string; error?: string;
     answers?: ApplicationAnswer[]; vacancy?: {title: string; company: string; location: string; canonical_url: string; description: string};
     source?: {status: string; source_url: string; note: string}; progress?: {done: number; total: number}}};
 type VacancySource = {id?: string; vacancy_id?: string; vacancy_url?: string; resume_id?: string; title?: string; company?: string; location?: string};
-const applicationQuestion = "Prepare application answers and a short tailored opening message.";
+export const applicationQuestion = "Prepare application answers and a short tailored opening message.";
 type Overview = {drafts: Draft[]; resumes: Resume[]; media_enabled: boolean; notify_enabled: boolean};
 const statusLabel = {queued:"В очереди", working:"Готовим ответ", ready:"Готово", failed:"Требует внимания"};
 
