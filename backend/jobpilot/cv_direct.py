@@ -24,7 +24,7 @@ from .cv_role import RoleTerm, term_present
 from .cv_synthesizer import _lock, clean_draft, unsupported_promise
 from .domain import JobInput
 from .cv_brief import context, tasks
-from . import cv_practice
+from . import cv_practice, cv_stack
 
 MODEL = MODELS[0]
 UNSAFE = re.compile(
@@ -34,6 +34,7 @@ UNSAFE = re.compile(
 
 def assignments(job: JobInput, requirements: dict, blocks: list[Block], *,
                 focus: list[str] | None = None, expand: bool = False,
+                gap_quotes: dict[str, str] | None = None,
                 evidence: list[dict] | None = None, issues: list[str] | None = None) -> list[dict]:
     periods = block_periods(blocks)
     if issues is None:
@@ -83,15 +84,16 @@ def assignments(job: JobInput, requirements: dict, blocks: list[Block], *,
         goals = list(dict.fromkeys([s for s in relevant if s in brief] + goals))
     for goal in goals[:32]:
 
-        def fit(text: str, goal: str = goal) -> float:
+        target = (gap_quotes or {}).get(goal, goal)
+        def fit(text: str, goal: str = goal, target: str = target) -> float:
             related = sum(
-                bool(re.search(p, text, re.IGNORECASE) and re.search(p, goal, re.IGNORECASE))
+                bool(re.search(p, text, re.IGNORECASE) and re.search(p, target, re.IGNORECASE))
                 for p in families
             )
             literal = sum(mentions(part, text) for part in labels(goal)) if focus else 0
-            return 5 * literal + 3 * related + len(anchors(text) & anchors(goal)) + 2 * similarity(text, goal)
+            return 5 * literal + 3 * related + len(anchors(text) & anchors(target)) + 2 * similarity(text, target)
 
-        refs = tech.references(goal)
+        refs = tech.references(target)
         # A framework constraint may be in the title or in another requirement.
         for version in versions:
             if any(r.tech == version.tech and r.feature for r in refs) and not any(
@@ -134,6 +136,20 @@ def assignments(job: JobInput, requirements: dict, blocks: list[Block], *,
     return groups
 
 
+def gap_assignments(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict) -> list[dict]:
+    missing = cv_stack.gaps(job, "\n".join(b.text for b in blocks if b.kind in {"bullet", "text"}))
+    if not missing:
+        return []
+    groups = assignments(job, requirements, blocks, focus=list(missing), gap_quotes=missing, expand=True,
+                         evidence=ctx.get("evidence"), issues=ctx.setdefault("issues", []))
+    for group in groups:
+        skill = group["targets"][0]
+        group["gap"] = skill
+        group["skills"] = [skill]
+        group["targets"].append(missing[skill])
+    return groups
+
+
 def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict | None = None,
              *, focus: list[str] | None = None) -> list[dict]:
     expand = bool(focus or (ctx and ctx.get("all_resumes")))
@@ -148,6 +164,10 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                 group["repeated"] = group["work"] in seen
                 seen.add(group["work"])
             groups.sort(key=lambda g: (not bool(g["refs"]), g["repeated"]))
+            if ctx and ctx.get("all_resumes"):
+                targeted = gap_assignments(job, requirements, blocks, ctx)
+                covered = {g["targets"][1] for g in targeted}
+                groups = targeted + [g for g in groups if not all(t in covered for t in g["targets"])]
         groups = groups[:8]
     brief = tasks(job, requirements)
     if not groups:
@@ -270,6 +290,9 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                                or not (anchors(text) & anchors(group["work"])
                                        or alt.words(text) & alt.words(group["work"]))):
                     continue
+                if group.get("gap") and group["gap"] in cv_stack.gaps(job, text):
+                    group["repair"] = ["Show how " + group["gap"] + " works in this workflow."]
+                    continue
                 if focus and not all(mentions(label, text) for label in group["skills"]):
                     continue
                 product_names = re.findall(r"\b[A-Z]{2,} [A-Z][a-z]+\b", job.description)
@@ -283,7 +306,7 @@ def generate(job: JobInput, requirements: dict, blocks: list[Block], ctx: dict |
                     re.IGNORECASE,
                 ):
                     continue
-                if not focus and group["skills"] and not any(
+                if not focus and not group.get("gap") and group["skills"] and not any(
                     term_present(RoleTerm(**t), text)
                     for t in requirements["technologies"]
                     if t["term"] in group["skills"]

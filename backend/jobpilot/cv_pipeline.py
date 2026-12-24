@@ -27,7 +27,7 @@ from .models import Candidate, CVCaseCache, Resume, now
 from .task_rules import task_set
 from .requirements import segments
 
-from . import cv_mandatory as mandatory
+from . import cv_mandatory as mandatory, cv_stack
 
 VERSION = "evidence-map-7"
 
@@ -142,6 +142,7 @@ def prepare_context(
         **enriched.evidence,
         "cv_pipeline": VERSION,
         "cv_align_experience": resume_only,
+        "cv_stack": cv_stack.confirmed(job, [p, *(other for _, other in contexts)] if combine else [p]) if resume_only else [],
         "cv_cases":{c["id"]:{"project":c["project"],"angle":c["angle"],"guide":c["guide"]}
                     for c in plans if "id" in c},
         "cv_mapping": mapping,

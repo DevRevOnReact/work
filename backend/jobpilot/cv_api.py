@@ -214,6 +214,11 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
             plan["warnings"] = [*plan.get("warnings", []), "CV собрано из резюме без генерации новых примеров опыта."]
         elif body.huihui_only and not used and not chat:
             plan["warnings"]=[*plan.get("warnings",[]),"Нет новых кейсов для размещения в Experience. Сохранён исходный опыт."]
+        if body.huihui_only and body.all_resumes:
+            from .cv_stack import gaps as stack_gaps
+            remaining = stack_gaps(vacancy, "\n".join(b.text for b in blocks if b.kind in {"bullet", "text"}))
+            if remaining:
+                plan["warnings"].append("Не вошли в CV, проверьте опыт: " + ", ".join(remaining))
         technical = trace["technology"]
         technical["issues"] = list(dict.fromkeys(technical["issues"]))
         if technical["issues"]:

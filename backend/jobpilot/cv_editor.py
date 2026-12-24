@@ -334,7 +334,7 @@ def refine(blocks: list[Block], profile: Profile, vacancy: JobInput, *, expand: 
         lines = experience([Block("heading", "Experience"), *ordered])
         sections["Summary"] = [Block("text", applied_overview(profile, vacancy, lines))]
         sections.pop("Technical Skills", None)
-        skills = applied_skills(lines, vacancy)
+        skills = applied_skills(lines, vacancy, confirmed=tuple(profile.evidence.get("cv_stack", [])))
     else:
         sections["Summary"] = [Block("text", summary(profile, vacancy, ordered, sections.get("Summary", [])))]
         skills = grouped_skills(profile, vacancy, "\n".join(b.text for b in ordered if b.kind == "bullet"))

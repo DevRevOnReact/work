@@ -36,10 +36,10 @@ def experience(blocks: list[Block]) -> list[str]:
     return lines
 
 
-def skills(lines: list[str], job: JobInput, focus: tuple[str, ...] = ()) -> list[str]:
+def skills(lines: list[str], job: JobInput, focus: tuple[str, ...] = (), *, confirmed: tuple[str, ...] = ()) -> list[str]:
     """Never upgrade a used tool to the version or variant requested by the listing."""
     requested = role_terms(job)
-    priority = dict.fromkeys([*focus, *(term.skill for term in requested)])
+    priority = dict.fromkeys([*focus, *confirmed, *(term.skill for term in requested)])
     names: dict[str, str] = {}
     versions: dict[str, list[str]] = {}
     features: dict[str, list[str]] = {}
@@ -71,6 +71,8 @@ def skills(lines: list[str], job: JobInput, focus: tuple[str, ...] = ()) -> list
                 versions.setdefault(ref.tech, []).append(ref.version)
         for tool in sorted(tools):
             names.setdefault(tool, DISPLAY.get(tool, tool))
+    for name in confirmed:
+        names.setdefault(name, DISPLAY.get(name, name))
     for tool, values in versions.items():
         names[tool] = tool + " " + ", ".join(dict.fromkeys(values))
     for tool, capabilities in features.items():
@@ -223,7 +225,7 @@ def consistent_summary(text: str, lines: list[str]) -> bool:
 def align(blocks: list[Block], profile: Profile, job: JobInput, *, focus: tuple[str, ...] = ()) -> list[Block]:
     """Update derived sections without re-editing or moving the selected achievements."""
     lines = experience(blocks)
-    rows = skills(lines, job, focus)
+    rows = skills(lines, job, focus, confirmed=tuple(profile.evidence.get("cv_stack", [])))
     result: list[Block] = []
     section = ""
     for block in blocks:

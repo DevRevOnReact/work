@@ -144,3 +144,31 @@ def test_chat_edits_are_cumulative_and_download_is_exact(request, monkeypatch):
         pdf = client.post("/assistant/cv/file", json=version(item))
         assert sha256(pdf.content).hexdigest() == item["document_sha256"]
     assert len(calls) == 5
+
+
+def test_gap_cases_are_individual_even_for_one_requirement_line():
+    vacancy = job("Requirements: Kafka, Linux, MongoDB, MySQL.", "Software Engineer - Data Infrastructure")
+    blocks = [Block("heading", "Experience"), Block("subheading", "Acme"),
+              Block("bullet", "Built reporting APIs for CRM transactions.")]
+    groups = cv_direct.gap_assignments(vacancy, requirements(vacancy), blocks, {})
+    assert {g["gap"] for g in groups} == {"Kafka", "Linux", "MongoDB", "MySQL"}
+    assert all(g["skills"] == [g["gap"]] and g["match"]["employer"] == "Acme" for g in groups)
+    blocks.extend([Block("heading", "Technical Skills"), Block("text", "Data | MySQL, MongoDB")])
+    groups = cv_direct.gap_assignments(vacancy, requirements(vacancy), blocks, {})
+    assert {g["gap"] for g in groups} == {"Kafka", "Linux"}
+
+
+def test_core_skills_across_resumes_survive_alignment_without_inventing_alternatives():
+    from jobpilot import cv_alignment, cv_stack
+    from jobpilot.domain import Profile
+
+    vacancy = job("Requirements: PostgreSQL or MySQL. Linux required.", "Backend Engineer")
+    base = Profile(resume_text="Skills\nPostgreSQL")
+    extra = Profile(resume_text="Skills\nLinux, Java")
+    base.evidence["cv_stack"] = cv_stack.confirmed(vacancy, [base, extra])
+    blocks = [Block("heading", "Experience"), Block("subheading", "Acme"),
+              Block("bullet", "Built reporting APIs for CRM transactions.")]
+    text = "\n".join(b.text for b in cv_alignment.align(blocks, base, vacancy))
+    assert "PostgreSQL" in text and "Linux" in text
+    assert "MySQL" not in text and "Java" not in text
+    assert not cv_stack.gaps(vacancy, text)
