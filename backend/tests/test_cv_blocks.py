@@ -6,7 +6,10 @@ import pytest
 from test_tailoring import add_resume
 from test_vacancy_cv import cv_setup  # noqa: F401
 
+from jobpilot import cv_advice
 from jobpilot.config import settings
+from jobpilot.cv_pdf import Block
+from jobpilot.domain import JobInput
 
 NEW = "Added PostgreSQL transactions to Python order APIs so a failed payment rolls back the pending order."
 
@@ -319,3 +322,106 @@ def test_move_within_role_and_download(editor):
         assert revised["preview_text"] == "\n".join(expected)
         pdf = client.post("/assistant/cv/file", json=snapshot(src, revised))
         assert hashlib.sha256(pdf.content).hexdigest() == revised["document_sha256"]
+
+
+def test_review_is_read_only_and_scoped_then_applies_only_selected(editor, monkeypatch):
+    client, src, original, i = editor
+    text = "Developed Python APIs for customer orders using PostgreSQL."
+    reason = "Поставьте назначение API до названия базы данных, чтобы было понятно, с чем работал сервис."
+    calls = mock_model(monkeypatch, [
+        {"index": i, "text": text, "reason": reason},
+        {"index": i + 1, "text": "Configured Docker builds for checkout in 2020.", "reason": reason},
+        {"index": 0, "text": "Changed the name", "reason": reason},
+    ])
+    path = "/assistant/cv/chat"
+    response = client.post(path, json={**snapshot(src, original), "instruction": "Как усилить описание опыта?"})
+    assert response.status_code == 200, response.text
+    assert calls[0]["vacancy_tasks"] and all(row["section"] == "Experience" for row in calls[0]["lines"].values())
+    result = response.json()
+    assert result["document_sha256"] == original["document_sha256"]
+    assert result["blocks"] == original["blocks"] and not result["chat"]["changes"]
+    suggestions = result["chat"]["suggestions"]
+    assert [s["text"] for s in suggestions if s["text"]] == [text]
+    assert suggestions[0]["reason"] == reason and suggestions[0]["index"] == i
+    assert "Python" in suggestions[0]["requirement"]
+    # The scoped request cannot target a different paragraph or expose an unrelated company.
+    limited = client.post(path, json={**snapshot(src, result), "instruction": "Советы", "review_indices": [i + 1]})
+    assert list(calls[-1]["lines"]) == [str(i + 1)]
+    assert {s["index"] for s in limited.json()["chat"]["suggestions"]} == {i + 1}
+    assert client.post(path, json={**snapshot(src, result), "instruction": "Советы", "review_indices": [0]}).status_code == 422
+    chosen = {k: suggestions[0][k] for k in ("index", "action", "text")}
+    response = client.post(path, json={**snapshot(src, result), "instruction": "Применить", "review_edits": [chosen]})
+    updated = response.json()
+    assert updated["blocks"][i]["text"] == text
+    assert updated["blocks"][i+1:] == original["blocks"][i+1:]
+    assert len(calls) == 2
+
+
+def test_review_insert_and_replace_are_atomic_and_replay_in_pdf(editor):
+    client, src, original, i = editor
+    path = "/assistant/cv/chat"
+    insert = {"index": i, "action": "after", "text": NEW}
+    replacement = {"index": i + 1, "action": "edit", "text": "Configured Docker builds for checkout."}
+    body = {**snapshot(src, original), "instruction": "Применить"}
+    for invalid in [insert, {**replacement, "index": 0}, {**replacement, "text": NEW}]:
+        assert client.post(path, json={**body, "review_edits": [insert, invalid]}).status_code == 422
+    response = client.post(path, json={**body, "review_edits": [insert, replacement]})
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    rows = updated["blocks"]
+    assert [row["text"] for row in rows[i+1:i+3]] == [NEW, replacement["text"]]
+    assert [c["index"] for c in updated["chat"]["changes"]] == [i + 1, i + 2]
+    assert next(b for b in rows if "finance exports" in b["text"])["group"] == i + 3
+    incorrect = {**body, "case_snapshot": updated["pipeline"]["id"], "review_edits": [insert]}
+    assert client.post(path, json=incorrect).status_code == 409
+    for report in (original, updated):
+        pdf = client.post("/assistant/cv/file", json=snapshot(src, report))
+        assert hashlib.sha256(pdf.content).hexdigest() == report["document_sha256"]
+
+
+def test_review_offline_gives_actionable_hint_for_exact_line(editor, monkeypatch):
+    client, src, original, i = editor
+    monkeypatch.setattr(settings(), "assistant_model_url", "")
+    response = client.post("/assistant/cv/chat", json={
+        **snapshot(src, original), "instruction": "Что улучшить?", "review_indices": [i]})
+    assert response.status_code == 200
+    tip, = response.json()["chat"]["suggestions"]
+    assert tip["index"] == i and "API" in tip["reason"]
+    assert response.json()["document_sha256"] == original["document_sha256"]
+
+
+def test_review_separates_advice_from_edits_and_history():
+    for advice in ("Что можно сделать лучше?", "Как усилить описание опыта?", "Где добавить кейс?",
+                   "Можешь подсказать, что изменить?", "How can I improve my CV?", "Review my summary"):
+        assert cv_advice.requested(advice)
+    for edit_request in ("Что изменилось?", "Улучши описание опыта", "Не меняй текст",
+                         "Что исправить\nЗаголовок: Backend Engineer\nОсновной акцент: Python", "Add a case"):
+        assert not cv_advice.requested(edit_request)
+
+
+def test_review_suggests_source_case_only_for_matching_period_or_asks_for_details(monkeypatch):
+    monkeypatch.setattr(settings(), "assistant_model_url", "")
+    job = JobInput(title="Backend Engineer", provider="manual", external_id="x", canonical_url="",
+                   company="Test", location="", description="Requirements: Experience with Kafka and Python for processing order events.")
+    blocks = [Block("heading", "Experience"), Block("subheading", "Shop | Engineer"),
+              Block("meta", "Jan 2022 - Present"), Block("bullet", "Built Python services for processing order events.")]
+    fact = {"employer": "Shop | Engineer", "period": "01/2022 present",
+            "text": "Cut PostgreSQL query latency by 40% by indexing order timestamps for Python reports."}
+    trace = {"evidence": [fact], "requirements": {}}
+    restored, = cv_advice.review(blocks, "Что добавить в проекты?", job, [], trace)["suggestions"]
+    assert restored["action"] == "after" and restored["text"] == fact["text"] and restored["index"] == 3
+    fact["period"] = "01/2019 01/2020"
+    suggestion, = cv_advice.review(blocks, "Что добавить в проекты?", job, [], trace)["suggestions"]
+    assert suggestion["action"] == "after" and suggestion["text"] == "" and "Kafka" in suggestion["requirement"]
+    assert suggestion["index"] == 3 and "Если применяли" in suggestion["reason"]
+
+
+def test_review_keeps_question_when_model_needs_more_facts(editor, monkeypatch):
+    client, src, original, i = editor
+    reason = "Как обрабатывали повторный запрос после сбоя API?"
+    mock_model(monkeypatch, [{"index": i, "text": "", "reason": reason}])
+    result = client.post("/assistant/cv/chat", json={**snapshot(src, original), "instruction": "Как усилить опыт?",
+                                                     "review_indices": [i]}).json()
+    tip, = result["chat"]["suggestions"]
+    assert tip["reason"] == reason and tip["text"] == "" and not result["chat"]["changes"]
+    assert result["blocks"] == original["blocks"]

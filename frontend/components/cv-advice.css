@@ -1,0 +1,28 @@
+.cv-advice {display:grid;gap:14px;margin:0 0 22px 30px;min-width:0}
+.cv-advice article {min-width:0;background:var(--panel);border-radius:16px;border:1px solid var(--border);padding:17px 19px 10px}
+.cv-advice article[data-checked=true] {border-color:var(--accent)}
+.hui .advice-location button {padding:0;color:var(--accent);font-size:13px;text-align:left;line-height:1.55;justify-content:start}
+.hui .advice-location button:hover {background:none;text-decoration:underline}
+.cv-advice p {margin:8px 0 12px;line-height:1.55;font-size:15px;color:var(--text)}
+.cv-advice details {color:var(--muted);font-size:13px;margin-bottom:12px}
+.cv-advice details p {font-size:14px}
+.cv-advice summary {cursor:pointer}
+.advice-before,.advice-after {padding-left:12px;border-left:2px solid var(--border);margin:14px 0;line-height:1.55;font-size:14px}
+.advice-before {color:var(--muted)}
+.advice-after {border-color:var(--good)}
+.cv-advice .advice-after small {color:var(--good)}
+.cv-advice small {margin-bottom:4px;font-size:12px;font-weight:600}
+.advice-actions,.advice-apply,.advice-actions label,.advice-apply small {display:flex;align-items:center;gap:6px}
+.advice-actions {border-top:1px solid var(--border);padding-top:9px;flex-wrap:wrap}
+.hui .advice-actions button,.advice-actions label {font-size:13px;margin:0;padding:7px 8px;cursor:pointer}
+.advice-actions label {flex-direction:row;padding-left:0;margin-right:auto;gap:7px;color:var(--text);font-weight:600}
+.advice-actions input[type=checkbox] {width:17px;height:17px;accent-color:var(--accent);cursor:pointer;margin:0}
+.advice-apply {position:sticky;bottom:0;background:var(--bg);padding:10px 0;flex-wrap:wrap;gap:12px;font-size:14px}
+.advice-apply small {margin:0}
+@media(max-width:600px) {
+  .cv-advice {margin-left:0}
+  .cv-advice article {padding:13px 12px 8px}
+  .advice-apply button {width:100%}
+  .advice-apply small {display:none}
+  .hui .advice-actions button {padding:8px 3px;gap:4px}
+}

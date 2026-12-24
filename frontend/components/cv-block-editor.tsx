@@ -3,15 +3,17 @@
 import {Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject} from "react";
 import {ArrowDown, ArrowUp, Check, ChevronRight, Download, FilePenLine, GripVertical, List, LoaderCircle,
   MousePointer2, Pencil, Plus, Sparkles, Trash2, Undo2, X} from "lucide-react";
+import {locationLabel, type Suggestion} from "./cv-advice";
 import type {Report} from "./vacancy-cv";
 import "./cv-block-editor.css";
 
 export type BlockEdit = {action: "move" | "delete" | "edit" | "rewrite" | "before" | "after" | "append"; indices: number[]; manual?: boolean};
 type Change = {before: string; after: string; index?: number; topic?: string; employer?: string};
-export type Proposal = Report & {chat: {message: string; changes: Change[]}};
+export type Proposal = Report & {chat: {message: string; changes: Change[]; suggestions?: Suggestion[]}};
 type Props = {
   dialog: RefObject<HTMLDialogElement | null>; report: Report; pending?: Proposal; busy: boolean;
   telegram: boolean; status: string; clearStatus: () => void; undo?: () => void;
+  jump?: Suggestion; advice?: Suggestion[]; review: (indices: number[], instruction: string) => Promise<void>;
   send: (instruction: string, edit: BlockEdit) => Promise<void>;
   onClose: () => void; restoreBlocks: () => void; download: () => void; apply: () => void; reject: () => void;
 };
@@ -64,12 +66,15 @@ export function CVBlockEditor(props: Props) {
   </dialog>;
 }
 
-function Workspace({dialog, report, pending, busy, status, clearStatus, send, apply, reject, restoreBlocks, scroll}:
+function Workspace({dialog, report, pending, busy, status, clearStatus, send, apply, reject, restoreBlocks, scroll, jump, advice, review}:
   Props & {scroll: RefObject<number>}) {
   const sheet = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (sheet.current) sheet.current.scrollTop = scroll.current;
   }, [scroll]);
+  const [activeTip, setActiveTip] = useState<Suggestion>();
+  const drafts = useRef(new Map<string, {action: BlockEdit["action"]; writing: boolean; existing: string; addition: string; instruction: string}>());
+  const [reviewing, setReviewing] = useState(false);
   const [drag, setDrag] = useState<{from: number; over?: number}>();
   const [chosen, setChosen] = useState<number[]>([]);
   const [action, setAction] = useState<BlockEdit["action"]>("rewrite");
@@ -103,6 +108,7 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
   const incomplete = manual ? !draft.trim() || (!insert && draft.trim() === target?.text) || draft.length > 700 :
     needsTopic && !instruction.trim();
   const placeholder = manual ? "Введите текст пункта без маркера списка" :
+    activeTip ? "Добавьте детали проекта или пожелания к формулировке" :
     needsTopic ? "Опишите задачу или проект для первого кейса" : insert ? "Какой кейс добавить? Например, обработку повторных платежей" : "Что изменить? Например, подробнее раскрыть механизм";
   const hint = insert ? "Добавь новый практический кейс под вакансию в выбранном проекте." :
     "Улучши выделенное под вакансию, сохрани факты, механизм и результат.";
@@ -118,7 +124,27 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
       scrollToBlock(dialog, anchor);
     }
   }, [anchor, selected, pending, dialog, action, insert]);
+  function showTip(item: Suggestion) {
+    const block = report.blocks?.[item.index];
+    if (!block?.generate) return;
+    if (activeTip) drafts.current.set(JSON.stringify(activeTip), {action, writing, existing, addition, instruction});
+    const saved = drafts.current.get(JSON.stringify(item));
+    clearStatus();
+    setActiveTip(item);
+    setChosen([item.index]);
+    setAction(saved?.action ?? (item.action === "after" ? "after" : item.text ? "edit" : "rewrite"));
+    setWriting(saved?.writing ?? (item.action === "after" && !!item.text));
+    setAddition(saved?.addition ?? (item.action === "after" ? item.text : ""));
+    setExisting(saved?.existing ?? (item.action === "edit" && item.text ? item.text : block.text));
+    setInstruction(saved?.instruction ?? "");
+    field.current?.closest(".cv-tools")?.scrollTo(0, 0);
+    scrollToBlock(dialog, item.index);
+  }
+  useLayoutEffect(() => {
+    if (jump && dialog.current?.open) showTip(jump);
+  }, [jump]);
   function addPoint(group: number) {
+    setActiveTip(undefined);
     clearStatus();
     setChosen([group]);
     setAction("append");
@@ -127,6 +153,7 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
     setWriting(false);
   }
   function choose(indices: number[]) {
+    setActiveTip(undefined);
     setWriting(false);
     clearStatus();
     const first = blocks[indices[0]];
@@ -145,12 +172,13 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
   function mode(next: BlockEdit["action"]) {
     clearStatus();
     setAction(next);
-    setWriting(false);
+    if (!insert || next === "rewrite") setWriting(false);
   }
   async function submit() {
     if (busy || !selected || pending || incomplete) return;
     setSubmitting(true);
-    try { await send(manual ? draft.trim() : instruction.trim() || hint, {action, indices: chosen, manual: writing || undefined}); }
+    const prompt = activeTip ? [hint, activeTip.reason, instruction.trim()].filter(Boolean).join("\n") : instruction.trim() || hint;
+    try { await send(manual ? draft.trim() : prompt, {action, indices: chosen, manual: writing || undefined}); }
     finally { setSubmitting(false); }
   }
   const marker = <div className="cv-marker"><Plus size={14}/>{writing ? "Новый пункт" : "Новый кейс"}</div>;
@@ -254,6 +282,18 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
           </button>}
           <button aria-label="Снять выделение" disabled={busy} onClick={() => choose([])}><X size={17}/></button>
         </div>
+        {activeTip && <div className="cv-advice-note">
+          <strong><Sparkles size={14}/>Совет по вакансии</strong>
+          <p>{activeTip.reason}</p>
+          {activeTip.requirement && <details><summary>Из вакансии</summary><p>{activeTip.requirement}</p></details>}
+          {advice && advice.length > 1 && <div className="cv-change-links">{advice.map((tip, index) =>
+            <button key={tip.index} disabled={busy} aria-pressed={activeTip.index === tip.index}
+              onClick={() => showTip(tip)}>Совет {index + 1}</button>)}</div>}
+        </div>}
+        {!manual && !insert && !activeTip && <button className="cv-tip-request" disabled={busy} onClick={async () => {
+          setReviewing(true);
+          try { await review(chosen, instruction.trim()); } finally { setReviewing(false); }
+        }}><Sparkles size={15}/>{reviewing ? <GenerationTime label="Анализирую"/> : "Что улучшить здесь?"}</button>}
         {!manual && !append && <div className="cv-tabs">
           <button disabled={busy} aria-pressed={!insert} onClick={() => mode("rewrite")}><Sparkles size={15}/>Улучшить</button>
           {canInsert && <button disabled={busy} aria-pressed={insert} onClick={() => mode("after")}><Plus size={16}/>Новый кейс</button>}
@@ -289,6 +329,11 @@ function Workspace({dialog, report, pending, busy, status, clearStatus, send, ap
         </div>
         <p>{manual ? draft.length + " / 700" : needsTopic ? "Укажите, над чем вы работали в этой компании." : "Можно оставить поле пустым. Huihui учтёт описание вакансии."}</p>
       </> : blocks.length ? <>
+        {!!advice?.length && <div className="cv-advice-note">
+          <strong><Sparkles size={14}/>Советы по вакансии</strong>
+          {advice.map(item => <button key={item.index} onClick={() => showTip(item)} disabled={busy}>
+            {locationLabel(blocks, item.index)}<ChevronRight size={14}/></button>)}
+        </div>}
         <strong><List size={17}/>Разделы CV</strong>
         <nav aria-label="Разделы резюме">{blocks.map((b,i) => b.kind === "heading" &&
           <button key={i} onClick={() => scrollToBlock(dialog, i)}>{b.text}<ChevronRight size={14}/></button>)}</nav>

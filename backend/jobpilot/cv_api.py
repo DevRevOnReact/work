@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy.orm import Session
 
 from .answers import NeedsAttention
@@ -18,7 +18,7 @@ from .cv_pdf import Block, prepare_pdf, render_edited_pdf
 from .cv_blocks import BlockEdit, describe, edit_blocks
 from .cv_chat import revise
 from .cv_role import declared_skills, role_plan, role_terms, term_present
-from . import cv_alignment
+from . import cv_advice, cv_alignment
 from .db import session
 from .domain import Profile
 from .models import Candidate
@@ -55,6 +55,8 @@ class CVDownloadInput(CVInput):
 
 class CVChatInput(CVDownloadInput):
     block_edit: BlockEdit | None = None
+    review_indices: list[StrictInt] | None = Field(default=None, min_length=1, max_length=8)
+    review_edits: list[cv_advice.ReviewedEdit] | None = Field(default=None, min_length=1, max_length=4)
     instruction: str = Field(min_length=1, max_length=6000)
     case_snapshot: str = Field(pattern=r"^[a-f0-9]{64}$")
 
@@ -179,9 +181,16 @@ def build_cv(body: CVInput, db: Session, *, generate_concept: bool = True) -> tu
                 if hashlib.sha256(content).hexdigest() != body.document_sha256:
                     raise HTTPException(409, "Версия CV изменилась. Откройте актуальную версию.")
                 db.commit()
-                if body.block_edit:
+                if sum(bool(v) for v in (body.block_edit, body.review_indices, body.review_edits)) > 1:
+                    raise HTTPException(422, "Выберите одно действие в редакторе.")
+                if body.review_edits:
+                    blocks, chat = cv_advice.apply_selected(blocks, body.review_edits, vacancy, trace)
+                    content = render_edited_pdf(blocks)
+                elif body.block_edit:
                     blocks, chat = edit_blocks(blocks, body.block_edit, body.instruction, vacancy, trace)
                     content = render_edited_pdf(blocks)
+                elif body.review_indices or cv_advice.requested(body.instruction):
+                    chat = cv_advice.review(blocks, body.instruction, vacancy, history, trace, body.review_indices)
                 else:
                     blocks, content, chat = revise(blocks, content, body.instruction, vacancy, history, trace, profile)
                 if not body.block_edit:

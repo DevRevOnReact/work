@@ -128,3 +128,15 @@
 .cv-paragraph[data-drop]::after {content:"";position:absolute;left:4px;right:4px;height:3px;border-radius:3px;background:var(--accent)}
 .cv-paragraph[data-drop=before]::after {top:-2px}
 .cv-paragraph[data-drop=after]::after {bottom:-2px}
+.cv-advice-note {border-left:2px solid var(--accent);padding:2px 0 2px 12px;margin-bottom:14px}
+.cv-advice-note strong {display:flex;align-items:center;gap:6px;color:var(--accent);font-size:13px}
+.cv-advice-note p {margin:6px 0 0}
+.hui .cv-tools .cv-advice-note>button {width:100%;text-align:left;justify-content:space-between}
+.hui .cv-tools .cv-tip-request {color:var(--accent);margin-bottom:5px;padding:6px 0}
+.cv-advice-note details {margin:5px 0}
+.cv-advice-note summary {cursor:pointer;color:var(--muted)}
+.hui .cv-change-links button[aria-pressed=true] {color:var(--accent);border-color:var(--accent)}
+@media(max-width:740px) {
+  .cv-tools[data-mode=outline]:has(.cv-advice-note) {max-height:34dvh}
+  .cv-advice-note {margin-bottom:9px}
+}

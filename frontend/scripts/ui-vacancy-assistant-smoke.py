@@ -29,6 +29,7 @@ def main():
             blocks = [{"kind": "heading", "text": "Experience"}, {"kind": "subheading", "text": "Fixture"},
                       {"kind": "bullet", "section": "Experience", "group": 1, "generate": True, "text": "Built React forms."}]
             new_case = "Validated fields before checkout."
+            advice = {"index": 2, "action": "edit", "text": "Built React checkout forms."}
             headline = "Lead UI Engineer | Design Systems & Accessibility"
             anchor = {"id": "b"*24, "period": "2021 2024", "employer": "Fixture | Engineer",
                       "text": "Built typed React checkout forms with validation."}
@@ -96,6 +97,19 @@ def main():
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
                     value = {"message": "Рекомендую Frontend Engineer.", "section": "top", "jobs": records[:1]}
+                elif path.endswith("/cv/chat") and (body.get("review_indices") or body.get("review_edits")):
+                    assert body["document_sha256"] == "f"*64
+                    if body.get("review_indices"):
+                        assert body["review_indices"] == [2]
+                        value = {**preview, "document_sha256": "f"*64, "pipeline": {"id": "b"*64},
+                                 "blocks": blocks, "chat": {"message": "Проверьте назначение формы.", "changes": [],
+                                 "suggestions": [{**advice, "reason": "Уточните, для чего нужна форма."}]}}
+                    else:
+                        assert body["review_edits"] == [advice]
+                        value = {**preview, "document_sha256": "2"*64, "pipeline": {"id": "3"*64},
+                                 "blocks": [*blocks[:2], {**blocks[2], "text": advice["text"]}],
+                                 "chat": {"message": "Правка сохранена.", "changes": [
+                                     {"index": 2, "before": blocks[2]["text"], "after": advice["text"]}]}}
                 elif path.endswith("/cv/blocks") or (path.endswith("/cv/chat") and body.get("block_edit")):
                     if mini:
                         assert route.request.headers["x-telegram-init-data"] == "fixture-signature"
@@ -275,6 +289,19 @@ def main():
             expect(page.get_by_text("Built React forms.", exact=True)).to_be_visible()
             editor = page.get_by_role("dialog", name="Редактор резюме")
             editor.get_by_text("Включить редактор").click()
+            editor.get_by_role("button", name="Built React forms.").click()
+            editor.get_by_role("button", name="Что улучшить здесь?").click()
+            expect(editor.get_by_label("Текст пункта")).to_have_value(advice["text"])
+            expect(editor.locator(".cv-paragraph")).to_have_text(["Built React forms."])
+            page.keyboard.press("Escape")
+            card = page.get_by_role("region", name="Советы по резюме")
+            expect(card).to_contain_text("Experience · Fixture · п. 1")
+            card.get_by_label("Заменить").check()
+            card.get_by_role("button", name="Применить выбранные · 1").click()
+            expect(card).to_have_count(0)
+            page.get_by_text("Открыть редактор CV", exact=True).click()
+            expect(editor.locator(".cv-paragraph")).to_have_text([advice["text"]])
+            editor.get_by_role("button", name="Отменить последнюю правку").click()
             editor.get_by_role("button", name="Built React forms.").click()
             editor.get_by_role("button", name="Удалить", exact=True).click()
             expect(editor.locator(".cv-paragraph")).to_have_count(0)

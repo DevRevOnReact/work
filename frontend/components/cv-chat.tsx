@@ -8,11 +8,12 @@ import {DevelopmentAgent} from "./development-agent";
 import {DeveloperChat} from "./developer-chat";
 import {WorkspaceChat} from "./workspace-chat";
 import "./cv-chat.css";
+import {AdviceCards, type ReviewEdit, type Suggestion} from "./cv-advice";
 import {CVBlockEditor, GenerationTime, type BlockEdit, type Proposal} from "./cv-block-editor";
 
 type Thread = {
   id: string; source: Source; report: Report; expires: number;
-  turns: {question: string; answer: string; applied?: boolean}[];
+  turns: {question: string; answer: string; applied?: boolean; suggestions?: Suggestion[]}[];
   versions: {report: Report; count: number}[]; pending?: Proposal;
 };
 const storageKey = (mini: boolean) => mini ? "telegram.cvChats" : "workspace.cvChats";
@@ -24,7 +25,7 @@ function save(mini: boolean, threads: Thread[]) {
   sessionStorage.setItem(storageKey(mini), JSON.stringify(threads));
 }
 function compact(report: Report): Report {
-  return {...report, selection: undefined, quality: undefined, matched: [], included: [],
+  return {...report, chat: report.chat && {message: report.chat.message}, selection: undefined, quality: undefined, matched: [], included: [],
     pipeline: report.pipeline && {id: report.pipeline.id, matrix: [], retrieved: 0}};
 }
 export function openChat(source: Source, report: Report, mini: boolean) {
@@ -102,7 +103,15 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
   const {source, report, turns, pending, versions} = thread;
   const request = useCVRequest(telegram);
   const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState("");
+  const [jump, setJump] = useState<Suggestion>();
+  const advice = turns.at(-1)?.suggestions;
+  function openEditor(item?: Suggestion) {
+    setStatus("");
+    setJump(item && {...item});
+    setEditorOpen(true);
+    preview.current?.showModal();
+  }
   const [status, setStatus] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const latestAnswer = useRef<HTMLDivElement>(null);
@@ -110,9 +119,9 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
   const preview = useRef<HTMLDialogElement>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   useEffect(() => {
-    if (pending && latestAnswer.current) latestAnswer.current.scrollIntoView({block: "start"});
+    if ((pending || advice?.length) && latestAnswer.current) latestAnswer.current.scrollIntoView({block: "start"});
     else if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [turns, sending, pending]);
+  }, [turns, sending, pending, advice]);
 
   function apply() {
     if (!pending || busy) return;
@@ -133,25 +142,43 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
     update({...thread, report: prev.report, turns: turns.slice(0,prev.count), versions: versions.slice(0,-1)});
     setStatus("");
   }
-  async function send(instruction: string, edit?: BlockEdit) {
+  async function send(instruction: string, edit?: BlockEdit, review?: {indices?: number[]; edits?: ReviewEdit[]}) {
     if (!instruction || busy || pending) return;
-    setBusy(true); setSending(!edit); setStatus("");
+    setBusy(true); setSending(edit ? "" : instruction); setStatus("");
     try {
       const response = await request("/chat", {...source, resume_id: report.resume.id, huihui_only: true,
-        case_snapshot: report.snapshot || report.pipeline?.id, document_sha256: report.document_sha256, instruction, block_edit: edit});
+        case_snapshot: report.snapshot || report.pipeline?.id, document_sha256: report.document_sha256, instruction, block_edit: edit,
+        review_indices: review?.indices, review_edits: review?.edits});
       const next: Proposal = await response.json();
+      setJump(undefined);
+      if (review?.indices && next.chat.suggestions?.length && preview.current?.open) {
+        setJump({...next.chat.suggestions[0]});
+      }
       const change = next.chat.changes.length > 0;
-      const manual = edit?.action === "move" || edit?.action === "delete" || edit?.action === "edit" || !!edit?.manual;
+      const manual = !!review?.edits || edit?.action === "move" || edit?.action === "delete" || edit?.action === "edit" || !!edit?.manual;
       const target = edit && report.blocks?.[edit.indices[0]];
       const label = edit?.action === "append" ? target?.text : target?.group !== undefined ? report.blocks?.[target.group].text : "";
       const question = edit ? label + " · " + (manual && edit.action !== "delete" && edit.action !== "move" ? "Ручная правка" : instruction) : instruction;
-      update({...thread, turns: [...turns, {question, answer: next.chat.message, applied: manual}],
+      // Only carry forward untouched anchors. Pending changes reveal these cards on approval.
+      let suggestions = next.chat.suggestions;
+      if ((review?.edits || edit && ["edit", "rewrite", "before", "after"].includes(edit.action)) && advice && report.blocks && next.blocks) {
+        const replacements = next.chat.changes.filter(c => c.before).map(c => c.index);
+        const insertions = next.chat.changes.flatMap(c => !c.before && c.index !== undefined ? [c.index] : []).sort((a,b) => a-b);
+        suggestions = advice.flatMap(item => {
+          const index = insertions.reduce((offset, at) => offset >= at ? offset + 1 : offset, item.index);
+          if (replacements.includes(index) || edit?.indices.includes(item.index) ||
+              review?.edits?.some(c => c.index === item.index)) return [];
+          const before = report.blocks?.[item.index], after = next.blocks?.[index];
+          return before && after?.generate && before.text === after.text ? [{...item, index}] : [];
+        });
+      }
+      update({...thread, turns: [...turns, {question, answer: next.chat.message, applied: manual, suggestions}],
         pending: change && !manual ? {...compact(next), chat: next.chat} : undefined,
         versions: manual ? [...versions, {report, count: turns.length}].slice(-10) : versions,
         report: change && !manual ? report : compact(next)});
-      if (!edit) setText("");
+      if (!edit && !review) setText("");
     } catch (e) { setStatus(e instanceof Error ? e.message : "Ошибка запроса"); }
-    finally { setBusy(false); setSending(false); }
+    finally { setBusy(false); setSending(""); }
   }
   async function restoreBlocks() {
     if (busy || pending || report.blocks) return;
@@ -172,28 +199,35 @@ function Conversation({thread, telegram, busy, setBusy, update}: {
   }
   return <>
     <div className="hui-doc">
-      <button onClick={() => {setStatus(""); setEditorOpen(true); preview.current?.showModal();}}><FileText size={20}/>
+      <button onClick={() => openEditor()}><FileText size={20}/>
         <span>{report.blocks?.find(b => b.kind === "role")?.text || report.vacancy.title} · {report.vacancy.company}<small>{report.blocks ? "Открыть редактор CV" : "Просмотреть текст CV"}</small></span></button>
       <button disabled={busy || !!pending} onClick={download} aria-label={telegram ? "Получить CV в боте" : "Скачать CV (PDF)"}>
         <Download size={17}/>{telegram ? "В бот" : "PDF"}</button>
     </div>
     <CVBlockEditor dialog={preview} report={report} pending={pending} busy={busy} telegram={telegram}
+      advice={advice} jump={jump} review={(indices, instruction) => send(
+        ["Как улучшить выделенные пункты?", instruction].filter(Boolean).join(" "), undefined, {indices})}
       send={send} apply={apply} reject={reject} undo={versions.length ? undo : undefined} download={download}
-      restoreBlocks={restoreBlocks} onClose={() => setEditorOpen(false)}
+      restoreBlocks={restoreBlocks} onClose={() => {setJump(undefined); setEditorOpen(false);}}
       status={editorOpen ? status : ""} clearStatus={() => setStatus("")}/>
     <div className="hui-scroll" role="log" ref={log}>
       <div className="hui-flow">
         {!turns.length && !sending && <div className="hui-welcome">
           <Sparkles size={32}/><h1>Что улучшим в резюме?</h1>
           {["Исправь ошибки в английском", "Сократи Summary до двух предложений", "Как усилить описание опыта?"].map(q =>
-            <button key={q} onClick={() => {setText(q); input.current?.focus();}}>{q}</button>)}
+            <button key={q} disabled={busy} onClick={() => {if (q.startsWith("Как ")) void send(q); else {setText(q); input.current?.focus();}}}>{q}</button>)}
         </div>}
         {turns.map((turn, i) => <div key={i}>
           <div className="hui-question">{turn.question}</div>
           <div className="hui-answer" ref={i === turns.length - 1 ? latestAnswer : null}><Sparkles size={18}/><div>{turn.answer}
             {turn.applied && <small>Правки применены</small>}</div></div>
+          {i === turns.length - 1 && !pending && !!advice?.length && report.blocks &&
+            <AdviceCards key={report.document_sha256} items={advice} blocks={report.blocks} busy={busy}
+              open={openEditor} apply={edits => void send("Применить выбранные советы", undefined, {edits})}/>}
         </div>)}
-        {sending && <><div className="hui-question">{text}</div><div role="status"><GenerationTime label="Готовлю правки"/></div></>}
+        {sending && <><div className="hui-question">{sending}</div><div role="status">
+          <GenerationTime label={/^(как|что|где|разбери|оцени|дай совет|проанализируй)/i.test(sending) ? "Сверяю CV с вакансией" : "Готовлю правки"}/>
+        </div></>}
         {pending?.chat.changes.map(({before, after, topic, employer}, i) => <div key={i} className="hui-diff">
           {topic && <strong>{topic}</strong>}
           {before && <><small>Было</small>{before}</>}
